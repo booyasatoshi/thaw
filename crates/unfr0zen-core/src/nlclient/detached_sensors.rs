@@ -62,6 +62,7 @@ pub struct Sites {
     original: u32,
     attached_field: u32,
     queue: u32,
+    queue_indirect: bool,
 }
 
 /// Detached operation sends only the MCU reporter's empty keepalive frame.
@@ -163,6 +164,15 @@ fn dispatcher(elf: &Elf, arm: &Arm, handlers: &BTreeMap<String, u32>) -> Result<
     )
 }
 
+/// Both argument moves must retain their incoming values. Compilers may
+/// schedule r1 before r0, but the second move cannot read the first one's
+/// overwritten destination instead of its original value.
+fn handler_arguments(first: u32, second: u32) -> bool {
+    let forward = first & 0xffff_fff0 == 0xe1a0_0000 && second & 0xffff_fff0 == 0xe1a0_1000 && second & 15 != 0;
+    let reverse = first & 0xffff_fff0 == 0xe1a0_1000 && second & 0xffff_fff0 == 0xe1a0_0000 && second & 15 != 1;
+    forward || reverse
+}
+
 /// Resolve the event numbers from the dispatcher's bounded ARM branch table.
 fn events(elf: &Elf, arm: &Arm, start: u32, handlers: &BTreeMap<String, u32>) -> Result<BTreeMap<String, u32>> {
     let code = arm.full_code(start)?;
@@ -202,9 +212,7 @@ fn events(elf: &Elf, arm: &Arm, start: u32, handlers: &BTreeMap<String, u32>) ->
             if handlers.values().any(|&target| target == handler) {
                 let first = elf.read(case)?;
                 let second = elf.read(case + 4)?;
-                let safe = first & 0xffff_fff0 == 0xe1a0_0000
-                    && second & 0xffff_fff0 == 0xe1a0_1000
-                    && elf.read(case + 12)? & 0xffff_0fff == 0xe1a0_0000;
+                let safe = handler_arguments(first, second) && elf.read(case + 12)? & 0xffff_0fff == 0xe1a0_0000;
                 if !safe {
                     invalid_cases.push(format!("{event}@{case:#x}"));
                 }
@@ -287,15 +295,12 @@ fn event_ownership(elf: &Elf, arm: &Arm, start: u32, imports: &BTreeMap<String, 
     require(stores.get(&8) == Some(&Value::Number(0)), "unidentified native event frame field")?;
     let destructor = elf.read(vtable + 4)?;
     let destructor_calls = calls(arm, destructor)?;
-    require(
-        destructor_calls.len() == 2 && Some(destructor_calls[1]) == delete,
-        "unidentified native event deleting destructor",
-    )?;
-    require(
-        arm.body(destructor)?.iter().any(|i| i.word == 0xe3a0_100c)
-            && calls(arm, destructor_calls[0])?.iter().any(|&target| Some(target) == release),
-        "native event destructor does not release its frame and allocation",
-    )?;
+    let ordinary = destructor_calls.len() == 2
+        && Some(destructor_calls[1]) == delete
+        && arm.body(destructor)?.iter().any(|i| i.word == 0xe3a0_100c)
+        && calls(arm, destructor_calls[0])?.iter().any(|&target| Some(target) == release);
+    let inlined = inlined_destructor(elf, arm, vtable, destructor, release.unwrap(), delete.unwrap())?;
+    require(ordinary || inlined, "unidentified native event deleting destructor")?;
     let attach = branch(start + 52, elf.read(start + 52)?, 0xeb)
         .ok_or_else(|| crate::Error::Device("missing native event frame setter".into()))?;
     let code = arm.body(attach)?;
@@ -308,6 +313,123 @@ fn event_ownership(elf: &Elf, arm: &Arm, start: u32, imports: &BTreeMap<String, 
             && branch(code[4].address, code[4].word, 0xea) == add_ref,
         "native event does not retain its raw frame",
     )
+}
+
+/// A deleting destructor may inline its nondeleting counterpart. Its
+/// native prefix still releases the frame at +8, clears that reference,
+/// and calls the same base destructor before freeing twelve bytes.
+fn inlined_destructor(elf: &Elf, arm: &Arm, vtable: u32, deleting: u32, release: u32, delete: u32) -> Result<bool> {
+    let plain = elf.read(vtable)?;
+    let body = arm.body(deleting)?;
+    let other = arm.body(plain)?;
+    if body.len() != 19 || other.len() != 16 {
+        return Ok(false);
+    }
+    let w: Vec<_> = body.iter().map(|i| i.word).collect();
+    let shared = (0..15).filter(|i| !matches!(i, 2 | 9 | 13)).all(|i| w[i] == other[i].word);
+    let vtable_load = |start: u32, instruction: u32| -> Result<Option<u32>> {
+        if load(instruction).is_none_or(|(rd, base, _)| rd != 3 || base != 15) {
+            return Ok(None);
+        }
+        let literal = start + 16 + (instruction & 4095);
+        Ok(Some(elf.read(literal)?.wrapping_add(start + 24).wrapping_add(immediate(w[5]))))
+    };
+    Ok(shared
+        && w[0] == 0xe92d_4010
+        && w[1] == 0xe1a0_4000
+        && vtable_load(deleting, w[2])? == Some(vtable)
+        && vtable_load(plain, other[2].word)? == Some(vtable)
+        && w[3] == 0xe590_0008
+        && w[4] == 0xe08f_3003
+        && w[5] & 0xffff_f000 == 0xe283_3000
+        && w[6] == 0xe350_0000
+        && w[7] == 0xe584_3000
+        && branch(deleting + 32, w[8], 0x0a) == Some(deleting + 48)
+        && branch(deleting + 36, w[9], 0xeb) == Some(release)
+        && branch(plain + 36, other[9].word, 0xeb) == Some(release)
+        && w[10] == 0xe3a0_3000
+        && w[11] == 0xe584_3008
+        && w[12] == 0xe1a0_0004
+        && branch(deleting + 52, w[13], 0xeb).is_some()
+        && branch(deleting + 52, w[13], 0xeb) == branch(plain + 52, other[13].word, 0xeb)
+        && w[14] == 0xe1a0_0004
+        && other[15].word == 0xe8bd_8010
+        && w[15] == 0xe3a0_100c
+        && branch(deleting + 64, w[16], 0xeb) == Some(delete)
+        && w[17] == 0xe1a0_0004
+        && w[18] == 0xe8bd_8010)
+}
+
+/// Some builds outline the pollable-event notification and deque append.
+/// Identify that complete helper, including its fast append, overflow path
+/// and stack-canary exit, before accepting its direct event argument.
+fn outlined_queue(elf: &Elf, start: u32, imports: &BTreeMap<String, u32>) -> Result<bool> {
+    let w = |offset| elf.read(start + offset);
+    let Some((2, 4, end)) = load(w(52)?) else { return Ok(false) };
+    let Some((3, 4, current)) = load(w(56)?) else { return Ok(false) };
+    let queue = immediate(w(132)?);
+    Ok(current == queue + 24
+        && end == queue + 32
+        && load(w(0)?).is_some_and(|(rd, base, _)| rd == 2 && base == 15)
+        && load(w(4)?).is_some_and(|(rd, base, _)| rd == 3 && base == 15)
+        && w(8)? == 0xe92d_4030
+        && w(12)? == 0xe1a0_4000
+        && w(16)? == 0xe08f_2002
+        && w(20)? == 0xe24d_d00c
+        && w(24)? == 0xe1a0_5001
+        && w(28)? == 0xe792_3003
+        && load(w(32)?).is_some_and(|(rd, base, _)| rd == 0 && base == 0)
+        && w(36)? == 0xe593_3000
+        && w(40)? == 0xe58d_3004
+        && w(44)? == 0xe3a0_3000
+        && branch(start + 48, w(48)?, 0xeb) == imports.get("PR_SetPollableEvent").copied()
+        && w(60)? == 0xe58d_5000
+        && w(64)? == 0xe242_2004
+        && w(68)? == 0xe153_0002
+        && branch(start + 72, w(72)?, 0x0a) == Some(start + 128)
+        && w(76)? == 0xe483_5004
+        && w(80)? == 0xe584_3000 | current
+        && load(w(84)?).is_some_and(|(rd, base, _)| rd == 2 && base == 15)
+        && load(w(88)?).is_some_and(|(rd, base, _)| rd == 3 && base == 15)
+        && w(92)? == 0xe08f_2002
+        && w(96)? == 0xe792_3003
+        && w(100)? == 0xe593_2000
+        && w(104)? == 0xe59d_3004
+        && w(108)? == 0xe033_2002
+        && w(112)? == 0xe3a0_3000
+        && branch(start + 116, w(116)?, 0x1a) == Some(start + 144)
+        && w(120)? == 0xe28d_d00c
+        && w(124)? == 0xe8bd_8030
+        && w(128)? == 0xe1a0_100d
+        && w(132)? & 0xffff_f000 == 0xe284_0000
+        && branch(start + 136, w(136)?, 0xeb).is_some()
+        && branch(start + 140, w(140)?, 0xea) == Some(start + 84)
+        && branch(start + 144, w(144)?, 0xeb) == imports.get("__stack_chk_fail").copied())
+}
+
+fn event_queue(elf: &Elf, attached: u32, object: u32, imports: &BTreeMap<String, u32>) -> Result<(u32, u32, bool)> {
+    let indirect = attached + 76;
+    if branch(attached + 60, elf.read(attached + 60)?, 0xeb) == imports.get("PR_SetPollableEvent").copied()
+        && elf.read(attached + 64)? == 0xe1a0_100d
+    {
+        if let Some(queue) = branch(indirect, elf.read(indirect)?, 0xeb) {
+            return Ok((indirect, queue, true));
+        }
+    }
+    let saved = (elf.read(attached + 36)? >> 12) & 15;
+    let direct = attached + 64;
+    if elf.read(attached + 36)? & 0xffff_0fff == 0xe1a0_0000
+        && (4..=11).contains(&saved)
+        && elf.read(attached + 56)? == 0xe1a0_1000 | saved
+        && elf.read(attached + 60)? == 0xe1a0_0000 | object
+    {
+        if let Some(queue) = branch(direct, elf.read(direct)?, 0xeb) {
+            if outlined_queue(elf, queue, imports)? {
+                return Ok((direct, queue, false));
+            }
+        }
+    }
+    device("detached sensors: unidentified native event queue arguments")
 }
 
 fn named_function(elf: &Elf, arm: &Arm, text: &[u8], label: &str) -> Result<u32> {
@@ -334,6 +456,7 @@ fn reporter_tick(elf: &Elf, arm: &Arm, imports: &BTreeMap<String, u32>) -> Resul
     }
     let stack_fail = imports.get("__stack_chk_fail").copied();
     let mut found = Vec::new();
+    let mut equivalent = Vec::new();
     for start in callers {
         let Ok(code) = arm.body(start) else { continue };
         if code.len() > 40 {
@@ -342,6 +465,39 @@ fn reporter_tick(elf: &Elf, arm: &Arm, imports: &BTreeMap<String, u32>) -> Resul
         let sends: Vec<_> =
             code.iter().enumerate().filter(|(_, i)| branch(i.address, i.word, 0xeb) == Some(send)).collect();
         let [(send_at, _)] = sends[..] else { continue };
+        if code.len() >= 27 && send_at == 14 && stack_fail.is_some() {
+            let w: Vec<_> = code.iter().map(|i| i.word).collect();
+            if w[0] == 0xe52d_e004
+                && w[1] == 0xe3a0_c000
+                && w[2] == 0xe24d_d01c
+                && load(w[3]).is_some_and(|(rd, base, _)| rd == 14 && base == 15)
+                && w[4] == 0xe3a0_3009
+                && w[5] == 0xe28d_2008
+                && w[6] == 0xe58d_c000
+                && w[7] == 0xe3a0_1083
+                && load(w[8]).is_some_and(|(rd, base, _)| rd == 12 && base == 15)
+                && w[9] == 0xe08f_e00e
+                && w[10] == 0xe79e_c00c
+                && w[11] == 0xe59c_c000
+                && w[12] == 0xe58d_c014
+                && w[13] == 0xe3a0_c000
+                && load(w[15]).is_some_and(|(rd, base, _)| rd == 2 && base == 15)
+                && load(w[16]).is_some_and(|(rd, base, _)| rd == 3 && base == 15)
+                && w[17] == 0xe08f_2002
+                && w[18] == 0xe792_3003
+                && w[19] == 0xe593_2000
+                && w[20] == 0xe59d_3014
+                && w[21] == 0xe033_2002
+                && w[22] == 0xe3a0_3000
+                && branch(start + 92, w[23], 0x1a) == Some(start + 104)
+                && w[24] == 0xe28d_d01c
+                && w[25] == 0xe49d_f004
+                && branch(start + 104, elf.read(start + 104)?, 0xeb) == stack_fail
+            {
+                equivalent.push(start);
+                continue;
+            }
+        }
         let before = &code[..send_at];
         let calls = calls(arm, start)?;
         if calls.iter().any(|&call| call != send && Some(call) != stack_fail)
@@ -355,6 +511,12 @@ fn reporter_tick(elf: &Elf, arm: &Arm, imports: &BTreeMap<String, u32>) -> Resul
             continue;
         }
         found.push(start);
+    }
+    // These complete wrappers perform the same zero-payload send and only
+    // stack-canary bookkeeping. Their PC-relative canary literals can differ
+    // when the compiler emits duplicate native methods.
+    if found.is_empty() && !equivalent.is_empty() {
+        return Ok(equivalent[0]);
     }
     unique(found, "empty MCU reporter keepalive")
 }
@@ -424,18 +586,52 @@ fn keepalive(
         }
         let Some(call) = branch(window[1].address, window[1].word, 0xeb) else { continue };
         let Ok(body) = arm.body(call) else { continue };
-        if body.len() != 12
-            || body[0].word != 0xe92d_4010
+        if body.len() < 8
             || body[1].word != 0xe1a0_4000
             || branch(body[2].address, body[2].word, 0xeb) != Some(clock)
             || body[5].word != 0xe040_0002
             || body[6].word != 0xe150_0003
-            || body[7].word != 0x98bd_8010
-            || body[8].word != 0xe1a0_0004
-            || body[9].word != 0xe3a0_1047
-            || body[10].word != 0xe8bd_4010
-            || branch(body[11].address, body[11].word, 0xea).is_none()
         {
+            continue;
+        }
+        let ordinary = body.len() == 12
+            && body[0].word == 0xe92d_4010
+            && body[7].word == 0x98bd_8010
+            && body[8].word == 0xe1a0_0004
+            && body[9].word == 0xe3a0_1047
+            && body[10].word == 0xe8bd_4010
+            && branch(body[11].address, body[11].word, 0xea).is_some();
+        let outlined = if body.len() == 17
+            && body[0].word == 0xe92d_4070
+            && body[7].word == 0x98bd_8070
+            && body[8].word == 0xe3a0_0008
+            && branch(body[9].address, body[9].word, 0xeb) == imports.get("_Znwj").copied()
+            && body[10].word == 0xe3a0_1047
+            && body[11].word == 0xe1a0_5000
+            && body[13].word == 0xe1a0_1005
+            && body[14].word == 0xe1a0_0004
+            && body[15].word == 0xe8bd_4070
+        {
+            match (branch(body[12].address, body[12].word, 0xeb), branch(body[16].address, body[16].word, 0xea)) {
+                (Some(constructor), Some(queue)) => {
+                    let constructor = arm.body(constructor)?;
+                    constructor.len() == 8
+                        && load(constructor[0].word).is_some_and(|(rd, base, _)| rd == 2 && base == 15)
+                        && load(constructor[1].word).is_some_and(|(rd, base, _)| rd == 12 && base == 15)
+                        && constructor[2].word == 0xe08f_2002
+                        && constructor[3].word == 0xe792_200c
+                        && constructor[4].word == 0xe580_1004
+                        && constructor[5].word == 0xe282_2008
+                        && constructor[6].word == 0xe580_2000
+                        && constructor[7].word == 0xe12f_ff1e
+                        && outlined_queue(elf, queue, imports)?
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if !ordinary && !outlined {
             continue;
         }
         let (Some((2, 4, last)), Some((3, 4, period))) = (load(body[3].word), load(body[4].word)) else { continue };
@@ -452,6 +648,22 @@ fn keepalive(
             continue;
         }
         let Some(target) = branch(window[2].address, window[2].word, 0x0a) else { continue };
+        if quiet_references.iter().any(|&reference| reference >= target && reference - target < 48) {
+            quiet.push(field);
+        }
+    }
+    for window in arm.full_code(read)?.windows(5) {
+        let Some((rd, 0, field)) = load(window[0].word) else { continue };
+        // The initial flag load may be scheduled before the saved-register
+        // prologue; neither intervening instruction may replace that flag.
+        if rd == 4
+            || window[1].word != 0xe92d_4070
+            || window[2].word != 0xe1a0_4000
+            || window[3].word != 0xe350_0001 | rd << 16
+        {
+            continue;
+        }
+        let Some(target) = branch(window[4].address, window[4].word, 0x0a) else { continue };
         if quiet_references.iter().any(|&reference| reference >= target && reference - target < 48) {
             quiet.push(field);
         }
@@ -525,7 +737,6 @@ pub fn discover(stock: &[u8]) -> Result<Sites> {
             || branch(attached + 20, elf.read(attached + 20)?, 0x0a) != Some(reject)
             || load(elf.read(attached + 44)?) != Some((1, object, frame))
             || branch(attached + 52, elf.read(attached + 52)?, 0xeb).is_none()
-            || branch(attached + 76, elf.read(attached + 76)?, 0xeb).is_none()
         {
             continue;
         }
@@ -545,14 +756,7 @@ pub fn discover(stock: &[u8]) -> Result<Sites> {
             continue;
         }
         event_ownership(&elf, &arm, attached, &imports)?;
-        require(
-            branch(attached + 60, elf.read(attached + 60)?, 0xeb) == imports.get("PR_SetPollableEvent").copied()
-                && elf.read(attached + 64)? == 0xe1a0_100d,
-            "unidentified native event queue arguments",
-        )?;
-        let queue_gate = attached + 76;
-        let queue = branch(queue_gate, elf.read(queue_gate)?, 0xeb)
-            .ok_or_else(|| crate::Error::Device("detached sensors: missing native event queue call".into()))?;
+        let (queue_gate, queue, queue_indirect) = event_queue(&elf, attached, object, &imports)?;
         found.push(Sites {
             gate,
             attached,
@@ -565,6 +769,7 @@ pub fn discover(stock: &[u8]) -> Result<Sites> {
             original: elf.read(gate)?,
             queue_gate,
             queue,
+            queue_indirect,
             dispatch,
             attached_field,
             keepalive: keepalive(&elf, &arm, read, attached_field, &imports)
@@ -630,7 +835,7 @@ fn dispatch_trampoline(address: u32, sites: &Sites, startup: u32) -> Result<Vec<
         encoded_branch(address + 8, sites.queue, 0x0a00_0000)?,
         0xe92d_4070, // push {r4,r5,r6,lr}: stack stays eight-byte aligned
         0xe1a0_6000 | sites.object,
-        0xe591_5000, // event = *the native queue argument
+        if sites.queue_indirect { 0xe591_5000 } else { 0xe1a0_5001 }, // event from the native queue argument
         0xe596_c000 | sites.frame,
         half_load(12, sites.wire_type),
     ];
@@ -761,4 +966,21 @@ pub fn patch(stock: &[u8], output: &mut Vec<u8>) -> Result<Sites> {
         output[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
     Ok(sites)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::handler_arguments;
+
+    #[test]
+    fn handler_argument_moves_preserve_values_in_either_order() {
+        assert!(handler_arguments(0xe1a0_0006, 0xe1a0_1004));
+        assert!(handler_arguments(0xe1a0_1004, 0xe1a0_0006));
+        // The first assignment must not replace the second one's source.
+        assert!(!handler_arguments(0xe1a0_0006, 0xe1a0_1000));
+        assert!(!handler_arguments(0xe1a0_1004, 0xe1a0_0001));
+        assert!(!handler_arguments(0xe1a0_0006, 0xe1a0_0004));
+        assert!(!handler_arguments(0x11a0_1004, 0xe1a0_0006));
+        assert!(!handler_arguments(0xe1a0_1084, 0xe1a0_0006));
+    }
 }
