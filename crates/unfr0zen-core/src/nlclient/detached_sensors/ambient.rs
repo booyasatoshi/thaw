@@ -79,10 +79,17 @@ pub(super) fn discover(elf: &Elf, arm: &Arm, imports: &BTreeMap<String, u32>) ->
         code.iter().filter_map(|i| references.contains(&i.address).then_some(i.address)),
         "ambient light bad-length diagnostic reference",
     )?;
+    // Independent diagnostic arguments may be scheduled between component
+    // zero and the format-address calculation. This exact sequence loads
+    // the checked header length and stores the expected length on the stack.
+    let component = elf.read(reference - 4)? == 0xe3a0_1000
+        || (reference >= bad_length + 16
+            && elf.read(reference - 16)? == 0xe3a0_1000
+            && elf.read(reference - 12)? == 0xe1d0_30b2
+            && elf.read(reference - 8)? == 0xe3a0_0004
+            && elf.read(reference - 4)? == 0xe58d_0000);
     require(
-        reference >= bad_length
-            && elf.read(reference - 4)? == 0xe3a0_1000
-            && branch(reference + 4, elf.read(reference + 4)?, 0xeb) == Some(logger),
+        reference >= bad_length && component && branch(reference + 4, elf.read(reference + 4)?, 0xeb) == Some(logger),
         "ambient light diagnostic does not use the expected native logger ABI",
     )?;
     Ok(Sites { handler, store: code[16].address, logger, original: w[16] })

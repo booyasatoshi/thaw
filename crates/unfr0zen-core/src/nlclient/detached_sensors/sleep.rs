@@ -5,7 +5,7 @@
 //! safety temperatures, MCU mode, or mixed controller event queue.
 use super::{branch, device, encoded_branch, immediate, load, named_function, require, unique, Arm, Elf, Result};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const QUIET: &[u8] = b"backplate controller: sending quiet message (max_sleep_seconds: %u)\0";
 const MASK: &[u8] = b"backplate controller: sending set wakeup mask %04x\0";
@@ -75,6 +75,183 @@ fn sender(elf: &Elf, arm: &Arm, start: u32, send: u32, message: u32, length: u32
     require(elf.text(start), "detached sleep sender is not executable")
 }
 
+/// A sleep application may inline a threshold payload even when the same
+/// native sender remains callable elsewhere. Match both complete payload
+/// shapes and their shared scalar getters before reusing that sender.
+#[allow(clippy::too_many_arguments)]
+fn inlined_threshold(
+    elf: &Elf,
+    arm: &Arm,
+    start: u32,
+    object: u32,
+    model_register: u32,
+    model: u32,
+    send: u32,
+    message: u32,
+    imports: &BTreeMap<String, u32>,
+) -> Result<Option<u32>> {
+    let read = |offset| elf.read(start + offset);
+    let (getters, length) = match message {
+        0xb5 => {
+            let Some(getter) = branch(start + 4, read(4)?, 0xeb) else { return Ok(None) };
+            let payload = immediate(read(16)?);
+            if read(0)? != 0xe1a0_0000 | model_register
+                || read(8)? != 0xe3a0_3000
+                || read(12)? & 0xffff_f0f0 != 0xe1cd_00b0
+                || ((read(12)? >> 4) & 0xf0) + (read(12)? & 15) != payload + 7
+                || read(16)? & 0xffff_f000 != 0xe28d_2000
+                || read(20)? != 0xe58d_3000
+                || read(24)? != 0xe3a0_10b5
+                || read(28)? != 0xe3a0_300b
+                || read(32)? != 0xe1a0_0000 | object
+                || branch(start + 36, read(36)?, 0xeb) != Some(send)
+                || branch(start + 40, read(40)?, 0xea).is_none()
+            {
+                return Ok(None);
+            }
+            (vec![getter], 11)
+        }
+        0xb8 => {
+            let Some(first) = branch(start + 4, read(4)?, 0xeb) else { return Ok(None) };
+            let Some(second) = branch(start + 20, read(20)?, 0xeb) else { return Ok(None) };
+            let temporary = (read(16)? >> 12) & 15;
+            let payload = immediate(read(16)?);
+            if read(0)? != 0xe1a0_0000 | model_register
+                || read(8)? & 0xffff_f0f0 != 0xe1cd_00b0
+                || ((read(8)? >> 4) & 0xf0) + (read(8)? & 15) != payload + 7
+                || read(12)? != 0xe1a0_0000 | model_register
+                || read(16)? & 0xffff_0000 != 0xe28d_0000
+                || !(4..=11).contains(&temporary)
+                || temporary == object
+                || temporary == model_register
+                || read(24)? != 0xe3a0_3000
+                || read(28)? != 0xe1c0_00b9 | temporary << 16
+                || read(32)? != 0xe1a0_2000 | temporary
+                || read(36)? != 0xe58d_3000
+                || read(40)? != 0xe3a0_10b8
+                || read(44)? != 0xe3a0_300d
+                || read(48)? != 0xe1a0_0000 | object
+                || branch(start + 52, read(52)?, 0xeb) != Some(send)
+                || branch(start + 56, read(56)?, 0xea).is_none()
+            {
+                return Ok(None);
+            }
+            (vec![first, second], 13)
+        }
+        _ => return Ok(None),
+    };
+    for &getter in &getters {
+        let body = arm.body(getter)?;
+        require(
+            body.len() == 2
+                && load(body[0].word).is_some_and(|(rd, base, field)| rd == 0 && base == 0 && field <= CONFIG_SIZE - 4)
+                && body[1].word == 0xe12f_ff1e,
+            "inlined threshold getter is not a bounded native scalar read",
+        )?;
+    }
+    let (expected, getter_calls, send_index, canary, stack, pop) = if message == 0xb5 {
+        (
+            vec![
+                0,
+                0,
+                0xe92d_4010,
+                0xe1a0_4000,
+                0xe08f_2002,
+                0xe24d_d018,
+                0xe280_0000 | arm_immediate(model)?,
+                0xe792_3003,
+                0xe593_3000,
+                0xe58d_3014,
+                0xe3a0_3000,
+                0,
+                0xe3a0_c000,
+                0xe1a0_1000,
+                0xe3a0_300b,
+                0xe28d_2008,
+                0xe1cd_10bf,
+                0xe1a0_0004,
+                0xe3a0_10b5,
+                0xe58d_c000,
+                0,
+            ],
+            vec![11],
+            20,
+            20,
+            24,
+            0xe8bd_8010,
+        )
+    } else {
+        (
+            vec![
+                0,
+                0,
+                0xe92d_4030,
+                0xe280_5000 | arm_immediate(model)?,
+                0xe08f_2002,
+                0xe24d_d024,
+                0xe1a0_4000,
+                0xe1a0_0005,
+                0xe792_3003,
+                0xe593_3000,
+                0xe58d_301c,
+                0xe3a0_3000,
+                0,
+                0xe1a0_3000,
+                0xe1a0_0005,
+                0xe1cd_31b3,
+                0,
+                0xe3a0_c000,
+                0xe1a0_1000,
+                0xe3a0_300d,
+                0xe28d_200c,
+                0xe1cd_11b5,
+                0xe1a0_0004,
+                0xe3a0_10b8,
+                0xe58d_c000,
+                0,
+            ],
+            vec![12, 16],
+            25,
+            28,
+            36,
+            0xe8bd_8030,
+        )
+    };
+    let mut matching = BTreeSet::new();
+    for (_, candidate) in callers(elf, arm, send)? {
+        let code = arm.body(candidate)?;
+        let tail = expected.len();
+        if code.len() != tail + 12
+            || expected.iter().enumerate().any(|(index, &word)| word != 0 && code[index].word != word)
+            || ![0, tail]
+                .into_iter()
+                .all(|index| load(code[index].word).is_some_and(|(rd, base, _)| rd == 2 && base == 15))
+            || ![1, tail + 1]
+                .into_iter()
+                .all(|index| load(code[index].word).is_some_and(|(rd, base, _)| rd == 3 && base == 15))
+            || getter_calls
+                .iter()
+                .zip(&getters)
+                .any(|(&index, &getter)| branch(code[index].address, code[index].word, 0xeb) != Some(getter))
+            || branch(code[send_index].address, code[send_index].word, 0xeb) != Some(send)
+        {
+            continue;
+        }
+        let exit = [0xe08f_2002, 0xe792_3003, 0xe593_2000, 0xe59d_3000 | canary, 0xe033_2002, 0xe3a0_3000];
+        if exit.iter().enumerate().any(|(index, &word)| code[tail + 2 + index].word != word)
+            || branch(code[tail + 8].address, code[tail + 8].word, 0x1a) != Some(code[tail + 11].address)
+            || code[tail + 9].word != 0xe28d_d000 | stack
+            || code[tail + 10].word != pop
+            || branch(code[tail + 11].address, code[tail + 11].word, 0xeb) != imports.get("__stack_chk_fail").copied()
+        {
+            continue;
+        }
+        sender(elf, arm, candidate, send, message, length)?;
+        matching.insert(candidate);
+    }
+    Ok(Some(unique(matching, "native sender equivalent to the inlined sensor threshold")?))
+}
+
 pub(super) fn discover(stock: &[u8]) -> Result<Sites> {
     let elf = Elf::parse(stock)?;
     let arm = Arm::new(&elf)?;
@@ -99,11 +276,27 @@ pub(super) fn discover(stock: &[u8]) -> Result<Sites> {
     sender(&elf, &arm, wake_mask, send, 0xa4, 11)?;
     let send_code = arm.full_code(send)?;
     let mut serial = Vec::new();
-    for window in send_code.windows(4) {
-        let Some((0, base, communicator)) = load(window[0].word) else { continue };
+    for (index, window) in send_code.windows(4).enumerate() {
+        // The clock result is recorded before looking up the serial port.
+        // Some builds schedule that store before loading the communicator;
+        // others keep the result in r3 and store it after the load.
+        let receiver = match (load(window[0].word), load(window[1].word)) {
+            (Some((0, base, communicator)), _) if window[1].word & 0xffff_f000 == 0xe580_3000 | base << 16 => {
+                Some((base, communicator))
+            }
+            (_, Some((0, base, communicator)))
+                if window[0].word & 0xffff_f000 == 0xe580_0000 | base << 16
+                    && index > 0
+                    && branch(send_code[index - 1].address, send_code[index - 1].word, 0xeb)
+                        == imports.get("PR_IntervalNow").copied() =>
+            {
+                Some((base, communicator))
+            }
+            _ => None,
+        };
+        let Some((base, communicator)) = receiver else { continue };
         let Some(getter) = branch(window[2].address, window[2].word, 0xeb) else { continue };
         if !send_code.iter().take(4).any(|i| i.word == 0xe1a0_0000 | base << 12)
-            || window[1].word & 0xffff_f000 != 0xe580_3000 | base << 16
             || window[3].word & 0xffff_0fff != 0xe250_0000
         {
             continue;
@@ -169,10 +362,12 @@ pub(super) fn discover(stock: &[u8]) -> Result<Sites> {
                 _ => continue,
             };
             let Some(target) = branch(window[3].address, window[3].word, 0x0a) else { continue };
-            if elf.read(target)? != 0xe1a0_0000 | object {
-                continue;
-            }
-            let Some(sensor) = branch(target + 4, elf.read(target + 4)?, 0xeb) else { continue };
+            let sensor = if elf.read(target)? == 0xe1a0_0000 | object {
+                branch(target + 4, elf.read(target + 4)?, 0xeb)
+            } else {
+                inlined_threshold(&elf, &arm, target, object, model, offset, send, message, &imports)?
+            };
+            let Some(sensor) = sensor else { continue };
             sender(
                 &elf,
                 &arm,
