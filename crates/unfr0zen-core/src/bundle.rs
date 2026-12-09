@@ -46,6 +46,8 @@ pub const THREAD: &str = "thread";
 pub const DOOM: &str = "doom";
 /// Customizable home screen themes: the theme preload and library.
 pub const THEME: &str = "theme";
+/// Optional approved boot splash and animation artwork.
+pub const BOOT: &str = "boot";
 /// The SSH server of a unit without its own (the gen 2's dropbear).
 pub const SSH: &str = "ssh";
 
@@ -487,6 +489,8 @@ impl Settings {
     /// unit cannot hold them twice.
     pub fn take_options(&self, bundle: &mut Bundle) -> Result<Options> {
         let matter = self.matter.map(|m| Matter { passcode: m.passcode, discriminator: m.discriminator });
+        let boot = bundle.overlay_files(BOOT);
+        let boot_artwork = (!boot.files.is_empty() || !boot.directories.is_empty()).then_some(boot);
         Ok(Options {
             root_hash: self.root_hash.clone(),
             version: self.version.clone(),
@@ -520,6 +524,7 @@ impl Settings {
             wwn_boiler: self.wwn_boiler,
             doom: self.doom.then(|| bundle.take_overlay(DOOM)).transpose()?,
             theme: Some(bundle.take_overlay(THEME)?),
+            boot_artwork,
             external_temperature: self.external_temperature,
             // Only the gen 2's bundle has these: the gen 3 needs neither.
             external_temperature_screen: if self.external_temperature {

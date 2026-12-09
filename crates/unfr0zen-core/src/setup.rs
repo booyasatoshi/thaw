@@ -565,6 +565,8 @@ pub struct Options {
     /// nlclient, bound to the unit's nlclient (nlclient::theme), and offered
     /// by nestlocal in the THEMES settings entry.
     pub theme: Option<Overlay>,
+    /// Optional approved splash and boot-animation PNGs supplied by the bundle.
+    pub boot_artwork: Option<Overlay>,
     /// Regulate from nestlocal's virtual sensor: BLE on gen 3, or the
     /// reviewed native RCS input and Sensors selector patch on gen 1 and gen 2.
     pub external_temperature: bool,
@@ -1013,6 +1015,9 @@ pub fn set_up_with_screen<V: Volume>(
             name
         }
     };
+    if let Some(artwork) = &options.boot_artwork {
+        check_boot_artwork(artwork)?;
+    }
     if options.panel && options.mqtt.is_none() {
         return device("--panel requires --mqtt");
     }
@@ -1279,6 +1284,12 @@ pub fn set_up_with_screen<V: Volume>(
     let original_to = moved(crate::nlclient::ORIGINAL);
     patch_connmand(volume, &mut tree, &mut originals, &mut directories, options.block_cloud, on_scratch)?;
     restore_boot_artwork(volume, &mut tree, &mut originals)?;
+    if let Some(artwork) = options.boot_artwork.take() {
+        for (name, mode, data) in artwork.files {
+            fetch(volume, &mut tree, &mut originals, &[&name], false, true)?;
+            tree.insert(name, (data, mode));
+        }
+    }
     // What moved to scratch leaves the root volume; backups are copied first.
     let legacy: Vec<&str> =
         if on_scratch { scratch::MOVED.iter().map(|(root, _)| *root).collect() } else { Vec::new() };
@@ -1625,6 +1636,23 @@ fn patch_connmand(
         }
     }
     tree.get_mut(CONNMAND).expect("fetched").0 = output;
+    Ok(())
+}
+
+/// Files a release's optional boot-artwork overlay may replace.
+pub const BOOT_ARTWORK_FILES: [&str; 2] =
+    ["nestlabs/share/images/G_splash_88px.png", "nestlabs/share/images/G_animation_168frames_94px.png"];
+
+fn check_boot_artwork(artwork: &Overlay) -> Result<()> {
+    if !artwork.directories.is_empty() {
+        return device("boot artwork cannot create directories");
+    }
+    let mut seen = BTreeSet::new();
+    for (name, mode, _) in &artwork.files {
+        if !BOOT_ARTWORK_FILES.contains(&name.as_str()) || *mode != 0o644 || !seen.insert(name.as_str()) {
+            return device(format!("boot artwork has an unexpected path, mode or duplicate: {name}"));
+        }
+    }
     Ok(())
 }
 
@@ -3356,6 +3384,62 @@ esac
             .contains("original backup does not match"));
         assert!(volume.commands.is_empty());
         assert_eq!(volume.files[original].2, b"keep me");
+    }
+
+    #[test]
+    fn bundle_boot_artwork_survives_saved_settings_and_repeated_setup() {
+        let artwork = Overlay {
+            files: BOOT_ARTWORK_FILES
+                .iter()
+                .map(|name| ((*name).into(), 0o644, b"approved artwork".to_vec()))
+                .collect(),
+            directories: Vec::new(),
+        };
+        let mut files =
+            crate::bundle::Files::from([(crate::bundle::LOCAL_CLOUD.into(), (0o755, b"\x7fELF local cloud".to_vec()))]);
+        let mut directories = BTreeMap::new();
+        crate::bundle::add_overlay(&mut files, &mut directories, crate::bundle::BOOT, &artwork);
+        crate::bundle::add_overlay(
+            &mut files,
+            &mut directories,
+            crate::bundle::THEME,
+            &Overlay { files: vec![(THEME_PRELOAD.into(), 0o755, b"theme library".to_vec())], directories: Vec::new() },
+        );
+        let bundle = crate::bundle::Bundle::from_files(Device::Diamond3, "1", files, &directories);
+        let settings = crate::bundle::Settings::new(&options(), None);
+        let saved = serde_json::to_vec(&settings).unwrap();
+        let restored: crate::bundle::Settings = serde_json::from_slice(&saved).unwrap();
+        let rebuilt = restored.options(&bundle).unwrap();
+        let mut expected = artwork.files.clone();
+        expected.sort_by(|left, right| left.0.cmp(&right.0));
+        assert_eq!(rebuilt.boot_artwork.as_ref().unwrap().files, expected);
+        let mut volume = FakeVolume::new(stock());
+        for name in BOOT_ARTWORK_FILES {
+            volume.files.insert(name.into(), ("0:0".into(), 0o644, b"stock artwork".to_vec()));
+        }
+        let kernel = "boot/kernel_fdt.itb";
+        volume.files.insert(kernel.into(), ("0:0".into(), 0o644, b"vendor-signed kernel".to_vec()));
+        set_up(&mut volume, &rebuilt, false).unwrap();
+        for name in BOOT_ARTWORK_FILES {
+            assert_eq!(volume.files[name].2, b"approved artwork");
+        }
+        assert_eq!(volume.files[kernel].2, b"vendor-signed kernel");
+        assert!(set_up(&mut volume, &restored.options(&bundle).unwrap(), false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn unexpected_boot_artwork_paths_modes_and_directories_are_rejected_before_writes() {
+        for artwork in [
+            Overlay { files: vec![("boot/kernel_fdt.itb".into(), 0o644, vec![])], directories: vec![] },
+            Overlay { files: vec![(BOOT_ARTWORK_FILES[0].into(), 0o755, vec![])], directories: vec![] },
+            Overlay { files: vec![], directories: vec![("nestlabs/share/images".into(), 0o755)] },
+            Overlay { files: vec![(BOOT_ARTWORK_FILES[0].into(), 0o644, vec![]); 2], directories: vec![] },
+        ] {
+            let mut volume = FakeVolume::new(stock());
+            let wanted = Options { boot_artwork: Some(artwork), ..options() };
+            assert!(set_up(&mut volume, &wanted, false).unwrap_err().to_string().contains("boot artwork"));
+            assert!(volume.commands.is_empty());
+        }
     }
 
     #[test]

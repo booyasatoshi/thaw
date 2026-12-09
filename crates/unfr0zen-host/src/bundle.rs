@@ -18,11 +18,15 @@ use crate::assets;
 /// named for its device so an update sets up the right one, the Sensors
 /// view helper and the SSH server they lack.
 pub fn contents(device: Device) -> Result<(Files, BTreeMap<String, u32>)> {
-    match device {
+    let (mut files, mut directories) = match device {
         // The gen E's is the gen 3's, named for it.
-        Device::Diamond3 | Device::Onyx => Ok(imx6()),
-        Device::J49 | Device::Diamond => Ok(omap()),
+        Device::Diamond3 | Device::Onyx => imx6(),
+        Device::J49 | Device::Diamond => omap(),
+    };
+    if let Some(artwork) = assets::boot_artwork() {
+        bundle::add_overlay(&mut files, &mut directories, bundle::BOOT, &artwork);
     }
+    Ok((files, directories))
 }
 
 /// What every bundle holds.

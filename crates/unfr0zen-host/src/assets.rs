@@ -41,6 +41,15 @@ pub fn apply() -> Vec<u8> {
     gunzip(APPLY)
 }
 
+/// Optional release-selected splash and animation, included with signed bundles.
+pub fn boot_artwork() -> Option<Overlay> {
+    const IMAGES: &[(&str, &[u8])] = include!(concat!(env!("UNFR0ZEN_ROOT"), "/assets/boot/artwork.rs"));
+    (!IMAGES.is_empty()).then(|| Overlay {
+        files: IMAGES.iter().map(|(name, data)| ((*name).into(), 0o644, data.to_vec())).collect(),
+        directories: Vec::new(),
+    })
+}
+
 /// Doom for --doom: the game, its launcher, the shareware WAD and the title
 /// the DOOM settings entry's page shows.
 pub fn doom() -> Overlay {

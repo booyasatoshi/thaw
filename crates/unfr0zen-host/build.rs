@@ -86,7 +86,12 @@ fn build_firmware(root: &Path) {
         root.join("build/zbwake"),
         root.join("Cargo.lock"),
     ];
-    let apply = [root.join("crates/unfr0zen-apply"), root.join("crates/unfr0zen-core"), root.join("Cargo.lock")];
+    let apply = [
+        root.join("crates/unfr0zen-apply"),
+        root.join("crates/unfr0zen-core"),
+        root.join("utils/bundle/release.pub"),
+        root.join("Cargo.lock"),
+    ];
     for path in nestlocal.iter().chain(&apply) {
         println!("cargo:rerun-if-changed={}", path.display());
     }

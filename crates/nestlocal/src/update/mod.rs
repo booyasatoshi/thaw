@@ -43,7 +43,7 @@ fn engine() -> &'static str {
 /// "unfr0zen VERSION", written by the setup.
 const VERSION_FILE: &str = "/etc/unfr0zen/version";
 /// The latest release, as GitHub's API describes it.
-pub const RELEASES: &str = "https://api.github.com/repos/unfr0zen/unfr0zen/releases/latest";
+pub const RELEASES: &str = "https://api.github.com/repos/booyasatoshi/thaw/releases/latest";
 /// Where a downloaded bundle waits for the engine, written as it arrives: on
 /// the scratch volume, as a 64 MB unit (the gen 1 and gen 2) needs all of
 /// its RAM, tmpfs included, for the setup.

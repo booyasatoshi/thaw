@@ -1,0 +1,40 @@
+{
+  "source": "dont-be-evil-master.png",
+  "source_sha256": "4c0a78637a50ab8a0acf0192134c9a26b091ed4b5e288932e3a024126e13cf77",
+  "screen": {
+    "side": 480,
+    "logo_side": 88,
+    "placement": "centered"
+  },
+  "animation": {
+    "columns": 7,
+    "rows": 24,
+    "identical_frames": 168
+  },
+  "images": {
+    "boot-splash.png": {
+      "width": 88,
+      "height": 88,
+      "mode": "P",
+      "sha256": "e24fd7be11e2802667eff2cc7ec15bc8558c398ead10e0da5cef60a72964bfb4"
+    },
+    "boot-animation.png": {
+      "width": 658,
+      "height": 2256,
+      "mode": "P",
+      "sha256": "9c5229a361c704d27ebb371ae1ebf95d86f51afc66401b82cf6508a13766207f"
+    },
+    "recovery-logo.png": {
+      "width": 480,
+      "height": 480,
+      "mode": "RGB",
+      "sha256": "57635b7a18b06a05afe96772615f336505abe4195a6e19e4cf6c67cc60450805"
+    },
+    "boot-screen-preview.png": {
+      "width": 480,
+      "height": 480,
+      "mode": "RGB",
+      "sha256": "57635b7a18b06a05afe96772615f336505abe4195a6e19e4cf6c67cc60450805"
+    }
+  }
+}

@@ -232,6 +232,7 @@ impl SetupInputs {
             // Customizable home screen themes come with nestlocal wherever
             // the unit binds them: the setup decides on the unit.
             theme: Some(assets::theme()),
+            boot_artwork: assets::boot_artwork(),
             external_temperature: self.external_temperature,
             external_temperature_screen: if self.external_temperature {
                 assets::J49_RCS_SCREEN.to_vec()

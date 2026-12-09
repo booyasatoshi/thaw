@@ -33,14 +33,22 @@ the renderer and its matching artwork together.</p>
 <p>To render examples on a development computer without contacting Home
 Assistant or a Nest, run:</p>
 <pre><code>cargo run -p nestlocal -- --render-ui-preview .work/panel-preview</code></pre>
+<p>The release boot artwork spells out “Don't be evil” in colorful, partially
+frozen lettering. It occupies an 88-pixel square centered on the black display.
+The splash and all 168 startup frames carry this design. Rebuild these assets
+from the selected master with
+<code>python3 utils/prepare_boot_artwork.py assets/boot/dont-be-evil-master.png</code>.
+The signed bundle carries boot artwork separately from display themes, so
+future updates retain the release's selected design.</p>
 <h2>Sensors and updates</h2>
 <p>The panel reads the current thermostat bridge state, including its selected
 paired or external temperature sensor. The existing paired-sensor manager,
 Bluetooth sharing, sensor selection and signed bundle updater are preserved.</p>
-<p>Thaw release packages must use the existing bundle packaging and signing
-tools with a Thaw release key enrolled during setup. Configure a Thaw release
-feed before deploying custom builds: installing an upstream package would
-replace Thaw's panel. No unsigned update bypass is required by the panel.</p>
+<p>Thaw's updater checks
+<a href="https://github.com/booyasatoshi/thaw/releases">Thaw releases</a> and
+verifies setup bundles with the Thaw release key enrolled during installation.
+The packaging tools produce matching MQTT, Matter and Zigbee update images
+from the signed bundle.</p>
 <h2>Compatibility</h2>
 <p>The controller uses Fledge card protocol 21. It advertises its capabilities
 separately. The Fledge heating-demand engine and Act as a thermostat override
