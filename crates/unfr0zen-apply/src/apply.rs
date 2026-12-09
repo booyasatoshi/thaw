@@ -22,6 +22,33 @@ impl log::Log for Logger {
         if self.enabled(record.metadata()) {
             let at = STARTED.get_or_init(std::time::Instant::now).elapsed().as_secs_f32();
             eprintln!("{} [{at:.1}s]: {}", record.level(), record.args());
+            // These are actual setup milestones. Their duration varies by
+            // stock firmware and flash, so they do not carry a percentage.
+            let message = record.args().to_string();
+            let detail = if message == "Reading the root volume's files" {
+                Some("Reading device files")
+            } else if message == "Reading nlclient" {
+                Some("Reading the native display runtime")
+            } else if message == "Patching nlclient in memory" {
+                Some("Preparing the native display runtime")
+            } else if message == "Preparing nestlocal" {
+                Some("Preparing the Thaw service")
+            } else if message.starts_with("Hashing ") {
+                Some("Comparing installed files")
+            } else if message.starts_with("Writing ") {
+                Some("Writing update files")
+            } else if message == "Patching nlclient" {
+                Some("Writing the native display runtime")
+            } else if message.starts_with("Reading ") && message.ends_with(" files back from flash") {
+                Some("Reading back files from flash")
+            } else if message.starts_with("Verified ") && message.ends_with(" changes on flash") {
+                Some("Installed files verified on flash")
+            } else {
+                None
+            };
+            if let Some(detail) = detail {
+                progress("installing", detail, None);
+            }
         }
     }
     fn flush(&self) {}
@@ -29,6 +56,15 @@ impl log::Log for Logger {
 
 static LOGGER: Logger = Logger;
 static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Machine-readable events travel on the existing stderr pipe and are
+/// inherited by the authenticated bundle's engine. Default CLI output stays
+/// compatible with existing installers.
+fn progress(phase: &str, detail: &str, target_version: Option<&str>) {
+    if std::env::var_os("THAW_UPDATE_PROGRESS").is_some_and(|value| value == "1") {
+        eprintln!("THAW_UPDATE_PROGRESS {}", json!({"phase":phase,"detail":detail,"target_version":target_version}));
+    }
+}
 
 pub fn main() {
     STARTED.get_or_init(std::time::Instant::now);
@@ -199,6 +235,7 @@ fn update(path: &Path) -> Result<()> {
     log::info!("Update to {} for the {}", bundle.manifest.version, bundle.manifest.device);
     let options = Path::new("/").join(setup::RECORD);
     let settings = read_settings(&options)?;
+    progress("verifying", "Checking the release signature", None);
     match bundle.verify(&bundle::verifying_key(bundle::RELEASE_KEY)?) {
         Ok(()) => log::info!("Signed with the release key"),
         Err(error) if settings.unsigned_updates => {
@@ -206,6 +243,7 @@ fn update(path: &Path) -> Result<()> {
         }
         Err(error) => return Err(failure(format!("{error}: only updates the release key signs install on this unit"))),
     }
+    progress("verifying", "Checking the requested version", Some(&bundle.manifest.version));
     // Going back is refused: an older release, signed as it is, could
     // bring back what a later one fixed. A developer's unit allows it.
     let (installed, new) = (settings.version.as_str(), bundle.manifest.version.as_str());
@@ -393,6 +431,9 @@ fn run(
     };
     log::info!("Bundle {} for the {}", bundle.manifest.version, bundle.manifest.device);
     if live {
+        progress("installing", "Preparing the authenticated Thaw update", Some(&bundle.manifest.version));
+    }
+    if live {
         // The unit's settings are the last run's: this run installs this bundle.
         settings.version = bundle.manifest.version.clone();
     }
@@ -422,7 +463,8 @@ fn run(
             if heat_link {
                 nlclient::heat_link::site(source)?;
             }
-            log::info!("Discovering nlclient ABI and linking unfr0zen's settings screens");
+            log::info!("Discovering nlclient ABI and linking Thaw's settings screens");
+            progress("installing", "Building the native display runtime", None);
             link_screen(source, &screen, screen_legacy.as_deref(), sections)
         };
         match build() {

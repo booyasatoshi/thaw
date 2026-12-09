@@ -683,6 +683,14 @@ impl Display {
         }
     }
 
+    /// Releases a temporary owner without replaying an older saved frame.
+    /// nlclient presents its current native alert after the owner flag clears.
+    pub fn yield_native(&mut self) {
+        self.drawing = false;
+        self.flip = None;
+        self.missed_pans = 0;
+    }
+
     /// Gives the display back showing `frame` (nlclient's) on nlclient's
     /// own page, as its EGL left it.
     pub fn end(&mut self, frame: &[u8]) {

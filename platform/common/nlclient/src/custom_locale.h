@@ -95,6 +95,30 @@ static const char *custom_tr(enum custom_locale locale, const char *text) {
     return text;
 }
 
+/* The persisted product prefix remains a compatibility input. The native
+ * about screen always labels the installed version with the current name. */
+static inline void custom_product_version(const char *stored, char *out, unsigned int size) {
+    if (!size)
+        return;
+    while (*stored == ' ' || *stored == '\t')
+        stored++;
+    if (starts_with(stored, "unfr0zen") && (!stored[8] || stored[8] == ' ' || stored[8] == '\t'))
+        stored += 8;
+    else if (starts_with(stored, "Thaw") && (!stored[4] || stored[4] == ' ' || stored[4] == '\t'))
+        stored += 4;
+    while (*stored == ' ' || *stored == '\t')
+        stored++;
+    const char *name = "Thaw";
+    unsigned int n = 0;
+    while (*name && n + 1 < size)
+        out[n++] = *name++;
+    if (*stored && n + 1 < size)
+        out[n++] = ' ';
+    while (*stored && *stored != '\n' && *stored != '\r' && n + 1 < size)
+        out[n++] = *stored++;
+    out[n] = 0;
+}
+
 /* Writes a decimal value without a trailing NUL, returning its length. */
 static inline unsigned int custom_put_number(char *text, unsigned int value) {
     unsigned int length = 0;

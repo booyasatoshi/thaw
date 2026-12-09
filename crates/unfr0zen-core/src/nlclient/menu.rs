@@ -1,6 +1,6 @@
 //! The settings menu's entries: Zigbee, Matter, Themes, SCHEDULE and Doom
 //! after its first entry, each but SCHEDULE only with its feature on, and
-//! UNFR0ZEN in Legal Info's place. UNFR0ZEN takes Legal Info's factory,
+//! Thaw in Legal Info's place. Thaw takes Legal Info's factory,
 //! which builds the other entries' screens too and adds them to nlclient's
 //! screen table under names of their own; a validated native insertion
 //! puts them in the menu at runtime. No other stock screen is replaced. The
@@ -26,7 +26,7 @@ use crate::{device, Result};
 /// builds for every entry.
 const HIDDEN: [&str; 5] = ["account", "update", "proinfoscreen", "topaz", "utility"];
 
-/// The stock factory the screen object replaces: Legal Info's, UNFR0ZEN's.
+/// The stock factory the screen object replaces: Legal Info's, Thaw's.
 pub(super) const HOST: &str = "legalinfo";
 
 /// A native menu insertion site. Modern clients use a non-owning pointer
@@ -328,7 +328,7 @@ impl Section {
 }
 
 /// The menu's names as nlclient reads them: the stock list without the
-/// entries it leaves out ([`HIDDEN`]), Legal Info's name (UNFR0ZEN) where it
+/// entries it leaves out ([`HIDDEN`]), Legal Info's name (Thaw) where it
 /// was. The entries' own screens are inserted at runtime.
 pub fn arranged(stock: &[String]) -> Result<Vec<String>> {
     if stock.first().map(String::as_str) != Some("temperature")

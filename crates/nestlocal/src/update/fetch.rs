@@ -8,7 +8,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::body::Incoming;
-use hyper::header::{ACCEPT, HOST, LOCATION, USER_AGENT};
+use hyper::header::{ACCEPT, CONTENT_LENGTH, HOST, LOCATION, USER_AGENT};
 use hyper::{Request, Response, Uri};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
@@ -47,10 +47,16 @@ pub async fn stream(
     url: &str,
     limit: usize,
     timeout: Duration,
-    mut each: impl FnMut(&[u8]) -> Result<(), String>,
+    mut each: impl FnMut(&[u8], usize, Option<usize>) -> Result<(), String>,
 ) -> Result<(), String> {
     within(url, timeout, async {
         let (url, response) = follow(url).await?;
+        let total =
+            response.headers().get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok());
+        if total.is_some_and(|size| size > limit) {
+            return Err(format!("{url}: body: more than {limit} bytes"));
+        }
+        each(&[], 0, total)?;
         let mut body = response.into_body();
         let mut received = 0;
         while let Some(frame) = body.frame().await {
@@ -61,7 +67,10 @@ pub async fn stream(
             if received > limit {
                 return Err(format!("{url}: body: more than {limit} bytes"));
             }
-            each(&data)?;
+            each(&data, received, total)?;
+        }
+        if total.is_some_and(|size| size != received) {
+            return Err(format!("{url}: incomplete body"));
         }
         Ok(())
     })
@@ -208,14 +217,14 @@ mod tests {
         .await;
         let timeout = Duration::from_secs(30);
         let mut body = Vec::new();
-        stream(&format!("{base}/release"), 100, timeout, |data| {
+        stream(&format!("{base}/release"), 100, timeout, |data, _, _| {
             body.extend_from_slice(data);
             Ok(())
         })
         .await
         .unwrap();
         assert_eq!(body, b"hello");
-        assert!(stream(&base, 4, timeout, |_| Ok(())).await.unwrap_err().contains("body"));
-        assert_eq!(stream(&base, 100, timeout, |_| Err("refused".into())).await.unwrap_err(), "refused");
+        assert!(stream(&base, 4, timeout, |_, _, _| Ok(())).await.unwrap_err().contains("body"));
+        assert_eq!(stream(&base, 100, timeout, |_, _, _| Err("refused".into())).await.unwrap_err(), "refused");
     }
 }

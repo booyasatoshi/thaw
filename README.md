@@ -223,7 +223,7 @@ Once set up, the thermostat updates over the air, with no USB: each release's
 package, `unfr0zen-<device>-<version>.ota`, installs over whichever
 integration you use.
 
-- **MQTT:** Home Assistant's **unfr0zen** update entity shows the latest
+- **MQTT:** Home Assistant's **Thaw** update entity shows the latest
   release and installs it. A unit that can't reach GitHub takes the package's
   URL on your own network instead.
 - **Matter:** from the controller's OTA provider, such as Home Assistant's
@@ -231,7 +231,16 @@ integration you use.
 - **Zigbee:** from Zigbee2MQTT's OTA page, with the converter. The package
   comes over Wi-Fi when the unit reaches GitHub, otherwise over Zigbee itself.
 
-The thermostat installs only official releases signed with unfr0zen's release
+Thaw 1.4.1 adds a live download display on the Nest and detailed progress in
+Plumage 1.3.2. Download percentages count bytes received against the HTTP package
+size. Verification, installation and restart have separate named stages without
+a guessed overall percentage. Liveness heartbeats and the last actual progress
+time are separate, so a slow transfer and lost contact can be distinguished.
+See [firmware update progress](docs/update-progress.md) for the protocol,
+restart handling and older-firmware limits. Native Settings and About label the
+installed product **Thaw**; existing device identities and file paths stay compatible.
+
+The thermostat installs only official releases signed with Thaw's release
 key, never an older one, unless Allow unsigned updates was on at setup. Setup
 for each: [unfr0zen.com/integrations](https://unfr0zen.com/integrations/).
 The app keeps itself current too.

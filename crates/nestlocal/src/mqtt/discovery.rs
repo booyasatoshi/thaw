@@ -695,12 +695,13 @@ impl Bridge {
             add(
                 "update",
                 "unfr0zen",
-                "unfr0zen",
+                "Thaw",
                 fields! {
                     "state_topic" => format!("{}/update", self.mqtt.base),
                     "device_class" => "firmware",
                     "entity_category" => "config",
-                    "title" => "unfr0zen",
+                    "title" => "Thaw",
+                    "json_attributes_topic" => format!("{}/update/progress", self.mqtt.base),
                     "command_topic" => if updates.can_install() { format!("{set}update").into() } else { Value::Null },
                     "payload_install" => "install",
                 },
