@@ -9,7 +9,7 @@ use crate::{locale, tr};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// Shared entity artwork and optional feathered area photograph. Pictures are
+/// Shared entity artwork and optional area photograph. Pictures are
 /// referenced by retained MQTT key; decoded pixels are attached in Ui::snapshot.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Visual {
@@ -1275,6 +1275,12 @@ pub struct ClimateCard {
     pub fan_modes: Vec<String>,
     #[serde(default)]
     pub fan_mode: Option<String>,
+    /// Actual fan operation, separate from its automatic/on preference.
+    #[serde(default)]
+    pub fan_running: Option<bool>,
+    /// Emergency heat selected or currently reported by the equipment.
+    #[serde(default)]
+    pub emergency_heat: bool,
     /// Its swing (up and down) and horizontal swing, as fan speeds are.
     #[serde(default)]
     pub swing_modes: Vec<String>,
@@ -1576,6 +1582,8 @@ impl Nest {
             modes,
             fan_modes: if fan_mode.is_some() { vec!["auto".into(), "on".into()] } else { Vec::new() },
             fan_mode,
+            fan_running: s.get("fan_running").and_then(Value::as_bool),
+            emergency_heat: on("emer_heat_enable") || on("emergency_heat"),
             ..ClimateCard::default()
         };
         let mut card = card;
