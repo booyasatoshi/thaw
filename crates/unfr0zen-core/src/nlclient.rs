@@ -3,6 +3,7 @@
 mod arm;
 pub mod builder;
 pub mod dark_theme;
+pub mod detached_sensors;
 pub mod discovery;
 mod elf;
 pub mod external_temperature;
