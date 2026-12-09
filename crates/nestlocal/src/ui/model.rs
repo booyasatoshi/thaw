@@ -251,10 +251,10 @@ impl Layout {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub struct Clock {
-    /// 12 or 24.
+    /// Home Assistant's 12 or 24, used until a format is chosen locally.
     #[serde(default = "twenty_four")]
     pub hours: u8,
-    /// AM / PM beside a 12-hour time.
+    /// AM / PM beside a 12-hour time while following Home Assistant.
     #[serde(default = "yes")]
     pub ampm: bool,
 }
@@ -275,7 +275,11 @@ fn yes() -> bool {
 
 impl Clock {
     pub fn twelve(&self) -> bool {
-        self.hours == 12
+        super::clockformat::twelve(self.hours)
+    }
+
+    pub fn show_ampm(&self) -> bool {
+        self.twelve() && super::clockformat::show_ampm(self.ampm)
     }
 
     /// "14:05", or "2:05" with " PM" where `ampm` asks and the clock shows it.
@@ -285,11 +289,21 @@ impl Clock {
             return format!("{h:02}:{m:02}");
         }
         let twelve = (h + 11) % 12 + 1;
-        if ampm && self.ampm {
+        if ampm && self.show_ampm() {
             format!("{twelve}:{m:02} {}", Clock::half(h))
         } else {
             format!("{twelve}:{m:02}")
         }
+    }
+
+    /// A time-of-day string from the native thermostat's schedule. Other
+    /// labels are left as received rather than interpreting freeform text.
+    pub fn schedule_time(&self, text: &str) -> String {
+        let parsed = text.split_once(':').and_then(|(h, m)| {
+            let (h, m) = (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?);
+            (text.len() == 5 && (0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+        });
+        parsed.map(|minutes| self.time(minutes, true)).unwrap_or_else(|| text.to_owned())
     }
 
     /// "AM" or "PM" for the hour `h` (0..24).

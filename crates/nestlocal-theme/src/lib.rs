@@ -15,6 +15,7 @@
 //! failed with nestlocal's next state; one that takes nlclient down with it
 //! time after time is refused (engine::guard).
 #![allow(dead_code)]
+mod clockformat;
 mod validation;
 mod engine {
     pub mod display;
@@ -183,7 +184,7 @@ impl NativeState {
             t.humidity = Some(self.humidity);
         }
         t.leaf_on = self.leaf != 0;
-        ui.clock.twelve_hour = self.twelve_hour != 0;
+        ui.clock.twelve_hour = clockformat::twelve(self.twelve_hour != 0);
         t.eco = self.mode == 4;
         // The heat-cool end being edited (1, 2) or picked (3, 4) on the dial.
         (t.range, t.range_editing) = match (self.mode, self.range) {

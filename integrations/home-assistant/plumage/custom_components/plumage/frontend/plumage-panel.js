@@ -32,10 +32,20 @@ const ICONS = {
   sensor: "mdi:gauge",
   binary_sensor: "mdi:checkbox-marked-circle-outline",
   weather: "mdi:weather-partly-cloudy",
-  vacuum: "mdi:robot-vacuum", water_heater: "mdi:water-boiler", person: "mdi:account-marker",
-  device_tracker: "mdi:map-marker", remote: "mdi:remote", calendar: "mdi:calendar",
-  todo: "mdi:format-list-checks", valve: "mdi:valve", humidifier: "mdi:air-humidifier",
-  siren: "mdi:alarm-light", update: "mdi:update", event: "mdi:bell", number: "mdi:numeric", counter: "mdi:counter",
+  vacuum: "mdi:robot-vacuum",
+  water_heater: "mdi:water-boiler",
+  person: "mdi:account-marker",
+  device_tracker: "mdi:map-marker",
+  remote: "mdi:remote",
+  calendar: "mdi:calendar",
+  todo: "mdi:format-list-checks",
+  valve: "mdi:valve",
+  humidifier: "mdi:air-humidifier",
+  siren: "mdi:alarm-light",
+  update: "mdi:update",
+  event: "mdi:bell",
+  number: "mdi:numeric",
+  counter: "mdi:counter",
 };
 const KINDS = {
   light: "Light",
@@ -57,9 +67,20 @@ const KINDS = {
   sensor: "Sensor",
   binary_sensor: "Status",
   weather: "Weather",
-  vacuum: "Vacuum", water_heater: "Water heater", person: "Person", device_tracker: "Tracker",
-  remote: "Remote", calendar: "Calendar", todo: "Shopping list", valve: "Valve", humidifier: "Humidifier",
-  siren: "Siren", update: "Update", event: "Event", number: "Number", counter: "Counter",
+  vacuum: "Vacuum",
+  water_heater: "Water heater",
+  person: "Person",
+  device_tracker: "Tracker",
+  remote: "Remote",
+  calendar: "Calendar",
+  todo: "Shopping list",
+  valve: "Valve",
+  humidifier: "Humidifier",
+  siren: "Siren",
+  update: "Update",
+  event: "Event",
+  number: "Number",
+  counter: "Counter",
 };
 // What the ring does on each kind of card.
 const RING = {
@@ -141,8 +162,23 @@ const RING = {
   ],
 };
 const READING_DOMAINS = new Set([
-  "sensor", "binary_sensor", "weather", "vacuum", "water_heater", "person", "device_tracker",
-  "remote", "calendar", "todo", "valve", "humidifier", "siren", "update", "event", "number", "counter",
+  "sensor",
+  "binary_sensor",
+  "weather",
+  "vacuum",
+  "water_heater",
+  "person",
+  "device_tracker",
+  "remote",
+  "calendar",
+  "todo",
+  "valve",
+  "humidifier",
+  "siren",
+  "update",
+  "event",
+  "number",
+  "counter",
 ]);
 // What a card's ring sets that can be limited, by domain (cards.py LIMITS):
 // key, label, unit, and its widest range from the entity (else fixed).
@@ -598,78 +634,128 @@ const A = {
 };
 const PLUMAGE_THEMES = {
   cobalt: {
-    name: 'Cobalt', finish: 'Blue glaze · porcelain · amber', dark: true,
+    name: "Cobalt",
+    finish: "Blue glaze · porcelain · amber",
+    dark: true,
     palette: {
-      INK:[249,248,239], MUTED:[221,234,250], SURFACE:[24,64,140], CARD:[31,73,146],
-      MIST:[27,74,151], BORDER:[84,125,188], LIGHT:[162,237,216], MEDIA:[226,202,255],
-      CLIMATE:[255,207,151], COOL:[176,225,255], SECURITY:[180,237,198],
-      COVER:[191,222,255], FAN:[169,236,239], SCENE:[255,203,229], DANGER:[255,187,196]
-    }
+      INK: [249, 248, 239],
+      MUTED: [221, 234, 250],
+      SURFACE: [24, 64, 140],
+      CARD: [31, 73, 146],
+      MIST: [27, 74, 151],
+      BORDER: [84, 125, 188],
+      LIGHT: [162, 237, 216],
+      MEDIA: [226, 202, 255],
+      CLIMATE: [255, 207, 151],
+      COOL: [176, 225, 255],
+      SECURITY: [180, 237, 198],
+      COVER: [191, 222, 255],
+      FAN: [169, 236, 239],
+      SCENE: [255, 203, 229],
+      DANGER: [255, 187, 196],
+    },
   },
   juniper: {
-    name: 'Juniper', finish: 'Celadon · forest · clay', dark: false,
+    name: "Juniper",
+    finish: "Celadon · forest · clay",
+    dark: false,
     palette: {
-      INK:[29,54,46], MUTED:[35,64,47], SURFACE:[233,239,224], CARD:[247,248,236],
-      MIST:[211,225,205], BORDER:[176,196,175], LIGHT:[28,83,64], MEDIA:[84,66,107],
-      CLIMATE:[116,57,34], COOL:[35,76,113], SECURITY:[31,83,58],
-      COVER:[40,79,88], FAN:[25,82,78], SCENE:[103,60,85], DANGER:[131,41,51]
-    }
+      INK: [29, 54, 46],
+      MUTED: [35, 64, 47],
+      SURFACE: [233, 239, 224],
+      CARD: [247, 248, 236],
+      MIST: [211, 225, 205],
+      BORDER: [176, 196, 175],
+      LIGHT: [28, 83, 64],
+      MEDIA: [84, 66, 107],
+      CLIMATE: [116, 57, 34],
+      COOL: [35, 76, 113],
+      SECURITY: [31, 83, 58],
+      COVER: [40, 79, 88],
+      FAN: [25, 82, 78],
+      SCENE: [103, 60, 85],
+      DANGER: [131, 41, 51],
+    },
   },
   ember: {
-    name: 'Ember', finish: 'Smoked plum · copper · dusk', dark: true,
+    name: "Ember",
+    finish: "Smoked plum · copper · dusk",
+    dark: true,
     palette: {
-      INK:[255,239,224], MUTED:[244,218,195], SURFACE:[38,22,33], CARD:[67,39,47],
-      MIST:[61,31,39], BORDER:[112,71,76], LIGHT:[151,218,183], MEDIA:[224,177,225],
-      CLIMATE:[255,177,114], COOL:[153,202,241], SECURITY:[159,220,183],
-      COVER:[180,198,230], FAN:[147,213,211], SCENE:[245,176,179], DANGER:[255,135,153]
-    }
-  }
+      INK: [255, 239, 224],
+      MUTED: [244, 218, 195],
+      SURFACE: [38, 22, 33],
+      CARD: [67, 39, 47],
+      MIST: [61, 31, 39],
+      BORDER: [112, 71, 76],
+      LIGHT: [151, 218, 183],
+      MEDIA: [224, 177, 225],
+      CLIMATE: [255, 177, 114],
+      COOL: [153, 202, 241],
+      SECURITY: [159, 220, 183],
+      COVER: [180, 198, 230],
+      FAN: [147, 213, 211],
+      SCENE: [245, 176, 179],
+      DANGER: [255, 135, 153],
+    },
+  },
 };
 
 // Visible material gradients are shared by every screen and shared by previews and firmware.
 // The diagonal color travel is deliberate; radial highlights add depth without motion.
 const PLUMAGE_GRADIENTS = {
   cobalt: {
-    name: 'Azure into cobalt and indigo',
-    from: [0, 0], to: [1, 1],
+    name: "Azure into cobalt and indigo",
+    from: [0, 0],
+    to: [1, 1],
     stops: [
-      [0, [24,94,196]], [.26, [22,70,169]], [.56, [19,48,133]],
-      [.80, [29,30,107]], [1, [16,24,77]]
+      [0, [24, 94, 196]],
+      [0.26, [22, 70, 169]],
+      [0.56, [19, 48, 133]],
+      [0.8, [29, 30, 107]],
+      [1, [16, 24, 77]],
     ],
     highlights: [
-      { color:[79,184,255], x:50, y:80, radius:300, strength:.20 },
-      { color:[49,159,255], x:430, y:380, radius:300, strength:.45 }
+      { color: [79, 184, 255], x: 50, y: 80, radius: 300, strength: 0.2 },
+      { color: [49, 159, 255], x: 430, y: 380, radius: 300, strength: 0.45 },
     ],
-    stateGlow: .045
+    stateGlow: 0.045,
   },
   juniper: {
-    name: 'Warm cream into eucalyptus glaze',
-    from: [0, 0], to: [1, 1],
+    name: "Warm cream into eucalyptus glaze",
+    from: [0, 0],
+    to: [1, 1],
     stops: [
-      [0, [255,247,214]], [.24, [239,242,215]], [.50, [219,234,208]],
-      [.78, [180,208,174]], [1, [132,181,148]]
+      [0, [255, 247, 214]],
+      [0.24, [239, 242, 215]],
+      [0.5, [219, 234, 208]],
+      [0.78, [180, 208, 174]],
+      [1, [132, 181, 148]],
     ],
     highlights: [
-      { color:[255,213,129], x:70, y:80, radius:300, strength:.21 },
-      { color:[58,135,104], x:450, y:390, radius:240, strength:.20 }
+      { color: [255, 213, 129], x: 70, y: 80, radius: 300, strength: 0.21 },
+      { color: [58, 135, 104], x: 450, y: 390, radius: 240, strength: 0.2 },
     ],
-    stateGlow: .025
+    stateGlow: 0.025,
   },
   ember: {
-    name: 'Raspberry plum into copper light',
-    from: [0, 0], to: [1, 1],
+    name: "Raspberry plum into copper light",
+    from: [0, 0],
+    to: [1, 1],
     stops: [
-      [0, [88,26,87]], [.28, [72,22,65]], [.52, [51,23,48]],
-      [.74, [97,39,49]], [1, [120,54,35]]
+      [0, [88, 26, 87]],
+      [0.28, [72, 22, 65]],
+      [0.52, [51, 23, 48]],
+      [0.74, [97, 39, 49]],
+      [1, [120, 54, 35]],
     ],
     highlights: [
-      { color:[203,63,132], x:80, y:90, radius:330, strength:.30 },
-      { color:[255,150,65], x:440, y:400, radius:280, strength:.30 }
+      { color: [203, 63, 132], x: 80, y: 90, radius: 330, strength: 0.3 },
+      { color: [255, 150, 65], x: 440, y: 400, radius: 280, strength: 0.3 },
     ],
-    stateGlow: .045
-  }
+    stateGlow: 0.045,
+  },
 };
-
 
 const mixRgb = (from, to, amount) => from.map((value, i) => Math.round(value + (to[i] - value) * amount));
 const porcelainInk = (c, palette = P) => {
@@ -908,16 +994,14 @@ class Face {
     if (this.preset) {
       const material = PLUMAGE_GRADIENTS[this.look];
       const id = this.id();
-      const stops = material.stops
-        .map(([at, colour]) => `<stop offset="${at}" stop-color="${css(colour)}"/>`)
-        .join("");
+      const stops = material.stops.map(([at, colour]) => `<stop offset="${at}" stop-color="${css(colour)}"/>`).join("");
       this.defs.push(
         `<linearGradient id="${id}" x1="${material.from[0]}" y1="${material.from[1]}" x2="${material.to[0]}" y2="${material.to[1]}">${stops}</linearGradient>`,
       );
       this.svg.push(`<rect width="480" height="480" fill="url(#${id})"/>`);
-      material.highlights.forEach((light) =>
-        this.glow(light.color, light.x, light.y, light.radius, light.strength),
-      );
+      material.highlights.forEach((light) => {
+        this.glow(light.color, light.x, light.y, light.radius, light.strength);
+      });
       if (!sameRgb(bg, N.BLACK)) this.glow(porcelainInk(bg, this.palette), 240, 310, 270, material.stateGlow);
       return;
     }
@@ -1093,16 +1177,27 @@ class Face {
   icon(name, cx, cy, size, c, hint = "") {
     if (name) {
       const fallback = this.plumage ? illustrationAsset(name, hint) : null;
-      const illustration = this.plumage && size >= 100 && /^[a-z0-9-]+$/.test(this.cardArtwork || "")
-        ? `${this.cardArtwork}.png`
-        : fallback;
+      const illustration =
+        this.plumage && size >= 100 && /^[a-z0-9-]+$/.test(this.cardArtwork || "")
+          ? `${this.cardArtwork}.png`
+          : fallback;
       const state = illustration?.startsWith("weather-")
         ? { kind: "weather", powered: true, active: true, level: 100 }
         : this.artState || { kind: "device", powered: true, active: false, level: 100 };
-      const photo = this.plumage && size >= 100 && this.roomPhoto
-        ? this.roomPhoto.image || this.roomPhoto.picture
-        : null;
-      this.icons.push({ name, cx, cy, size: photo ? 184 : size, c: this.plumage ? porcelainInk(c, this.palette) : c, illustration, fallback, photo, feathered: !!this.roomPhoto?.image, state });
+      const photo =
+        this.plumage && size >= 100 && this.roomPhoto ? this.roomPhoto.image || this.roomPhoto.picture : null;
+      this.icons.push({
+        name,
+        cx,
+        cy,
+        size: photo ? 184 : size,
+        c: this.plumage ? porcelainInk(c, this.palette) : c,
+        illustration,
+        fallback,
+        photo,
+        feathered: !!this.roomPhoto?.image,
+        state,
+      });
     }
   }
 
@@ -2113,8 +2208,11 @@ function glanceFace(f, g, lines, nest, now) {
   f.cardArtwork = g.artwork || g.big?.artwork || f.cardArtwork || null;
   if (f.plumage && layout === "number" && f.cardArtwork) {
     porcelainCard(f, {
-      kind: "reading", name: g.big?.label || "Reading", icon: g.icon || "mdi:gauge",
-      artwork: f.cardArtwork, glance: g,
+      kind: "reading",
+      name: g.big?.label || "Reading",
+      icon: g.icon || "mdi:gauge",
+      artwork: f.cardArtwork,
+      glance: g,
     });
     return;
   }
@@ -2381,7 +2479,12 @@ const own = (t, domain, end) => (t.own || []).find((id) => id.startsWith(`${doma
 const ANYWHERE = 5;
 const LOOK_KEY = "plumage-panel-look";
 const DEVICE_THEMES = {
-  cobalt: "Cobalt", juniper: "Juniper", ember: "Ember", aurora: "Aurora", plumage: "Porcelain", nest: "Nest",
+  cobalt: "Cobalt",
+  juniper: "Juniper",
+  ember: "Ember",
+  aurora: "Aurora",
+  plumage: "Porcelain",
+  nest: "Nest",
 };
 const themeLook = (option) =>
   ({
@@ -2465,7 +2568,8 @@ class PlumagePanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     const registries = [hass.areas, hass.devices, hass.entities];
-    const registryChanged = this._registrySeen && registries.some((value, index) => value !== this._registrySeen[index]);
+    const registryChanged =
+      this._registrySeen && registries.some((value, index) => value !== this._registrySeen[index]);
     this._registrySeen = registries;
     this._hass = hass;
     if (first) {
@@ -3124,8 +3228,7 @@ class PlumagePanel extends HTMLElement {
     else if (card.kind === "face" && card.glance) {
       f.cardArtwork = card.artwork || null;
       glanceFace(f, card.glance, card.glance.lines || [], this._glanceNest(), Date.now() / 1000);
-    }
-    else {
+    } else {
       const playing = ["playing", "paused"].includes(state?.state);
       const art =
         card.kind === "camera"

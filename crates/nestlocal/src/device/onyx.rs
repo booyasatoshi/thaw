@@ -1,6 +1,6 @@
 //! The Thermostat E (onyx, i.MX6UL, 320-pixel LCD).
 
-use super::{diamond3, Ble, Device, Hci, Power, Radio};
+use super::{diamond3, Ble, Device, Hci, Power, Radio, IMX_USB_WAKE};
 use std::sync::OnceLock;
 
 const STOCK_IMAGES: [&str; 2] =
@@ -73,6 +73,7 @@ pub static DEVICE: Device = Device {
     power: Power {
         backplate: "/sys/bus/platform/devices/0.sensor-mcu-gpios/detect#/value",
         usb: "/sys/class/power_supply/imx_usb_charger/online",
+        usb_wake: IMX_USB_WAKE,
     },
     backplate_uart: Some("/dev/ttymxc2"),
 };

@@ -18,6 +18,7 @@
 //! Assistant, or no nlclient (Doom), it leaves everything alone.
 
 mod artmotion;
+mod clockformat;
 mod device;
 #[cfg(test)]
 mod film;
@@ -30,9 +31,11 @@ mod motion;
 mod nlstate;
 use nlstate::Shows;
 mod paint;
+mod powerfeedback;
 mod preview;
 mod prof;
 mod screens;
+mod stand;
 mod zoom;
 
 use std::collections::HashMap;
@@ -340,6 +343,10 @@ pub trait Sender: Send + Sync + 'static {
     fn send(&self, command: &Command);
     /// Whether the Nest clicks as the ring turns (its click sound setting).
     fn clicks(&self) -> bool;
+    /// Independently observed USB and backplate power, including redocking.
+    fn power(&self) -> crate::system::power::Reading {
+        crate::system::power::Reading::default()
+    }
     /// Holds the device awake while an interaction or timer needs it.
     fn keep_awake(&self, _seconds: u64) {}
     /// This thermostat's state, as Home Assistant's entities read it, with
@@ -370,6 +377,7 @@ const NEST_DIAL: &str = "/media/data/fledge-nest-dial";
 /// otherwise (the default), or if it isn't there.
 const THEME: &str = "/media/data/fledge-theme";
 const THEME_PENDING: &str = "/media/data/fledge-theme.pending";
+const CLOCK_FORMAT: &str = "/media/data/thaw-clock-format";
 
 type UiTheme = paint::Theme;
 
@@ -483,6 +491,14 @@ pub fn start(ui: Arc<Ui>, sender: Arc<dyn Sender>) {
 }
 
 struct Runtime {
+    /// Supply edges and the short, dismissible confirmation on redocking.
+    power_feedback: powerfeedback::Feedback,
+    battery: Option<u8>,
+    badge_key: Option<Option<u8>>,
+    /// A native screen borrowed just for the charging confirmation.
+    charge_saved: Option<device::Frame>,
+    charge_button: bool,
+    input_grab: powerfeedback::Grab,
     /// The Focus card's timer changed: to keep and tell, once a loop; and
     /// what its card's frame among the cards last showed.
     focus_dirty: bool,
@@ -811,6 +827,12 @@ impl Runtime {
     ) -> Runtime {
         let now = Instant::now();
         Runtime {
+            power_feedback: Default::default(),
+            battery: None,
+            badge_key: None,
+            charge_saved: None,
+            charge_button: false,
+            input_grab: Default::default(),
             focus_dirty: false,
             focus_tile: 0,
             ui,
@@ -905,6 +927,8 @@ impl Runtime {
         hold_state(false);
         device::rest(false);
         self.machine.nest_dial = std::path::Path::new(NEST_DIAL).exists();
+        self.machine.time_format = clockformat::load(CLOCK_FORMAT);
+        clockformat::apply(self.machine.time_format);
         let kept_theme = UiTheme::kept(&std::fs::read_to_string(THEME).unwrap_or_default());
         self.machine.theme = kept_theme;
         self.machine.set_wall(Instant::now(), unix_now());
@@ -920,7 +944,9 @@ impl Runtime {
             // to show (no cards, or asleep on nlclient's dial), to wake the
             // unit less, as input still ends the wait at once.
             let idle = matches!(self.machine.mode, Mode::Idle) || (self.machine.mode == Mode::Home && !device::lit());
-            let wait = if self.moving() && std::mem::take(&mut self.showed) {
+            let wait = if self.power_feedback.showing() {
+                50
+            } else if self.moving() && std::mem::take(&mut self.showed) {
                 // The cards on the move: the display's flip paces the frames.
                 0
             } else if self.animating() || self.pressed.is_some() || self.back_since.is_some() {
@@ -932,9 +958,14 @@ impl Runtime {
             } else {
                 50
             };
-            let events = self.input.wait(Duration::from_millis(wait));
+            let mut events = self.input.wait(Duration::from_millis(wait));
             let now = Instant::now();
             self.machine.set_wall(now, unix_now());
+            let dismissing_charge = self.power_feedback.showing() && !events.is_empty();
+            powerfeedback::consume_input(&mut events, dismissing_charge, &mut self.charge_button);
+            if self.portable_power(now, dismissing_charge) {
+                continue;
+            }
             let mut effects = Vec::new();
             // Not while the cards move: looking through /proc costs a frame.
             if now.duration_since(self.last_check) >= Duration::from_secs(2) && !self.moving() {
@@ -1222,6 +1253,7 @@ impl Runtime {
             for effect in effects {
                 self.apply(effect);
             }
+            self.update_battery_badge();
             if std::mem::take(&mut self.focus_dirty) {
                 self.machine.focus.save();
                 let state = self.machine.focus.state(&self.machine.plan(), unix_now());
@@ -1587,6 +1619,93 @@ impl Runtime {
             || (self.now_shown.0 - self.now_shown.1).abs() > 0.01
             || self.recolour.is_some()
             || self.count.is_some()
+    }
+
+    /// The power confirmation borrows the display briefly without changing
+    /// the underlying card, settings, PIN, or thermostat control state.
+    fn portable_power(&mut self, now: Instant, touched: bool) -> bool {
+        let was_showing = self.power_feedback.showing();
+        let connected = self.power_feedback.observe(self.sender.power(), now);
+        if connected {
+            // Charger contact is an acknowledgement, independent of the
+            // preference that silences ordinary ring clicks.
+            self.beeper.chime();
+            if device::owned_elsewhere() || device::doom_playing() {
+                self.power_feedback.dismiss();
+                return false;
+            }
+            self.refresh_nest();
+            logf!("ui: USB power connected; battery {:?}%", self.battery);
+            self.black = false;
+            self.pressed = None;
+            self.press_lit = false;
+            self.sender.keep_awake(6);
+            if let Some(held) = self.input_grab.charge(true, self.charge_button) {
+                self.input.grab(held);
+                hold_state(held);
+            }
+            device::wake_display();
+            device::backlight(true);
+            if !self.machine.owns() && self.charge_saved.is_none() {
+                self.charge_saved = Some(self.display.save());
+                device::own(true);
+                self.display.begin();
+            }
+        } else if touched {
+            self.power_feedback.dismiss();
+        }
+        if let Some(elapsed) = self.power_feedback.elapsed(now) {
+            if now.duration_since(self.nest_checked) >= Duration::from_secs(1) {
+                self.nest_checked = now;
+                self.refresh_nest();
+            }
+            self.display.set_overlay(None);
+            self.badge_key = None;
+            device::rest(false);
+            if now.duration_since(self.last_beat) >= Duration::from_secs(1) {
+                self.last_beat = now;
+                self.beat = self.beat.wrapping_add(1) % 1_000_000;
+                device::beat(self.beat);
+            }
+            // The reported percentage is derived from voltage; there is no
+            // charger-full measurement with which to claim a full battery.
+            let frame = device::frame(stand::charging(&self.fonts, self.battery, false, elapsed));
+            self.display.show(&frame);
+            return true;
+        }
+        if was_showing || connected {
+            if let Some(saved) = self.charge_saved.take() {
+                self.display.end(&saved);
+                device::own(false);
+            }
+            device::rest(self.machine.owns() && self.machine.resting());
+            device::backlight(!self.backlight_off);
+            self.machine.resume_after_charge(now);
+            self.force_draw = true;
+            self.black = false;
+            self.transition = Transition::Cut;
+            self.live = None;
+            self.glide = None;
+            self.ticker = None;
+            self.art_frame = None;
+        }
+        if let Some(held) = self.input_grab.charge(false, self.charge_button) {
+            self.input.grab(held);
+            hold_state(held);
+        }
+        false
+    }
+
+    /// The badge is an independent display layer. Rebuild only when the
+    /// supply, percentage, theme, or visibility changes, never per frame.
+    fn update_battery_badge(&mut self) {
+        let resting = self.machine.mode == Mode::Home && self.machine.resting();
+        let key = (self.power_feedback.on_battery() && !resting).then_some(self.battery);
+        if self.badge_key != key {
+            self.badge_key = key;
+            self.display.set_overlay(key.map(|level| device::frame(stand::badge_layer(&self.fonts, level))));
+            self.force_draw = true;
+        }
     }
 
     /// The button down: what it will press lit a little, at once, before
@@ -2309,8 +2428,10 @@ impl Runtime {
                 }
             }
             Effect::Hold(hold) => {
-                self.input.grab(hold);
-                hold_state(hold);
+                if let Some(held) = self.input_grab.normal(hold) {
+                    self.input.grab(held);
+                    hold_state(held);
+                }
             }
             Effect::WakeDisplay => device::wake_display(),
             Effect::Click => {
@@ -2358,6 +2479,30 @@ impl Runtime {
                     }
                 }
             }
+            Effect::TimeFormat(hours) => {
+                let previous = clockformat::current();
+                if let Err(error) = clockformat::save(CLOCK_FORMAT, hours) {
+                    logf!("ui: cannot save clock format to {CLOCK_FORMAT}: {error}");
+                    self.machine.time_format = previous;
+                } else {
+                    self.machine.time_format = Some(hours);
+                    clockformat::apply(Some(hours));
+                    logf!("ui: {hours}-hour clock");
+                }
+                self.forget_all();
+                self.stills.clear();
+                self.live = None;
+                self.glide = None;
+                self.ticker = None;
+                self.art_frame = None;
+                self.art_static = None;
+                self.home_from = None;
+                self.glance_minute = -1;
+                self.force_draw = true;
+                if self.machine.own_thermostat() && self.home.is_some() {
+                    self.draw_home();
+                }
+            }
             Effect::Theme { theme } => {
                 let previous = self.ui.applied_theme();
                 let kept =
@@ -2377,6 +2522,8 @@ impl Runtime {
                     *selected = theme;
                 }
                 paint::set_theme(theme);
+                self.badge_key = None;
+                self.display.set_overlay(None);
                 self.ui.actual_theme.store(theme as u8, std::sync::atomic::Ordering::Release);
                 logf!("ui: the {} theme", theme.name());
                 // Everything drawn so far is in the other theme.
@@ -2471,6 +2618,11 @@ impl Runtime {
     /// drawn again when that changed.
     fn refresh_nest(&mut self) {
         let Some(state) = self.sender.nest() else { return };
+        let battery = state.get("battery").and_then(serde_json::Value::as_u64).map(|level| level.min(100) as u8);
+        if self.battery != battery {
+            self.battery = battery;
+            self.force_draw = true;
+        }
         let mut nest = Nest::from_state(&state);
         if let Some(name) = self.machine.cards.thermostat_name() {
             nest.card.name = name.to_owned();
@@ -2728,12 +2880,14 @@ impl Runtime {
                 rows: machine.settings(),
                 nest: machine.nest.as_ref(),
                 nest_dial: machine.nest_dial,
+                time_format: machine.clock_hours(),
                 selected: *selected,
             },
             Mode::SettingSet { setting, value } => {
                 Screen::SettingSet { setting: *setting, nest: machine.nest.as_ref()?, value: *value }
             }
             Mode::ThemePick { theme } => Screen::ThemePick { theme: *theme },
+            Mode::TimeFormatPick { hours } => Screen::TimeFormatPick { hours: *hours },
             Mode::BrightnessPick { automatic } => Screen::BrightnessPick {
                 automatic: *automatic,
                 percent: machine.nest.as_ref().and_then(|n| n.screen_brightness).unwrap_or(66).clamp(1, 100),
@@ -5232,7 +5386,13 @@ mod shots {
             save(
                 &screens::draw(
                     &fonts,
-                    &Screen::Settings { rows: machine.settings(), nest: Some(&idle), nest_dial: false, selected },
+                    &Screen::Settings {
+                        rows: machine.settings(),
+                        nest: Some(&idle),
+                        nest_dial: false,
+                        time_format: machine.clock_hours(),
+                        selected,
+                    },
                     None,
                 ),
                 &format!("{out}/{name}.png"),

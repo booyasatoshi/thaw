@@ -349,6 +349,8 @@ pub enum Setting {
     WifiAddress,
     /// °C or °F.
     Scale,
+    /// The local clock format, in preference to Home Assistant's.
+    TimeFormat,
     /// Nest's own dial in place of the thermostat card.
     NestDial,
     /// Thaw's version; pressed, it looks for an update, or installs one.
@@ -560,6 +562,9 @@ pub enum Mode {
     ThemePick {
         theme: Theme,
     },
+    TimeFormatPick {
+        hours: u8,
+    },
     BrightnessPick {
         automatic: bool,
     },
@@ -710,6 +715,8 @@ pub enum Effect {
     Theme {
         theme: Theme,
     },
+    /// The explicitly selected local 12- or 24-hour format, kept on disk.
+    TimeFormat(u8),
     /// The Focus card's timer changed: kept, and told to Home Assistant.
     FocusChanged,
     /// Something happened to it, for Home Assistant's automations.
@@ -782,6 +789,8 @@ pub struct Machine {
     pub volume_at: Option<Instant>,
     /// The exact display preset, including its palette and material.
     pub theme: Theme,
+    /// None follows HA; an explicit local choice survives retained updates.
+    pub time_format: Option<u8>,
     /// nlclient's screen patch lets the UI hold the display at rest, its own
     /// timing putting it out (keeper.rests): the UI never hands it back but
     /// to nlclient's own screens (holds_screen).
@@ -875,6 +884,7 @@ impl Machine {
             dial_offset: 0.0,
             volume_at: None,
             theme: Theme::Nest,
+            time_format: None,
             rests: false,
             near_at: None,
             kept_dark: false,
@@ -1088,6 +1098,7 @@ impl Machine {
                 Setting::Brightness,
                 Setting::WifiAddress,
                 Setting::Scale,
+                Setting::TimeFormat,
                 Setting::Software,
                 Setting::More,
                 Setting::Done,
@@ -1108,11 +1119,20 @@ impl Machine {
         rows.push(Setting::Brightness);
         rows.push(Setting::WifiAddress);
         rows.push(Setting::Scale);
+        rows.push(Setting::TimeFormat);
         if self.thermostat_card() {
             rows.push(Setting::NestDial);
         }
         rows.extend([Setting::Software, Setting::More, Setting::Done]);
         rows
+    }
+
+    /// What Settings shows before a local choice is made, or after one.
+    pub fn clock_hours(&self) -> u8 {
+        match self.time_format.or_else(|| self.cards.glance.as_ref().map(|g| g.clock.hours)) {
+            Some(12) => 12,
+            _ => 24,
+        }
     }
 
     /// The thermostat opened: its own dial, or Nest's.
@@ -1159,6 +1179,13 @@ impl Machine {
     /// Whether the display needs drawing; clears it.
     pub fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
+    }
+
+    /// Redocking is an interaction. Restore the current view with a fresh
+    /// inactivity deadline without changing real-time timers or alarms.
+    pub fn resume_after_charge(&mut self, now: Instant) {
+        self.last_input = now;
+        self.dirty = true;
     }
 
     /// New cards from Home Assistant: keeps the mode if what it shows exists.
@@ -1667,6 +1694,7 @@ impl Machine {
                     | Mode::FanList { .. }
                     | Mode::Settings { .. }
                     | Mode::ThemePick { .. }
+                    | Mode::TimeFormatPick { .. }
                     | Mode::BrightnessPick { .. }
                     | Mode::Prompt { .. }
                     | Mode::AlarmPad { .. }
@@ -2129,6 +2157,10 @@ impl Machine {
                 let selected = (i32::from(!automatic) + steps).clamp(0, 1);
                 self.mode = Mode::BrightnessPick { automatic: selected == 0 };
             }
+            Mode::TimeFormatPick { hours } => {
+                let selected = (i32::from(hours == 24) + steps).clamp(0, 1);
+                self.mode = Mode::TimeFormatPick { hours: if selected == 0 { 12 } else { 24 } };
+            }
             Mode::BrightnessSet { value } => {
                 let next = (i32::from(value) + steps).clamp(1, 100) as u8;
                 if next != value {
@@ -2483,6 +2515,14 @@ impl Machine {
                 }
                 self.mode = self.settings_at(Setting::Theme);
             }
+            Mode::TimeFormatPick { hours } => {
+                // Selecting even the current HA format pins it locally.
+                if self.time_format != Some(hours) {
+                    self.time_format = Some(hours);
+                    out.push(Effect::TimeFormat(hours));
+                }
+                self.mode = self.settings_at(Setting::TimeFormat);
+            }
             Mode::BrightnessPick { automatic } => {
                 if automatic {
                     self.set_brightness(None, out);
@@ -2515,6 +2555,10 @@ impl Machine {
     /// A row of Settings pressed: a switch switched, a temperature's dial
     /// opened, the rest done.
     fn choose_setting(&mut self, setting: Setting, out: &mut Vec<Effect>) {
+        if setting == Setting::TimeFormat {
+            self.mode = Mode::TimeFormatPick { hours: self.clock_hours() };
+            return;
+        }
         if setting == Setting::WifiAddress {
             return;
         }
@@ -2582,6 +2626,7 @@ impl Machine {
             Setting::Theme => self.mode = Mode::ThemePick { theme: self.theme },
             Setting::Brightness => unreachable!("handled before the thermostat state"),
             Setting::WifiAddress => {}
+            Setting::TimeFormat => unreachable!("handled before the thermostat state"),
             Setting::Software => match nest.update {
                 Some(_) => self.nest_command("update", "install", out),
                 None => self.nest_command("check_update", "", out),
@@ -3290,6 +3335,7 @@ impl Machine {
             Mode::Settings { .. } => Mode::Chooser(self.deck().len() - 1),
             Mode::SettingSet { setting, .. } => self.settings_at(setting),
             Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
+            Mode::TimeFormatPick { .. } => self.settings_at(Setting::TimeFormat),
             Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => self.settings_at(Setting::Brightness),
             mode => match mode.card_slot() {
                 Some(slot) => Mode::Chooser(self.place(slot)),
@@ -6556,6 +6602,7 @@ mod tests {
                 Setting::Brightness,
                 Setting::WifiAddress,
                 Setting::Scale,
+                Setting::TimeFormat,
                 Setting::NestDial,
                 Setting::Software,
                 Setting::More,
@@ -6583,7 +6630,7 @@ mod tests {
         assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Fledge }], "Fledge's kept");
         assert_eq!(rig.machine.theme, Theme::Fledge);
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 6 }, "back on its row");
-        rig.rows(4);
+        rig.rows(5);
         assert_eq!(rig.press(), vec![Effect::NestDial(true)]);
         assert!(rig.machine.nest_dial);
         rig.rows(1);
@@ -6610,6 +6657,32 @@ mod tests {
         rig.machine.mode = Mode::ThemePick { theme: Theme::Ember };
         rig.rows(-99);
         assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Nest });
+    }
+
+    #[test]
+    fn a_local_clock_choice_survives_home_assistant_updates() {
+        let mut rig = Rig::woken();
+        let cards = |hours| {
+            Cards::parse(format!(r#"{{"cards":[],"glance":{{"clock":{{"hours":{hours}}}}}}}"#).as_bytes()).unwrap()
+        };
+        rig.machine.set_cards(cards(12), &mut vec![]);
+        assert_eq!(rig.machine.clock_hours(), 12, "HA is followed before a local choice");
+        rig.machine.mode = rig.machine.settings_at(Setting::TimeFormat);
+        rig.press();
+        assert_eq!(rig.machine.mode, Mode::TimeFormatPick { hours: 12 });
+        rig.long();
+        assert_eq!(rig.machine.time_format, None, "back cancels without pinning a choice");
+        rig.press();
+        assert_eq!(rig.press(), vec![Effect::TimeFormat(12)], "even selecting the current value pins it locally");
+        rig.machine.set_cards(cards(24), &mut vec![]);
+        assert_eq!(rig.machine.clock_hours(), 12);
+        rig.machine.mode = rig.machine.settings_at(Setting::TimeFormat);
+        rig.press();
+        rig.rows(1);
+        assert_eq!(rig.press(), vec![Effect::TimeFormat(24)]);
+        rig.machine.set_cards(cards(12), &mut vec![]);
+        assert_eq!(rig.machine.clock_hours(), 24);
+        assert_eq!(rig.machine.time_format, Some(24));
     }
 
     #[test]
@@ -7123,6 +7196,7 @@ mod tests {
                 Setting::Brightness,
                 Setting::WifiAddress,
                 Setting::Scale,
+                Setting::TimeFormat,
                 Setting::Software,
                 Setting::More,
                 Setting::Done
