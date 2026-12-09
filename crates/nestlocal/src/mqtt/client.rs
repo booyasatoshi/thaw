@@ -33,9 +33,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBACK: u8 = 9;
 /// The SUBACK return code for a filter the broker refused (MQTT 3.1.1, 3.9.3).
 const SUBSCRIPTION_REFUSED: u8 = 0x80;
-/// The largest packet taken from the broker, far above any command or
-/// weather reading: a bigger one ends the session before it is buffered.
-const MAX_PACKET: usize = 256 << 10;
+/// Room for a full 480-pixel RGBA PNG (up to 1 MiB) and its topic/header.
+/// Larger packets still end the session as soon as their length is known.
+const MAX_PACKET: usize = (1 << 20) + (4 << 10);
 const RETRY: Duration = Duration::from_secs(10);
 /// A ping sent on a wake and still unanswered after this long awake means
 /// the connection is gone: the unit stays awake for the answer, which takes
