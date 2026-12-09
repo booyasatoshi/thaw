@@ -70,6 +70,8 @@ pub(crate) struct State {
     /// connecting. A state that differs from it only by readings that moved
     /// less than thermostat/report.rs's steps is not sent: it is retained.
     state_published: Mutex<Option<Fields>>,
+    /// Native hardware topics last queued, including each detection revision.
+    hardware_published: Mutex<Option<crate::panel::presence::Snapshot>>,
     /// Each bucket as last published to <base>/raw/<bucket>, by key, held
     /// to the same steps.
     raw_published: Mutex<BTreeMap<String, Fields>>,
@@ -103,6 +105,7 @@ impl State {
             announced: Mutex::new(None),
             hot_water_times: Mutex::new(None),
             state_published: Mutex::new(None),
+            hardware_published: Mutex::new(None),
             raw_published: Mutex::new(BTreeMap::new()),
             state_due: Notify::new(),
             renaming: AtomicBool::new(false),
@@ -157,6 +160,12 @@ impl Bridge {
         self.occupancy.on_change(move || {
             if let Some(bridge) = bridge.upgrade() {
                 bridge.publish_state();
+            }
+        });
+        let bridge = Arc::downgrade(self);
+        self.hardware_sensors.on_change(move || {
+            if let Some(bridge) = bridge.upgrade() {
+                bridge.mqtt.state_due.notify_one();
             }
         });
         let bridge = Arc::downgrade(self);
@@ -264,6 +273,7 @@ impl Bridge {
         *self.mqtt.announced.lock().unwrap() = None;
         *self.mqtt.hot_water_times.lock().unwrap() = None;
         *self.mqtt.state_published.lock().unwrap() = None;
+        *self.mqtt.hardware_published.lock().unwrap() = None;
         self.mqtt.raw_published.lock().unwrap().clear();
         *self.mqtt.boiler_published.lock().unwrap() = None;
         if let Some(c) = self.mqtt.client.get() {
@@ -296,6 +306,7 @@ impl Bridge {
                 *self.mqtt.announced.lock().unwrap() = None;
                 *self.mqtt.boiler_published.lock().unwrap() = None;
                 *self.mqtt.state_published.lock().unwrap() = None;
+                *self.mqtt.hardware_published.lock().unwrap() = None;
                 self.publish_state();
             }
         } else if topic == format!("{}/set/update", self.mqtt.base) {
@@ -517,6 +528,7 @@ impl Bridge {
             return; // the unit has not reported yet
         };
         self.announce(dev, sh);
+        self.publish_hardware_sensors();
         let shown = self.shown(dev, sh);
         // The wake count alone changes on every wake: it goes with the next
         // state that has news.
@@ -531,6 +543,39 @@ impl Bridge {
         }
         drop(last);
         self.publish_hot_water_times(dev);
+    }
+
+    /// Preserve existing hardware entity topics and their HA off-delay behavior.
+    /// Positive pulses are never retained; retained clears initialize new HA
+    /// subscriptions without replaying a historical detection.
+    fn publish_hardware_sensors(&self) {
+        let snapshot = self.hardware_sensors.snapshot();
+        let mut last = self.mqtt.hardware_published.lock().unwrap();
+        let Some(client) = self.mqtt.client.get().filter(|client| client.is_connected()) else {
+            return;
+        };
+        let publish = |key: &str, payload: &[u8], retain| {
+            client.publish(&format!("{}/{key}", self.mqtt.base), payload, 1, retain)
+        };
+        let mut queued = true;
+        if last
+            .as_ref()
+            .is_none_or(|old| old.motion != snapshot.motion || old.motion_revision != snapshot.motion_revision)
+        {
+            queued &= publish("motion", if snapshot.motion { b"ON" } else { b"OFF" }, !snapshot.motion);
+        }
+        if last.as_ref().is_none_or(|old| old.near != snapshot.near || old.near_revision != snapshot.near_revision) {
+            queued &= publish("near", if snapshot.near { b"ON" } else { b"OFF" }, !snapshot.near);
+        }
+        if let Some(visible) = snapshot.visible {
+            if last.as_ref().is_none_or(|old| old.visible != snapshot.visible || old.infrared != snapshot.infrared) {
+                let light = serde_json::json!({"visible": visible, "infrared": snapshot.infrared});
+                queued &= publish("light", light.to_string().as_bytes(), true);
+            }
+        }
+        if queued {
+            *last = Some(snapshot);
+        }
     }
 
     /// The boiler is a linked device, with its own state and freshness.
@@ -588,6 +633,11 @@ impl Bridge {
             }
         }
         shown.insert("occupancy".into(), self.occupancy.occupied().into());
+        let hardware = self.hardware_sensors.snapshot();
+        shown.insert("motion".into(), hardware.motion.into());
+        shown.insert("near".into(), hardware.near.into());
+        shown.insert("visible_light".into(), hardware.visible.map_or(Value::Null, Value::from));
+        shown.insert("infrared_light".into(), hardware.infrared.map_or(Value::Null, Value::from));
         let (brightness, automatic) = crate::nlclient::brightness::reported(dev, self.brightness.shown());
         shown.insert("screen_brightness".into(), brightness.map_or(Value::Null, Value::from));
         shown.insert("screen_brightness_auto".into(), automatic.into());

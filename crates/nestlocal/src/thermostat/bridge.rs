@@ -38,6 +38,8 @@ pub struct Bridge {
     updates: OnceLock<Arc<crate::update::Updates>>,
     /// Motion seen lately, from nlclient's event log (occupancy.rs).
     pub occupancy: Arc<Occupancy>,
+    /// Real approach and ambient-light reports, independent of screen policy.
+    pub hardware_sensors: Arc<crate::panel::presence::Telemetry>,
     /// Boiler measurements collected by stock nlclient.
     pub opentherm: Arc<crate::thermostat::opentherm::Watch>,
     /// Motion seen elsewhere, handed to nlclient, where the unit has a
@@ -92,6 +94,7 @@ impl Bridge {
             themes: OnceLock::new(),
             updates: OnceLock::new(),
             occupancy: Arc::new(Occupancy::default()),
+            hardware_sensors: Arc::default(),
             opentherm: Arc::new(crate::thermostat::opentherm::Watch::default()),
             motion: OnceLock::new(),
             brightness: Arc::new(crate::nlclient::brightness::Watch::default()),
