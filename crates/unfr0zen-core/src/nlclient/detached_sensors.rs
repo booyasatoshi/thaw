@@ -11,6 +11,7 @@ use crate::{device, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 mod sleep;
+mod startup;
 
 const READ_ERROR: &[u8] = b"nlBackplateController :: HandleRead nlError_Corrupt\0";
 const RUN_EXIT: &[u8] = b"backplate: exiting Run()\0";
@@ -51,6 +52,7 @@ pub struct Sites {
     pub dispatch: u32,
     pub keepalive: Keepalive,
     sleep: sleep::Sites,
+    startup: startup::Sites,
     object: u32,
     scratch: u32,
     frame: u32,
@@ -168,7 +170,7 @@ fn events(elf: &Elf, arm: &Arm, start: u32, handlers: &BTreeMap<String, u32>) ->
     for window in code.windows(3) {
         let [subtract, compare, jump] = window else { unreachable!() };
         let register = (subtract.word >> 12) & 15;
-        if subtract.word != 0xe240_0001 | register << 12
+        if subtract.word & 0xffff_f000 != 0xe240_0000 | register << 12
             || compare.word & 0xffff_f000 != 0xe350_0000 | register << 16
             || jump.word != 0x908f_f100 | register
             || compare.address != subtract.address + 4
@@ -177,15 +179,17 @@ fn events(elf: &Elf, arm: &Arm, start: u32, handlers: &BTreeMap<String, u32>) ->
             continue;
         }
         let count = immediate(compare.word) + 1;
-        if !(1..=256).contains(&count) {
+        let first = immediate(subtract.word);
+        if !(1..=256).contains(&count) || !(1..=255).contains(&first) || first + count > 256 {
             continue;
         }
         let table = jump.address + 8;
         let mut mapped: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         let mut invalid_cases = Vec::new();
         let mut valid = branch(jump.address + 4, elf.read(jump.address + 4)?, 0xea).is_some();
-        for event in 1..=count {
-            let at = table + 4 * (event - 1);
+        for index in 0..count {
+            let event = first + index;
+            let at = table + 4 * index;
             let Some(case) = branch(at, elf.read(at)?, 0xea).filter(|&case| (start..end).contains(&case)) else {
                 valid = false;
                 break;
@@ -565,6 +569,7 @@ pub fn discover(stock: &[u8]) -> Result<Sites> {
                 .map_err(|e| crate::Error::Device(format!("detached keepalive discovery: {e}")))?,
             sleep: sleep::discover(stock)
                 .map_err(|e| crate::Error::Device(format!("detached sleep discovery: {e}")))?,
+            startup: startup::discover(&elf, &arm, mapper, &imports, reporter_tick(&elf, &arm, &imports)?)?,
         });
     }
     require(found.len() == 1, format!("{} verified receive gates, expected one", found.len()))?;
@@ -605,6 +610,7 @@ fn trampoline(address: u32, sites: &Sites) -> Result<Vec<u8>> {
         half_load(sites.scratch, sites.wire_type),
     ];
     compare_measurements(&mut code, sites.scratch, sites)?;
+    code.push(0x1350_0000 | sites.scratch << 16 | u32::from(sites.startup.reply));
     let at = address + 4 * code.len() as u32;
     code.push(encoded_branch(at, sites.attached, 0x0a00_0000)?);
     code.push(encoded_branch(at + 4, sites.reject, 0xea00_0000)?);
@@ -614,7 +620,7 @@ fn trampoline(address: u32, sites: &Sites) -> Result<Vec<u8>> {
 /// Run drains its controller queue only while attached. An off-base sensor
 /// event dispatches immediately, using the original native event and its
 /// deleting destructor. No unrelated queued operation can run this way.
-fn dispatch_trampoline(address: u32, sites: &Sites) -> Result<Vec<u8>> {
+fn dispatch_trampoline(address: u32, sites: &Sites, startup: u32) -> Result<Vec<u8>> {
     let mut code = vec![
         0xe590_c000 | sites.object << 16 | sites.attached_field,
         0xe35c_0001,
@@ -625,6 +631,9 @@ fn dispatch_trampoline(address: u32, sites: &Sites) -> Result<Vec<u8>> {
         0xe596_c000 | sites.frame,
         half_load(12, sites.wire_type),
     ];
+    code.push(0xe35c_0000 | u32::from(sites.startup.reply));
+    let handshake = code.len();
+    code.push(0);
     // Recheck after wrapper creation: the physical base may have detached
     // between the first receive gate and this call.
     compare_measurements(&mut code, 12, sites)?;
@@ -633,8 +642,15 @@ fn dispatch_trampoline(address: u32, sites: &Sites) -> Result<Vec<u8>> {
     code.extend([0xe1a0_0006, 0xe1a0_1005]);
     let call = address + 4 * code.len() as u32;
     code.push(encoded_branch(call, sites.dispatch, 0xeb00_0000)?);
+    let dispatched = code.len();
+    code.push(0);
+    let start = address + 4 * code.len() as u32;
+    code[handshake] = encoded_branch(address + 4 * handshake as u32, start, 0x0a00_0000)?;
+    code.extend([0xe1a0_0006, 0xe1a0_1005]);
+    code.push(encoded_branch(address + 4 * code.len() as u32, startup, 0xeb00_0000)?);
     let cleanup = address + 4 * code.len() as u32;
     code[rejected] = encoded_branch(address + 4 * rejected as u32, cleanup, 0x1a00_0000)?;
+    code[dispatched] = encoded_branch(address + 4 * dispatched as u32, cleanup, 0xea00_0000)?;
     code.extend([
         0xe1a0_0005,
         0xe595_3000,
@@ -704,8 +720,10 @@ pub fn patch(stock: &[u8], output: &mut Vec<u8>) -> Result<Sites> {
         .checked_add(relative)
         .ok_or_else(|| crate::Error::Device("detached sensor payload address overflow".into()))?;
     let mut code = trampoline(address, &sites)?;
+    let startup_address = address + code.len() as u32;
+    code.extend(startup::append(startup_address, &sites.startup)?);
     let dispatch_address = address + code.len() as u32;
-    code.extend(dispatch_trampoline(dispatch_address, &sites)?);
+    code.extend(dispatch_trampoline(dispatch_address, &sites, startup_address)?);
     let keepalive_address = address + code.len() as u32;
     code.extend(keepalive_trampoline(keepalive_address, &sites.keepalive)?);
     let (sleep_code, sleep_edits) = sleep::append(stock, &sites.sleep, address + code.len() as u32)?;
