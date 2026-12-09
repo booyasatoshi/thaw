@@ -529,6 +529,8 @@ pub struct Options {
     /// nlclient check for the internet at Cloudflare instead.
     pub block_cloud: bool,
     pub mqtt: Option<Mqtt>,
+    /// Native Home Assistant control cards and panel themes; requires MQTT.
+    pub panel: bool,
     pub matter: Option<Matter>,
     /// The name MQTT and Matter give the unit; None keeps the unit's.
     pub device_name: Option<String>,
@@ -1011,6 +1013,12 @@ pub fn set_up_with_screen<V: Volume>(
             name
         }
     };
+    if options.panel && options.mqtt.is_none() {
+        return device("--panel requires --mqtt");
+    }
+    if options.panel && !matches!(target, Device::J49 | Device::Diamond3) {
+        return device("--panel supports Nest Learning Thermostat generations 2 and 3");
+    }
     if options.thread.is_some() && (options.matter.is_none() || options.zigbee) {
         return device("Matter over Thread requires Matter and exclusive radio access");
     }
@@ -1139,6 +1147,12 @@ pub fn set_up_with_screen<V: Volume>(
             overlay.files.extend(firmware);
             overlay.files.append(&mut theme.files);
             overlay.directories.append(&mut theme.directories);
+        }
+        if options.panel {
+            let overlay = overlay.as_mut().unwrap();
+            let (_, _, line) = overlay.files.iter_mut().find(|(name, _, _)| name == nestlocal::OPTIONS).unwrap();
+            line.pop();
+            line.extend_from_slice(b" -panel\n");
         }
         if options.external_temperature {
             let overlay = overlay.as_mut().unwrap();
@@ -2257,6 +2271,29 @@ esac
         let manifest = volume.text(scratch::MANIFEST);
         assert!(manifest.contains("  bin/nestlocal\n") && manifest.contains("  bin/unfr0zen-apply\n"), "{manifest}");
         assert!(set_up(&mut volume, &updates, false).unwrap().is_empty(), "a second run changes nothing");
+    }
+
+    #[test]
+    fn setup_keeps_the_panel_option_when_regenerating_service_arguments() {
+        let pki = nestlocal::generate_pki().unwrap();
+        let mut volume = nestlocal_unit(Some(&pki));
+        let options =
+            Options { panel: true, mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }), ..options() };
+        set_up(&mut volume, &options, false).unwrap();
+        assert!(volume.text(nestlocal::OPTIONS).contains(" -panel\n"));
+        assert!(set_up(&mut volume, &options, false).unwrap().is_empty());
+        set_up(&mut volume, &Options { panel: false, ..options }, false).unwrap();
+        assert!(!volume.text(nestlocal::OPTIONS).contains("-panel"));
+    }
+
+    #[test]
+    fn a_panel_without_mqtt_is_rejected_before_writing_the_volume() {
+        let mut volume = FakeVolume::new(stock());
+        assert!(set_up(&mut volume, &Options { panel: true, ..options() }, false)
+            .unwrap_err()
+            .to_string()
+            .contains("--panel requires --mqtt"));
+        assert!(volume.commands.is_empty());
     }
 
     #[test]

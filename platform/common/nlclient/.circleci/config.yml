@@ -26,6 +26,10 @@ jobs:
             /tmp/rcs-screen-test
             clang -std=c11 -Wall -Wextra -Werror platform/common/nlclient/tests/opentherm_worker_test.c -o /tmp/opentherm-worker-test
             /tmp/opentherm-worker-test
+            clang -std=c11 -Wall -Wextra -Werror platform/common/nlclient/tests/panel_owner_test.c -o /tmp/panel-owner-test
+            /tmp/panel-owner-test
+            clang -std=c11 -Wall -Wextra -Werror platform/common/nlclient/tests/panel_state_test.c -o /tmp/panel-state-test
+            /tmp/panel-state-test
 
   # The private corpus follows reference-images/main independently of this
   # repository, so this check runs even when its build inputs are cached.

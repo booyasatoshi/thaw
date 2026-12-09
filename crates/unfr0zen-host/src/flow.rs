@@ -37,6 +37,8 @@ pub struct SetupInputs {
     /// NTP server unless one is given, since time.nest.com goes too.
     pub block_cloud: bool,
     pub mqtt: Option<String>,
+    /// Native Home Assistant control cards; requires an MQTT broker.
+    pub panel: bool,
     pub mqtt_user: Option<String>,
     pub mqtt_password: Option<String>,
     pub mqtt_tls: bool,
@@ -101,6 +103,7 @@ impl SetupInputs {
             ("ssh-key-only", on(self.ssh_key_only)),
             ("usb-shell", on(self.usb_shell)),
             ("mqtt", self.mqtt.as_deref().map(mask_url)),
+            ("panel", on(self.panel)),
             ("mqtt-user", secret(&self.mqtt_user)),
             ("mqtt-password", secret(&self.mqtt_password)),
             ("mqtt-tls", on(self.mqtt_tls)),
@@ -151,6 +154,9 @@ impl SetupInputs {
             return Err(failure(
                 "--mqtt-user, --mqtt-password, --mqtt-tls, --mqtt-ca and --ha-entity-root need --mqtt",
             ));
+        }
+        if self.panel && self.mqtt.is_none() {
+            return Err(failure("--panel requires --mqtt"));
         }
         let code = self.matter_code.as_deref().map(str::trim).filter(|c| !c.is_empty());
         let matter = self.matter || code.is_some();
@@ -209,6 +215,7 @@ impl SetupInputs {
             unsigned_updates: self.allow_unsigned_updates,
             block_cloud: self.block_cloud,
             mqtt,
+            panel: self.panel,
             matter: matter
                 .then(|| Matter::from_pairing_code(code.unwrap_or(nestlocal::DEFAULT_MATTER_CODE)))
                 .transpose()?,

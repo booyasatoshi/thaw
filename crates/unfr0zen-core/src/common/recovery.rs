@@ -527,7 +527,7 @@ impl<S: Serial, F: Fastboot> Recovery<S, F> {
             }
         }
         let configuration = self.board.fit_configuration;
-        let config = if configuration.is_some() || !self.fit.is_some_and(|(verified, _, _)| verified == slot) {
+        let config = if configuration.is_some() || self.fit.is_none_or(|(verified, _, _)| verified != slot) {
             let report = self.console.command_allow_failure(&format!("iminfo {fit_addr:#x}"), seconds(30))?;
             if !verified_fit(&report) {
                 return device(format!("{slot} FIT failed verification before boot"));

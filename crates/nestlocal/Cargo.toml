@@ -6,6 +6,14 @@ edition.workspace = true
 description = "Nest's service stood in for on the thermostat itself, bridged to Home Assistant over MQTT"
 
 [dependencies]
+thaw-pixels = { path = "../thaw-pixels" }
+# Optional native Home Assistant cards and their artwork.
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+zune-core = { version = "0.5", default-features = false, features = ["std"] }
+ab_glyph = "0.2"
+kurbo = "0.13"
+miniz_oxide = "0.8"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 nest-sensors = { path = "sensors" }
 aes = "0.9"
 base64 = "0.23"

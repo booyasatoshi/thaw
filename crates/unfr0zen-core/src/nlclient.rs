@@ -10,6 +10,7 @@ pub mod heat_link;
 pub mod linker;
 mod lock;
 pub mod menu;
+pub mod panel;
 pub mod theme;
 use crate::shell::sha256_hex;
 use crate::{device, Result};

@@ -32,6 +32,12 @@
 Keep working hardware useful. The line to Nest's cloud comes out, and three go
 in to Home Assistant on your own network.
 
+**Thaw development:** this branch adds optional Home Assistant control cards,
+Porcelain and Aurora themes, and the matching companion integration on current
+unfr0zen. See [the panel guide](docs/ha-panel/index.html) for setup, compatibility
+and validation status. The current unfr0zen sensor and signed update engines
+remain the foundation.
+
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/routes-dark.svg">

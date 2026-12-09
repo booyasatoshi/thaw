@@ -76,6 +76,7 @@ fn firmware_missing(root: &Path) -> Vec<&'static str> {
 fn build_firmware(root: &Path) {
     let nestlocal = [
         root.join("crates/nestlocal"),
+        root.join("crates/thaw-pixels"),
         root.join("crates/nestlocal-theme"),
         root.join("platform/common/theme"),
         root.join("utils/themes/release.pub"),

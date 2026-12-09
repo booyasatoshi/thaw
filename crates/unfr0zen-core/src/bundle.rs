@@ -386,6 +386,9 @@ pub struct Settings {
     pub backplate_sim: bool,
     pub block_cloud: bool,
     pub mqtt: Option<MqttSettings>,
+    /// Opt-in native Home Assistant cards, retained by bundle updates.
+    #[serde(default)]
+    pub panel: bool,
     pub matter: Option<MatterSettings>,
     pub thread: bool,
     pub zigbee: bool,
@@ -445,6 +448,7 @@ impl Settings {
             ntp_server: options.ntp_server.clone(),
             backplate_sim: options.backplate_sim,
             block_cloud: options.block_cloud,
+            panel: options.panel,
             mqtt: options.mqtt.as_ref().map(|mqtt| MqttSettings {
                 url: mqtt.url.clone(),
                 user: mqtt.user.clone(),
@@ -489,6 +493,7 @@ impl Settings {
             ntp_server: self.ntp_server.clone(),
             backplate_sim: self.backplate_sim,
             block_cloud: self.block_cloud,
+            panel: self.panel,
             mqtt: self
                 .mqtt
                 .as_ref()
@@ -709,6 +714,14 @@ mod tests {
     }
 
     #[test]
+    fn settings_saved_before_panel_support_keep_it_disabled() {
+        let mut saved = serde_json::to_value(Settings::default()).unwrap();
+        saved.as_object_mut().unwrap().remove("panel");
+        let settings: Settings = serde_json::from_value(saved).unwrap();
+        assert!(!settings.panel);
+    }
+
+    #[test]
     fn settings_carry_a_runs_options_and_take_their_files_from_the_bundle() {
         let (files, directories) = contents();
         let bundle = Bundle::unpack(&pack(Device::Diamond3, "1", &files, &directories, None)).unwrap();
@@ -716,6 +729,7 @@ mod tests {
             root_hash: "$6$x".into(),
             version: "1".into(),
             block_cloud: true,
+            panel: true,
             mqtt: Some(Mqtt {
                 url: "tcp://broker:1883".into(),
                 user: Some("u".into()),

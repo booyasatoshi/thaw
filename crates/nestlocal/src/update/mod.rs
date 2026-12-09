@@ -293,6 +293,14 @@ impl Updates {
     }
 
     /// Whether the release check got an answer.
+    /// Requests an immediate release check through the existing update engine.
+    pub fn check_now(self: &Arc<Self>) {
+        let updates = self.clone();
+        tokio::spawn(async move {
+            updates.check().await;
+        });
+    }
+
     async fn check(&self) -> bool {
         let answer = crate::update::fetch::get(&self.releases, API_LIMIT, Duration::from_secs(60))
             .await

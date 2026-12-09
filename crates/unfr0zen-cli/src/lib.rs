@@ -109,6 +109,9 @@ struct Args {
     /// regulate from temperatures sent over MQTT, Zigbee or Matter, using one sensor named after the thermostat's room; gen 1 and gen 2 need an nlclient whose RCS input setup finds (5.9.1-6, 5.9.4-5); paired Nest sensors keep working alongside it on gen 3 and Thermostat E; needs --mqtt, --matter or --zigbee
     #[arg(long, help_heading = "Root filesystem options")]
     external_temperature: bool,
+    /// enable native Home Assistant control cards and panel themes on Nest gen 2 and gen 3 (requires --mqtt)
+    #[arg(long, requires = "mqtt", help_heading = "Root filesystem options")]
+    panel: bool,
     /// gen 1 and gen 2: show the settings screens in the 3rd generation's dark colours, and the boot logo on black; requires compatible stock palette code
     #[arg(long, help_heading = "Root filesystem options")]
     dark_theme: bool,
@@ -225,6 +228,7 @@ impl Args {
             allow_unsigned_updates: self.allow_unsigned_updates,
             block_cloud: self.block_cloud,
             mqtt: self.mqtt.clone(),
+            panel: self.panel,
             mqtt_user: self.mqtt_user.clone(),
             mqtt_password: self.mqtt_password.clone(),
             mqtt_tls: self.mqtt_tls,

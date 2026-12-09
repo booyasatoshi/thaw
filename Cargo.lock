@@ -3455,6 +3455,7 @@ dependencies = [
 name = "nestlocal"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "aes",
  "async-channel",
  "async-io",
@@ -3477,9 +3478,11 @@ dependencies = [
  "hyper",
  "hyper-util",
  "if-addrs",
+ "kurbo",
  "libc",
  "log",
  "md-5",
+ "miniz_oxide 0.8.9",
  "nest-sensors",
  "png",
  "rand",
@@ -3494,10 +3497,14 @@ dependencies = [
  "socket2",
  "tar",
  "tempfile",
+ "thaw-pixels",
+ "tiny-skia 0.11.4",
  "tokio",
  "tokio-rustls",
  "webpki-roots",
  "zbus 6.6.0",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -6148,6 +6155,10 @@ dependencies = [
  "icu_segmenter",
  "unicode-width 0.2.3",
 ]
+
+[[package]]
+name = "thaw-pixels"
+version = "0.1.0"
 
 [[package]]
 name = "thiserror"

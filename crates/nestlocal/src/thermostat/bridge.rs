@@ -19,6 +19,8 @@ use crate::thermostat::naming::Naming;
 use crate::thermostat::occupancy::Occupancy;
 
 pub struct Bridge {
+    /// Optional Home Assistant cards; independent of sensors and update transport.
+    pub panel: crate::panel::Panel,
     pub(crate) me: Weak<Bridge>,
     pub serial: String,
     pub store: Arc<Store>,
@@ -78,6 +80,7 @@ impl Bridge {
         naming: Naming,
     ) -> Arc<Bridge> {
         Arc::new_cyclic(|me| Bridge {
+            panel: crate::panel::Panel::default(),
             me: me.clone(),
             serial: serial.into(),
             store,

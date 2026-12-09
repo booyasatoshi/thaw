@@ -71,6 +71,28 @@ impl Bridge {
         };
         let tmpl = |k: &str| format!("{{{{ value_json.{k} }}}}");
         let on_off = |k: &str| format!("{{{{ 'ON' if value_json.{k} else 'OFF' }}}}");
+        if self.panel.enabled() {
+            add(
+                "select",
+                "ui_theme",
+                "Display theme",
+                fields! {
+                    "state_topic" => format!("{}/ui/theme", self.mqtt.base),
+                    "command_topic" => format!("{set}ui_theme"),
+                    "options" => vec!["Aurora", "Porcelain", "Nest"],
+                    "entity_category" => "config", "icon" => "mdi:palette",
+                },
+            );
+            add(
+                "button",
+                "screen_wake",
+                "Wake panel",
+                fields! {
+                    "command_topic" => format!("{set}screen_wake"),
+                    "icon" => "mdi:gesture-tap",
+                },
+            );
+        }
 
         let (can_heat, can_cool) = (truthy(sh.get("can_heat")), truthy(sh.get("can_cool")));
         let mut modes = vec!["off"];

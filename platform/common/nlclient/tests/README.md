@@ -1,5 +1,21 @@
 # Native patch verification
 
+The controller panel's display lease and native screen reports have host-side
+behavior tests in addition to the existing settings, RCS and boiler tests:
+
+```sh
+clang -std=c11 -Wall -Wextra -Werror platform/common/nlclient/tests/panel_owner_test.c -o /tmp/panel-owner-test
+/tmp/panel-owner-test
+clang -std=c11 -Wall -Wextra -Werror platform/common/nlclient/tests/panel_state_test.c -o /tmp/panel-state-test
+/tmp/panel-state-test
+```
+
+The owner watcher leaves plain-pid owners unchanged, releases a stalled
+heartbeat owner after five seconds awake, and allows a new owner its own grace
+period. Screen reports retain the latest value of each field, reset after an
+nlclient restart, and sanitize line separators. Host tests do not establish
+screen or input behavior on a physical thermostat.
+
 Place the stock nlclient executables in `.work/firmware/`, or set
 `NLCLIENT_FIRMWARE_DIR` to their directory's absolute path. The settings
 tests enumerate its files and select the modern or compact screen object

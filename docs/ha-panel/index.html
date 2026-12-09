@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home Assistant control panel · Thaw</title>
+</head>
+<body>
+<h1>Home Assistant control panel</h1>
+<p>Thaw adds Fledge's Home Assistant controls and the Nest, Porcelain and Aurora
+appearances to current unfr0zen. The panel is optional and currently targets
+the second and third generation Nest Learning Thermostat.</p>
+<h2>Enable the panel</h2>
+<p>The service takes <code>-panel</code> with its MQTT broker settings. A setup
+with this option must use a Thaw build containing the native display hooks.
+The existing thermostat, sensor and radio settings remain controlled by the
+unfr0zen setup engine.</p>
+<p>Install the companion from
+<code>integrations/home-assistant/plumage/custom_components/plumage</code> into Home
+Assistant's <code>custom_components/plumage</code> directory. Restart Home Assistant,
+add the Plumage integration and choose the Nest. Existing Fledge installations
+can migrate their entries, saved cards and entity IDs using the companion's
+<code>migrate_config.py</code> utility while Home Assistant is stopped.</p>
+<p>The companion selects entities, sends their state to the Nest, and handles
+the actions requested by the ring. It supports lighting, climate, media,
+covers, fans, scenes, locks, alarms, camera stills and sensor cards. Card controls
+require MQTT; the thermostat's Matter and Zigbee interfaces remain available.</p>
+<h2>Appearance and artwork</h2>
+<p>Use the Display theme selector for Nest, Porcelain or Aurora. Selection is
+confirmed after the display applies it. All 21 built-in device and weather
+images are embedded in the application, so the signed setup bundle updates
+the renderer and its matching artwork together.</p>
+<p>To render examples on a development computer without contacting Home
+Assistant or a Nest, run:</p>
+<pre><code>cargo run -p nestlocal -- --render-ui-preview .work/panel-preview</code></pre>
+<h2>Sensors and updates</h2>
+<p>The panel reads the current thermostat bridge state, including its selected
+paired or external temperature sensor. The existing paired-sensor manager,
+Bluetooth sharing, sensor selection and signed bundle updater are preserved.</p>
+<p>Thaw release packages must use the existing bundle packaging and signing
+tools with a Thaw release key enrolled during setup. Configure a Thaw release
+feed before deploying custom builds: installing an upstream package would
+replace Thaw's panel. No unsigned update bypass is required by the panel.</p>
+<h2>Compatibility</h2>
+<p>The controller uses Fledge card protocol 21. It advertises its capabilities
+separately. The Fledge heating-demand engine and Act as a thermostat override
+are not part of this port; the companion suppresses those controls for Thaw.
+The thermostat's existing operating modes and safety controls remain available.</p>
+<p>Host rendering and protocol checks do not establish hardware validation.
+Display handoff, ring response, sleep and wake, and a signed update on a spare
+Nest must be checked before a release is recommended for installation.</p>
+<h2>Source and license</h2>
+<p>The base is <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>.
+The controller and companion derive from
+<a href="https://github.com/sysmoon14/fledge">Fledge</a> and
+<a href="https://github.com/sysmoon14/fledge-homeassistant">its Home Assistant integration</a>.
+Their original licenses and notices are retained.</p>
+</body>
+</html>

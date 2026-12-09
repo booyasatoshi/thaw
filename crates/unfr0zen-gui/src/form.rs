@@ -306,6 +306,7 @@ impl Form {
             allow_unsigned_updates: self.allow_unsigned_updates,
             block_cloud: self.block_cloud,
             mqtt: self.mqtt.on.then(|| self.mqtt.value.trim().to_string()),
+            panel: false,
             mqtt_user: self.mqtt.on.then(|| text(&self.mqtt_user)).flatten(),
             mqtt_password: self.mqtt.on.then(|| text(&self.mqtt_password)).flatten(),
             mqtt_tls: self.mqtt.on && self.mqtt_tls,
