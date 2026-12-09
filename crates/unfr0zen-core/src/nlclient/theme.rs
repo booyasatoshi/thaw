@@ -195,7 +195,7 @@ fn control_slots(elf: &Elf, arm: &Arm, dial: &discovery::Dial) -> Result<(Global
         let Ok(code) = arm.full_code(callee) else { continue };
         for (index, slot) in virtual_calls(&code) {
             let Some(value) = field(slot) else { continue };
-            if !body(slot + 4).and_then(|code| scalar_field(&code, true)).is_some_and(|v| v == value) {
+            if body(slot + 4).and_then(|code| scalar_field(&code, true)).is_none_or(|v| v != value) {
                 continue;
             }
             let after = &code[index + 1..(index + 4).min(code.len())];

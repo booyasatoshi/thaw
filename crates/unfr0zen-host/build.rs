@@ -76,6 +76,7 @@ fn firmware_missing(root: &Path) -> Vec<&'static str> {
 fn build_firmware(root: &Path) {
     let nestlocal = [
         root.join("crates/nestlocal"),
+        root.join("crates/thaw-pixels"),
         root.join("crates/nestlocal-theme"),
         root.join("platform/common/theme"),
         root.join("utils/themes/release.pub"),
@@ -85,7 +86,12 @@ fn build_firmware(root: &Path) {
         root.join("build/zbwake"),
         root.join("Cargo.lock"),
     ];
-    let apply = [root.join("crates/unfr0zen-apply"), root.join("crates/unfr0zen-core"), root.join("Cargo.lock")];
+    let apply = [
+        root.join("crates/unfr0zen-apply"),
+        root.join("crates/unfr0zen-core"),
+        root.join("utils/bundle/release.pub"),
+        root.join("Cargo.lock"),
+    ];
     for path in nestlocal.iter().chain(&apply) {
         println!("cargo:rerun-if-changed={}", path.display());
     }

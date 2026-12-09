@@ -1,0 +1,255 @@
+//! Optional Home Assistant controller cards layered over the current thermostat.
+//!
+//! The card wire protocol remains compatible with the Fledge companion. Sensor
+//! selection, thermostat commands and signed bundle updates use unfr0zen's
+//! existing implementations.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::cloud::json::{sprint, truthy, Fields};
+use crate::thermostat::bridge::Bridge;
+use crate::{fields, logf, ui};
+
+pub(crate) mod presence;
+
+#[derive(Default)]
+pub struct Panel {
+    pub ui: Arc<ui::Ui>,
+    enabled: AtomicBool,
+    awake_until: Mutex<Option<Instant>>,
+}
+
+impl Panel {
+    pub fn enable(&self) {
+        self.enabled.store(true, Ordering::Release);
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
+    }
+
+    pub fn holds_awake(&self) -> bool {
+        self.enabled() && self.awake_until.lock().unwrap().is_some_and(|until| Instant::now() < until)
+    }
+
+    fn keep_awake(&self, seconds: u64) {
+        let until = Instant::now() + Duration::from_secs(seconds.min(300));
+        let mut kept = self.awake_until.lock().unwrap();
+        if kept.is_none_or(|old| old < until) {
+            *kept = Some(until);
+        }
+    }
+
+    /// A panel command, or None when it belongs to the thermostat or updater.
+    pub fn receive(&self, name: &str, payload: &[u8]) -> Option<Result<(), String>> {
+        if !self.enabled() {
+            return None;
+        }
+        let text = || String::from_utf8_lossy(payload).trim().to_owned();
+        Some(match name {
+            "ui" => self.ui.configure(payload),
+            "alert" => self.ui.set_alert(payload),
+            "alarm_result" => self.ui.set_alarm_result(payload),
+            "glance_try" => self.ui.try_glance(payload),
+            "focus" => self.ui.focus_order(payload),
+            "ui_theme" => self.ui.set_theme(&text()),
+            "screen_on" => crate::thermostat::commands::on_off(&text()).map(|on| self.ui.keep_on(on)),
+            "screen_wake" => {
+                self.ui.wake();
+                self.keep_awake(30);
+                Ok(())
+            }
+            "resume_cards" => {
+                crate::health::resume_cards();
+                Ok(())
+            }
+            name if name.starts_with("art/") => self.ui.set_art(&name[4..], payload),
+            _ => return None,
+        })
+    }
+
+    pub fn capabilities(&self) -> Value {
+        json!({
+            "cards": self.enabled(), "theme_selection": self.enabled(),
+            "focus": self.enabled(), "heat_control": false, "acting": false,
+            "paired_sensors": true, "hot_water_demand": false,
+            "artwork": self.enabled(), "area_photos": self.enabled(),
+            "themes": ["Cobalt", "Juniper", "Ember", "Aurora", "Porcelain", "Nest"],
+        })
+    }
+}
+
+/// Replaying these retained commands could repeat an old notification or timer.
+pub fn transient_command(name: &str) -> bool {
+    matches!(name, "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake")
+}
+
+impl Bridge {
+    pub(crate) fn publish_panel(&self) {
+        if !self.panel.enabled() {
+            return;
+        }
+        self.publish(&format!("{}/ui/protocol", self.mqtt.base), true, ui::PROTOCOL.to_string().as_bytes());
+        self.publish(&format!("{}/ui/theme", self.mqtt.base), true, self.panel.ui.theme_name().as_bytes());
+        self.publish(
+            &format!("{}/ui/capabilities", self.mqtt.base),
+            true,
+            self.panel.capabilities().to_string().as_bytes(),
+        );
+    }
+}
+
+impl ui::Sender for Bridge {
+    fn send(&self, command: &ui::Command) {
+        logf!("panel: {}", command.logged());
+        self.publish(&format!("{}/ui/command", self.mqtt.base), false, command.payload().to_string().as_bytes());
+    }
+
+    fn clicks(&self) -> bool {
+        self.store
+            .get(&format!("device.{}", self.serial))
+            .is_none_or(|dev| sprint(dev.value.get("click_sound")) != "off")
+    }
+
+    fn nest(&self) -> Option<Fields> {
+        let buckets = self.buckets();
+        let (dev, shared) = (buckets.get("device")?, buckets.get("shared")?);
+        // Use the live bridge state, including the selected real or virtual
+        // sensor, rather than reconstructing temperature from old Fledge code.
+        let mut state = self.state(dev, shared);
+        let (brightness, automatic) = crate::nlclient::brightness::reported(dev, self.brightness.shown());
+        state.insert("screen_brightness".into(), brightness.map_or(Value::Null, Value::from));
+        state.insert("screen_brightness_auto".into(), automatic.into());
+        state.insert(
+            "wifi_ip".into(),
+            crate::system::arp::address("wlan0").map(|address| address.to_string()).unwrap_or_default().into(),
+        );
+        for name in ["can_heat", "can_cool"] {
+            state.insert(name.into(), truthy(shared.get(name)).into());
+        }
+        for name in ["has_hot_water_control", "has_fan"] {
+            state.insert(name.into(), truthy(dev.get(name)).into());
+        }
+        state.insert("acting".into(), true.into());
+        if let Some(updates) = self.updates() {
+            let update = updates.state();
+            state.insert("version".into(), update["installed_version"].clone());
+            let newer = update["latest_version"]
+                .as_str()
+                .filter(|latest| Some(*latest) != update["installed_version"].as_str());
+            state.insert("update".into(), newer.map_or(Value::Null, Value::from));
+        }
+        Some(state)
+    }
+
+    fn nest_command(&self, name: &str, arg: &str) {
+        if name == "update" {
+            if let (Some(updates), Some(request)) = (self.updates(), crate::update::request(arg)) {
+                updates.install(request);
+            }
+            return;
+        }
+        self.command(&format!("{}/set/{name}", self.mqtt.base), arg.as_bytes());
+        if matches!(name, "screen_brightness" | "screen_brightness_auto") {
+            self.nudge_nlclient();
+        }
+    }
+
+    fn nudge_nlclient(&self) {
+        self.store.merge(
+            &format!("device.{}", self.serial),
+            &fields! {"thaw_panel_keeper" => chrono::Utc::now().timestamp_millis()},
+            0,
+            0,
+            false,
+        );
+    }
+
+    fn theme_changed(&self, name: &str) {
+        self.publish(&format!("{}/ui/theme", self.mqtt.base), true, name.as_bytes());
+    }
+
+    fn ui_frames(&self, slowest_ms: u32, typical_ms: f32) {
+        let payload = json!({"slowest": slowest_ms, "typical": (typical_ms * 10.0).round() / 10.0});
+        self.publish(&format!("{}/ui/frames", self.mqtt.base), true, payload.to_string().as_bytes());
+    }
+
+    fn focus(&self, state: &str) {
+        self.publish(&format!("{}/focus", self.mqtt.base), true, state.as_bytes());
+    }
+
+    fn focus_event(&self, event: &str) {
+        self.publish(&format!("{}/focus/event", self.mqtt.base), false, json!({"event": event}).to_string().as_bytes());
+    }
+
+    fn keep_awake(&self, seconds: u64) {
+        self.panel.keep_awake(seconds);
+    }
+}
+
+impl crate::health::Report for Bridge {
+    fn memory(&self, reading: &crate::health::Reading, faults: u64, level: crate::health::Level, paused: bool) {
+        let value = json!({"own_kb": reading.own_kb, "free_kb": reading.free_kb,
+            "faults": faults, "level": level.name(), "cards_paused": paused});
+        self.publish(&format!("{}/memory", self.mqtt.base), true, value.to_string().as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::thermostat::bridge::tests::test_bridge;
+
+    #[test]
+    fn cards_are_opt_in_and_do_not_claim_sensor_or_update_commands() {
+        let panel = Panel::default();
+        assert!(panel.receive("ui", br#"{"cards":[]}"#).is_none());
+        panel.enable();
+        assert!(panel.receive("ui", br#"{"cards":[]}"#).unwrap().is_ok());
+        for command in ["update", "paired_sensor", "external_temperature", "theme_install", "theme"] {
+            assert!(panel.receive(command, b"anything").is_none(), "{command}");
+        }
+    }
+
+    #[test]
+    fn invalid_cards_and_images_do_not_panic_or_change_thermostat_state() {
+        let bridge = test_bridge();
+        bridge.panel.enable();
+        for (name, payload) in [
+            ("ui", b"{".as_slice()),
+            ("art/camera.front", b"not an image".as_slice()),
+            ("ui_theme", b"unknown".as_slice()),
+            ("screen_on", b"not a boolean".as_slice()),
+        ] {
+            assert!(bridge.panel.receive(name, payload).unwrap().is_err(), "{name}");
+        }
+        assert!(bridge.store.all().is_empty());
+    }
+
+    #[test]
+    fn card_commands_leave_paired_sensor_settings_untouched() {
+        let bridge = test_bridge();
+        let key = "rcs_settings.S";
+        let paired = fields! {"associated_rcs_sensors" => json!(["kryptonite.REAL"]),
+        "active_rcs_sensors" => json!(["kryptonite.REAL"])};
+        bridge.store.merge(key, &paired, 0, 0, false);
+        bridge.panel.enable();
+        bridge.command("nestlocal/S/set/ui", br#"{"cards":[]}"#);
+        bridge.command("nestlocal/S/set/ui_theme", b"Aurora");
+        assert_eq!(bridge.store.get(key).unwrap().value, paired);
+    }
+
+    #[test]
+    fn transient_commands_exclude_saved_configuration_and_artwork() {
+        for name in ["alert", "alarm_result", "focus", "glance_try", "screen_wake"] {
+            assert!(transient_command(name));
+        }
+        for name in ["ui", "ui_theme", "art/media_player.tv", "update", "paired_sensor"] {
+            assert!(!transient_command(name));
+        }
+    }
+}

@@ -14,6 +14,9 @@ enum Kind {
 
 /// Name, kind, default and help, in the order -h lists them.
 const FLAGS: &[(&str, Kind, &str, &str)] = &[
+    ("panel", Kind::Bool, "false", "enable Home Assistant control cards and native panel themes (requires MQTT)"),
+    ("render-ui-preview", Kind::Text, "", "render panel theme examples into this directory, then exit without connecting to a thermostat"),
+    ("language", Kind::Text, "", "panel language; empty follows the thermostat's language"),
     ("cert", Kind::Text, "/etc/nestlocal/server.crt", "TLS certificate (signed by the CA added to ca-bundle.pem)"),
     ("discovery", Kind::Text, "homeassistant", "Home Assistant discovery prefix"),
     ("device-name-file", Kind::Text, "", "file holding the unit's name in Home Assistant and Matter (its NodeLabel), <serial> standing for the unit's serial; empty keeps the last, at first \"Nest Thermostat\""),
@@ -59,6 +62,9 @@ const FLAGS: &[(&str, Kind, &str, &str)] = &[
 ];
 
 pub struct Config {
+    pub panel: bool,
+    pub render_ui_preview: String,
+    pub language: String,
     pub cert: String,
     pub discovery: String,
     pub device_name_file: String,
@@ -240,7 +246,13 @@ pub fn parse(args: &[String]) -> Result<Config, Option<String>> {
         get("matter-discriminator").parse::<u16>().ok().filter(|d| *d < 4096).ok_or_else(|| {
             Some(format!("invalid value {:?} for flag -matter-discriminator", get("matter-discriminator")))
         })?;
+    if flag("panel") && get("mqtt").is_empty() {
+        return Err(Some("-panel requires an MQTT broker (-mqtt)".into()));
+    }
     Ok(Config {
+        panel: flag("panel"),
+        render_ui_preview: get("render-ui-preview"),
+        language: get("language"),
         cert: get("cert"),
         discovery: get("discovery"),
         device_name_file: get("device-name-file"),

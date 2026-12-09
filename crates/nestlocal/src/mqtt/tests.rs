@@ -796,6 +796,68 @@ fn paired_sensor_discovery_and_commands_follow_the_live_roster() {
     assert!(b.apply("mqtt", "paired_sensor", other).is_err());
 }
 
+#[tokio::test]
+async fn panel_protocol_and_actions_use_the_existing_mqtt_connection() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let bridge = test_bridge();
+    bridge.panel.enable();
+    let (dev, shared) = everything();
+    bridge.store.merge("device.S", &dev, 0, 0, true);
+    bridge.store.merge("shared.S", &shared, 0, 0, true);
+    let broker = client::Broker::parse(&format!("tcp://{}", listener.local_addr().unwrap())).unwrap();
+    bridge.run(&broker, "", "", None, false);
+    let (mut connection, _) = listener.accept().await.unwrap();
+    let mut buffer = bytes::BytesMut::new();
+    client::tests::read_packet(&mut connection, &mut buffer).await;
+    tokio::io::AsyncWriteExt::write_all(&mut connection, &[0x20, 2, 0, 0]).await.unwrap();
+    let (_, protocol, retained) =
+        published(&mut connection, &mut buffer, |topic, _| topic.ends_with("/ui/protocol")).await;
+    assert_eq!(protocol, crate::ui::PROTOCOL.to_string().as_bytes());
+    assert!(retained);
+    let (_, capabilities, retained) =
+        published(&mut connection, &mut buffer, |topic, _| topic.ends_with("/ui/capabilities")).await;
+    let capabilities: Value = serde_json::from_slice(&capabilities).unwrap();
+    assert!(retained);
+    assert_eq!(capabilities["paired_sensors"], true);
+    assert_eq!(capabilities["heat_control"], false);
+    let command = crate::ui::Command::Brightness("light.porch".into(), 50);
+    crate::ui::Sender::send(bridge.as_ref(), &command);
+    let (_, action, retained) =
+        published(&mut connection, &mut buffer, |topic, _| topic.ends_with("/ui/command")).await;
+    assert!(!retained, "an action must not replay when Home Assistant reconnects");
+    assert_eq!(serde_json::from_slice::<Value>(&action).unwrap(), command.payload());
+}
+
+#[tokio::test]
+async fn panel_check_update_requests_the_current_release_engine() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/releases/latest", listener.local_addr().unwrap());
+    let answer = tokio::spawn(async move {
+        let (mut connection, _) = listener.accept().await.unwrap();
+        let mut request = [0; 4096];
+        let received = connection.read(&mut request).await.unwrap();
+        assert!(received > 0, "the release check must send an HTTP request");
+        let body = br#"{"tag_name":"v9.0.0","html_url":"https://example.test/releases/v9.0.0","assets":[]}"#;
+        let headers = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        connection.write_all(headers.as_bytes()).await.unwrap();
+        connection.write_all(body).await.unwrap();
+    });
+    let bridge = test_bridge();
+    let directory = tempfile::tempdir().unwrap();
+    let updates = crate::update::Updates::new("diamond3", &url, &directory.path().join("update.json"));
+    bridge.attach_updates(updates.clone());
+    bridge.command("nestlocal/S/set/check_update", b"");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while updates.state()["latest_version"] != "v9.0.0" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    answer.await.unwrap();
+}
+
 #[test]
 fn external_and_official_sensors_follow_live_file_changes() {
     use crate::thermostat::bridge::tests::{eventually, external_sensor};

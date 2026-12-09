@@ -1,0 +1,895 @@
+{
+  "created": "2026-12-09",
+  "generator": "built-in image_gen.imagegen",
+  "format": "RGBA PNG",
+  "assets": [
+    {
+      "slug": "weather-lightning",
+      "file": "weather-lightning.png",
+      "category": "weather",
+      "subject": "A voluminous pearl-white storm cloud with a darker blue-gray underside and one vivid gold lightning bolt beneath it, polished three-dimensional weather symbol.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A voluminous pearl-white storm cloud with a darker blue-gray underside and one vivid gold lightning bolt beneath it, polished three-dimensional weather symbol. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "841dd71682f08b1b7c99a8e847cac718000d3686f273cd1789b6b7644bd75601"
+    },
+    {
+      "slug": "weather-tornado",
+      "file": "weather-tornado.png",
+      "category": "weather",
+      "subject": "A clearly defined spiral tornado funnel, silver-gray swirling cloud material tapering to a point, dramatic rounded sculptural form, not a flat spiral.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A clearly defined spiral tornado funnel, silver-gray swirling cloud material tapering to a point, dramatic rounded sculptural form, not a flat spiral. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "3de5cb66f5351f7415c79969dd9308e79976d1236337a28afd0ee912c5761aaf"
+    },
+    {
+      "slug": "weather-flood",
+      "file": "weather-flood.png",
+      "category": "weather",
+      "subject": "A small pale house with blue-gray roof surrounded by rising translucent turquoise floodwater and rounded waves, a single compact coherent weather symbol.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A small pale house with blue-gray roof surrounded by rising translucent turquoise floodwater and rounded waves, a single compact coherent weather symbol. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "faf772b98ce48b99f26f544c8da4d8a317a602a9af1225f96a4d3647177c7f2a"
+    },
+    {
+      "slug": "weather-overcast",
+      "file": "weather-overcast.png",
+      "category": "weather",
+      "subject": "Two overlapping dense rounded clouds, soft white upper cloud and blue-gray lower cloud, clearly overcast, no sun or raindrops.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: Two overlapping dense rounded clouds, soft white upper cloud and blue-gray lower cloud, clearly overcast, no sun or raindrops. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "deb22937a94c59a079bc943e7930d4063aea757896ba0600a88a15e2a3e40154"
+    },
+    {
+      "slug": "weather-heat-alert",
+      "file": "weather-heat-alert.png",
+      "category": "weather",
+      "subject": "A vivid golden sun with short rounded rays beside a small red glass thermometer, a compact sculptural excessive heat warning symbol, no written text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A vivid golden sun with short rounded rays beside a small red glass thermometer, a compact sculptural excessive heat warning symbol, no written text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "b01a0ce05210b5b3eb2784ff981818be0b9ea7dcc2c65a516c42dcbc78f67302"
+    },
+    {
+      "slug": "light-bulb",
+      "file": "light-bulb.png",
+      "category": "lighting",
+      "subject": "A premium white smart light bulb with opal glass globe and brushed silver screw base, warm ivory illumination entirely inside the bulb.",
+      "prompt": "Use case: product-mockup. Asset type: premium transparent 3D smart-home icon. One isolated white smart LED bulb with a frosted opal globe, white tapered body and realistic brushed silver screw base, subtle warm illumination CONTAINED INSIDE the bulb only. The entire bulb is completely within frame and occupies about74% of square image height. Studio key light upper left and tiny cool edge light, clean realistic materials. Precisely cut out against genuinely transparent background. Completely clean hard silhouette except normal antialiasing. NO EXTERIOR GLOW, NO BLOOM, NO HALO, NO FOG, NO LIGHT RAYS, NO white shadow, no floor plane, no badge or tile, no words or text. Outer12% of all four sides must be entirely transparent.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "ff6670f8bb50ad06d6b1dcbfd83a307c3911c38b79639c5942220cfe4e7c7398"
+    },
+    {
+      "slug": "chandelier",
+      "file": "chandelier.png",
+      "category": "lighting",
+      "subject": "A refined modern five-arm chandelier in dark brass with small softly glowing opal glass globes, three-quarter product view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A refined modern five-arm chandelier in dark brass with small softly glowing opal glass globes, three-quarter product view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "5c65b43e97c240ca06ed3f2e0930687e1944086cb8581d8bd876bf07a72dfe89"
+    },
+    {
+      "slug": "flood-lights",
+      "file": "flood-lights.png",
+      "category": "lighting",
+      "subject": "A pair of compact black outdoor LED floodlight heads mounted on one short bronze wall bracket, pale warm LED faces.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A pair of compact black outdoor LED floodlight heads mounted on one short bronze wall bracket, pale warm LED faces. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "5e38ac737a21ac5a5d4f6b5be19348e1e8d2a9e5b3cdeaad0f57781de6024e9b"
+    },
+    {
+      "slug": "garage-open",
+      "file": "garage-open.png",
+      "category": "access",
+      "subject": "A compact clean white garage doorway with gray segmented overhead door fully raised and dark empty open interior, a few blue trim details.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact clean white garage doorway with gray segmented overhead door fully raised and dark empty open interior, a few blue trim details. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "b9c1297ea1eba4d718ed397c42e28e58ea9936a80bdd5623539718a360ddd402"
+    },
+    {
+      "slug": "garage-closed",
+      "file": "garage-closed.png",
+      "category": "access",
+      "subject": "A compact clean white garage doorway with a gray segmented overhead door fully closed, a few blue trim details.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact clean white garage doorway with a gray segmented overhead door fully closed, a few blue trim details. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "649343ba129706c82adc2f9dd31e027012c60836b48a36096bf52dc6eb0fcb28"
+    },
+    {
+      "slug": "gate-open",
+      "file": "gate-open.png",
+      "category": "access",
+      "subject": "A matching pair of black metal driveway gate leaves swung outward open from two small stone posts, clearly open, no surroundings.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A matching pair of black metal driveway gate leaves swung outward open from two small stone posts, clearly open, no surroundings. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "00662f2ce2600920fff7214dca9141f41d36ccc584d859578e0e801d007a0a2a"
+    },
+    {
+      "slug": "gate-closed",
+      "file": "gate-closed.png",
+      "category": "access",
+      "subject": "A matching pair of black metal driveway gate leaves meeting fully closed between two small stone posts, clearly closed, no surroundings.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A matching pair of black metal driveway gate leaves meeting fully closed between two small stone posts, clearly closed, no surroundings. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "a402e8f0c77cd39718d6090ff9f3a8f689eac9cd0432fd38faf3320b8e178933"
+    },
+    {
+      "slug": "pin-pad",
+      "file": "pin-pad.png",
+      "category": "security",
+      "subject": "A compact premium charcoal security PIN keypad, twelve softly recessed square keys in a three-by-four grid and a slim green status light, no numbers or text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact premium charcoal security PIN keypad, twelve softly recessed square keys in a three-by-four grid and a slim green status light, no numbers or text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "2d6011f266dadbeff2511f43377749f7a10afef5077120e17d2909018b4ce28b"
+    },
+    {
+      "slug": "ceiling-fan",
+      "file": "ceiling-fan.png",
+      "category": "air",
+      "subject": "A modern three-blade ceiling fan with warm walnut blades, compact satin black motor hub and small opal central light, slight underside three-quarter view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A modern three-blade ceiling fan with warm walnut blades, compact satin black motor hub and small opal central light, slight underside three-quarter view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "9b367369ca83b2cb35577bf6f3ae300c1c96e6b48a8989ba7d8e07895413a782"
+    },
+    {
+      "slug": "washer",
+      "file": "washer.png",
+      "category": "appliances",
+      "subject": "A modern compact front-loading washing machine, satin white body and round smoke-glass door, blue interior reflection, simple control dial, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A modern compact front-loading washing machine, satin white body and round smoke-glass door, blue interior reflection, simple control dial, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "c00257c4b419189f15f361b5c272a7fc4eba9989fa88d880c374ebeb011b8557"
+    },
+    {
+      "slug": "dryer",
+      "file": "dryer.png",
+      "category": "appliances",
+      "subject": "A modern compact front-loading tumble dryer, satin graphite body and round glass door with warm amber interior detail, simple control dial, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A modern compact front-loading tumble dryer, satin graphite body and round glass door with warm amber interior detail, simple control dial, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "b95d94fe78ecf90f173c8a720622ce8f2a8573f7db2012ccf9604163459a5c3d"
+    },
+    {
+      "slug": "solar-panel",
+      "file": "solar-panel.png",
+      "category": "energy",
+      "subject": "A single glossy dark blue photovoltaic solar panel in a slim silver aluminum frame on short rear supports, three-quarter view with clearly segmented cells.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A single glossy dark blue photovoltaic solar panel in a slim silver aluminum frame on short rear supports, three-quarter view with clearly segmented cells. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "9e2ac9887c8de976e4b7c8957e4b4b905b1c52163401b0cd970120d455532433"
+    },
+    {
+      "slug": "solar-inverter",
+      "file": "solar-inverter.png",
+      "category": "energy",
+      "subject": "A clean wall-mounted solar inverter, pearl white rounded rectangular housing with dark central display and a small green status light, subtle cable ports below.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A clean wall-mounted solar inverter, pearl white rounded rectangular housing with dark central display and a small green status light, subtle cable ports below. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "a3af301c1a162588b1e7631fbad871873297f81d63b9ab0012dc7512bf604cb8"
+    },
+    {
+      "slug": "solar-battery",
+      "file": "solar-battery.png",
+      "category": "energy",
+      "subject": "A premium upright home solar battery unit, smooth white rounded rectangular cabinet with narrow charcoal side panel and small vertical green status lights.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium upright home solar battery unit, smooth white rounded rectangular cabinet with narrow charcoal side panel and small vertical green status lights. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "252507afc32e1d0b551730663a729f7bd06eb036701950b55924e92540a79ee4"
+    },
+    {
+      "slug": "solar-grid",
+      "file": "solar-grid.png",
+      "category": "energy",
+      "subject": "A compact sculptural electrical transmission tower in brushed gray metal, clean recognizably lattice silhouette and short black cable segments, no landscape.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact sculptural electrical transmission tower in brushed gray metal, clean recognizably lattice silhouette and short black cable segments, no landscape. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "d7daa887574221f294b02b36961c683b30aaf20d8dddad6f2ceb73804a6cb798"
+    },
+    {
+      "slug": "solar-export",
+      "file": "solar-export.png",
+      "category": "energy",
+      "subject": "A glossy dark blue solar panel with one bold dimensional green arrow emerging from it and pointing outward to the upper right, clearly energy export.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A glossy dark blue solar panel with one bold dimensional green arrow emerging from it and pointing outward to the upper right, clearly energy export. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "9d613e69b79b62c57e2edc96dd96627bea9c6feafa59544fdbbaa914cd867c40"
+    },
+    {
+      "slug": "solar-import",
+      "file": "solar-import.png",
+      "category": "energy",
+      "subject": "A glossy dark blue solar panel with one bold dimensional blue arrow pointing into the panel from the upper right, clearly energy import.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A glossy dark blue solar panel with one bold dimensional blue arrow pointing into the panel from the upper right, clearly energy import. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "c1ba81675aa630301042ff40f176754a1157585b812b765f9b1de8cf223065a8"
+    },
+    {
+      "slug": "voice-speaker",
+      "file": "voice-speaker.png",
+      "category": "audio",
+      "subject": "A premium small white fabric smart voice speaker shaped as a softly rounded cylinder with a subtle cyan light ring on top, clean product design.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium small white fabric smart voice speaker shaped as a softly rounded cylinder with a subtle cyan light ring on top, clean product design. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "c83cbe0de92c979ec4c3397d258466261ea2b169f4f35a708f3cbf3ec538107e"
+    },
+    {
+      "slug": "location-pin",
+      "file": "location-pin.png",
+      "category": "status",
+      "subject": "A thick polished coral red location pin marker with a circular hole, softly rounded edges and realistic translucent enamel material, slight three-quarter view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A thick polished coral red location pin marker with a circular hole, softly rounded edges and realistic translucent enamel material, slight three-quarter view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "99e918e493d56fd0c78a6705d868c5d090d13e658364eabee2b6fbb2395a7a0e"
+    },
+    {
+      "slug": "apple-tv",
+      "file": "apple-tv.png",
+      "category": "media",
+      "subject": "A compact black Apple TV streaming box with rounded square corners and a matching slim silver remote beside it, subtle recognizable Apple-style top mark, no written text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact black Apple TV streaming box with rounded square corners and a matching slim silver remote beside it, subtle recognizable Apple-style top mark, no written text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "9b370d5858e1809848188f1cba0dde2c492296342bb3baf1e7941278b68f64b7"
+    },
+    {
+      "slug": "hue-bulb",
+      "file": "hue-bulb.png",
+      "category": "lighting",
+      "subject": "A Philips Hue-inspired white color smart bulb with frosted opal globe, white tapered body and silver screw base, a delicate magenta and cyan glow contained inside the glass.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A Philips Hue-inspired white color smart bulb with frosted opal globe, white tapered body and silver screw base, a delicate magenta and cyan glow contained inside the glass. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "c65e5a55285fb2c2c197a853590c904051a802ac9e1de12f3dcc3abc784f9539"
+    },
+    {
+      "slug": "temperature-sensor",
+      "file": "temperature-sensor.png",
+      "category": "sensors",
+      "subject": "A small premium white rounded-square wireless temperature sensor, tiny dark display showing only a simple red thermometer pictogram, no numerical text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A small premium white rounded-square wireless temperature sensor, tiny dark display showing only a simple red thermometer pictogram, no numerical text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "916015dfd65d93e2b1e2804a37fb82a98c7dbb6ce207b04ec757e8efd4fbb119"
+    },
+    {
+      "slug": "delivery",
+      "file": "delivery.png",
+      "category": "status",
+      "subject": "A tidy brown corrugated cardboard delivery parcel with cream sealing tape, one raised blue location pin on the front, no address labels or text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A tidy brown corrugated cardboard delivery parcel with cream sealing tape, one raised blue location pin on the front, no address labels or text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "76e1afd3962440b76b1aaa5917439a1b16641f02215384effe13d239d2535f52"
+    },
+    {
+      "slug": "email",
+      "file": "email.png",
+      "category": "status",
+      "subject": "A thick ivory paper envelope with folded flap and a vivid blue raised circular at-sign emblem, dimensional polished paper and enamel, no other text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A thick ivory paper envelope with folded flap and a vivid blue raised circular at-sign emblem, dimensional polished paper and enamel, no other text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "23b582efa7530e738efe6dc8a941ed401eea8128fb6cbf88b6f2d273e134c55c"
+    },
+    {
+      "slug": "calendar",
+      "file": "calendar.png",
+      "category": "status",
+      "subject": "A premium small desk calendar icon with white pages, a coral red header and two brushed silver binding rings, a simple blue square date marker, no numbers or words.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium small desk calendar icon with white pages, a coral red header and two brushed silver binding rings, a simple blue square date marker, no numbers or words. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "2758a7c550d4486cfa18b27db075d53cb4e4afd66661256ba60204672846589b"
+    },
+    {
+      "slug": "air-quality",
+      "file": "air-quality.png",
+      "category": "sensors",
+      "subject": "A premium white compact air quality monitor with dark rounded display, one green circular air-quality glow and tiny vent slots, one small translucent blue airflow curl beside it, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium white compact air quality monitor with dark rounded display, one green circular air-quality glow and tiny vent slots, one small translucent blue airflow curl beside it, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "609315a857a4cf6bca866ca714e21ca953415ac69ebc9639a230a7a6c6bbb775"
+    },
+    {
+      "slug": "tv-remote",
+      "file": "tv-remote.png",
+      "category": "media",
+      "subject": "A premium slim charcoal television remote control with rounded edges, silver navigation ring, small colorful control keys and red power key, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium slim charcoal television remote control with rounded edges, silver navigation ring, small colorful control keys and red power key, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "27068cc42d77cd4658da85aa631bdf129ae9a825738d5f13a0767c8b45774ba8"
+    },
+    {
+      "slug": "water-heater",
+      "file": "water-heater.png",
+      "category": "appliances",
+      "subject": "A compact upright domestic hot water tank, matte white cylindrical body, two small copper pipe connections on top and a charcoal control panel with warm status light.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact upright domestic hot water tank, matte white cylindrical body, two small copper pipe connections on top and a charcoal control panel with warm status light. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "bfa3b29b75453aa3ca0b6a835766dfc2643abdaf31615ac699aacf757cd8cc4a"
+    },
+    {
+      "slug": "vacuum-roborock",
+      "file": "vacuum-roborock.png",
+      "category": "appliances",
+      "subject": "A premium white Roborock-inspired round robot vacuum with raised circular lidar turret and subtle pale gray bumper, three-quarter elevated view, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium white Roborock-inspired round robot vacuum with raised circular lidar turret and subtle pale gray bumper, three-quarter elevated view, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "91a896ec69208e5da2624360ede43dbbaeccc19c86072507237eea55d8b882fe"
+    },
+    {
+      "slug": "vacuum-roomba",
+      "file": "vacuum-roomba.png",
+      "category": "appliances",
+      "subject": "A premium black and graphite iRobot Roomba-inspired round robot vacuum with flat circular top, silver ring and small green clean-status light, three-quarter elevated view, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium black and graphite iRobot Roomba-inspired round robot vacuum with flat circular top, silver ring and small green clean-status light, three-quarter elevated view, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "14b8e754f475d4283b52a0e54854915189a927ddac0b1dee748b1f6611be4291"
+    },
+    {
+      "slug": "pushover",
+      "file": "pushover.png",
+      "category": "apps",
+      "subject": "A dimensional bright blue smartphone notification symbol with a raised white bell and small coral red unread dot, polished blue enamel and glass, a compact push notification app emblem.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A dimensional bright blue smartphone notification symbol with a raised white bell and small coral red unread dot, polished blue enamel and glass, a compact push notification app emblem. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "eeb7318724d3c4ffcfcca4112c0638f38b44cd6136422420cf66ac6e4bc67c8e"
+    },
+    {
+      "slug": "plex",
+      "file": "plex.png",
+      "category": "apps",
+      "subject": "A sculptural polished amber Plex-style right-facing chevron floating just in front of a compact black glass media tile, recognizable media app symbol, no words.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A sculptural polished amber Plex-style right-facing chevron floating just in front of a compact black glass media tile, recognizable media app symbol, no words. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "67293a3166d72d8bf0549046081ecf32b306ba171fe6002cfe9dfa7ae9c4e06e"
+    },
+    {
+      "slug": "sonos",
+      "file": "sonos.png",
+      "category": "audio",
+      "subject": "A premium Sonos-inspired compact white wireless speaker, slightly rounded cylinder, fine white perforated grille and dark top touch panel, subtle light gray side wordmark if naturally rendered.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium Sonos-inspired compact white wireless speaker, slightly rounded cylinder, fine white perforated grille and dark top touch panel, subtle light gray side wordmark if naturally rendered. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "40ac571c4f48fcd6c7bf5d74070f7c26d73c28bfcbb29798d964b9f95f5e9ffa"
+    },
+    {
+      "slug": "shopping-list",
+      "file": "shopping-list.png",
+      "category": "status",
+      "subject": "A small ivory paper shopping checklist on a pale wooden clipboard, three blue checkmarks and a tiny green grocery leaf motif, no written words.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A small ivory paper shopping checklist on a pale wooden clipboard, three blue checkmarks and a tiny green grocery leaf motif, no written words. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "46a7b9ff6f3ab85f08a3c9c1f56d95a5b50e4d98f338c831c8d0d799dbf2c649"
+    },
+    {
+      "slug": "laser-printer",
+      "file": "laser-printer.png",
+      "category": "appliances",
+      "subject": "A premium compact white and charcoal desktop laser printer with a clean sheet of paper emerging from its upper tray, small dark display and no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium compact white and charcoal desktop laser printer with a clean sheet of paper emerging from its upper tray, small dark display and no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "d13e2748d09528778c60301bd894b9c1ef838ceff36d2d7666586a4e62bec945"
+    },
+    {
+      "slug": "unifi-access-point",
+      "file": "unifi-access-point.png",
+      "category": "network",
+      "subject": "A Ubiquiti UniFi-inspired circular ceiling wireless access point, smooth matte white disc, thin luminous blue status ring around center, three-quarter product view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A Ubiquiti UniFi-inspired circular ceiling wireless access point, smooth matte white disc, thin luminous blue status ring around center, three-quarter product view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "6cb45cb8f3867bad8a9ba0c384389c65a1e41d1723b46a45de8ea70983cc7a9e"
+    },
+    {
+      "slug": "unifi-switch",
+      "file": "unifi-switch.png",
+      "category": "network",
+      "subject": "A premium Ubiquiti UniFi-inspired compact silver network switch with one clear row of eight black Ethernet ports and tiny green status LEDs, three-quarter product view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium Ubiquiti UniFi-inspired compact silver network switch with one clear row of eight black Ethernet ports and tiny green status LEDs, three-quarter product view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "9121e2ded4c12aa583640ba2e7d1e4e785280860ba0fbfd73afde91bfa1eec7b"
+    },
+    {
+      "slug": "unifi-router",
+      "file": "unifi-router.png",
+      "category": "network",
+      "subject": "A premium Ubiquiti UniFi-inspired compact white rounded rectangular gateway router with a dark base, small front status display and two visible rear Ethernet ports, no antennas or text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium Ubiquiti UniFi-inspired compact white rounded rectangular gateway router with a dark base, small front status display and two visible rear Ethernet ports, no antennas or text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "d7103808b0f3c4fb0a7e7e6bfe8dcd45fff7cc555b39de98eb376d55010e7d05"
+    },
+    {
+      "slug": "security-camera",
+      "file": "security-camera.png",
+      "category": "security",
+      "subject": "A premium compact white security bullet camera with black glossy circular lens face and short adjustable mounting bracket, three-quarter view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium compact white security bullet camera with black glossy circular lens face and short adjustable mounting bracket, three-quarter view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "322faebd063647377467dd9b3e84923d8e48adbb01e58b2b9334154d93c82197"
+    },
+    {
+      "slug": "synology-nas",
+      "file": "synology-nas.png",
+      "category": "network",
+      "subject": "A Synology-inspired black four-bay desktop network attached storage enclosure, four clear vertical drive bays, tiny green LEDs and softly brushed plastic texture, three-quarter view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A Synology-inspired black four-bay desktop network attached storage enclosure, four clear vertical drive bays, tiny green LEDs and softly brushed plastic texture, three-quarter view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "637adcf2bf1390cd52d2117e825fe3b3d33cada9b0cea2e703b65581a315ee98"
+    },
+    {
+      "slug": "doorbell-camera",
+      "file": "doorbell-camera.png",
+      "category": "security",
+      "subject": "A premium slim white-and-charcoal video doorbell, rounded vertical body, glossy black upper camera lens, round blue-lit doorbell button below, three-quarter view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium slim white-and-charcoal video doorbell, rounded vertical body, glossy black upper camera lens, round blue-lit doorbell button below, three-quarter view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "dec46747f7ee00013e3df5999c77f64fc448372e760416bc68eaaf7e63fc595e"
+    },
+    {
+      "slug": "ev-charger",
+      "file": "ev-charger.png",
+      "category": "energy",
+      "subject": "A premium compact wall-mounted electric vehicle charger, smooth charcoal and white housing with green status light, one neatly looped black charging cable and connector.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium compact wall-mounted electric vehicle charger, smooth charcoal and white housing with green status light, one neatly looped black charging cable and connector. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "a1ab3c61a5725f75aa7e5cb4aad91dee3c0c4053058d43bbedb3f714664237ac"
+    },
+    {
+      "slug": "water-leak",
+      "file": "water-leak.png",
+      "category": "sensors",
+      "subject": "A small white round water leak sensor resting just above a sculptural translucent cyan water droplet and tiny puddle, clear compact leak warning symbol.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A small white round water leak sensor resting just above a sculptural translucent cyan water droplet and tiny puddle, clear compact leak warning symbol. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "6b1d185b4ee0a35bc4aaf13d1d77e0159aad570894fa219f987937773faff40b"
+    },
+    {
+      "slug": "water-valve",
+      "file": "water-valve.png",
+      "category": "water",
+      "subject": "A polished brass smart water shutoff valve with two short threaded pipe ends and a compact white motorized actuator on top, realistic product form.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A polished brass smart water shutoff valve with two short threaded pipe ends and a compact white motorized actuator on top, realistic product form. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "6714b1161742f3633e8f165c355616d5e1e2478dfec3dd116d9d2f4b25c97f27"
+    },
+    {
+      "slug": "irrigation-valve",
+      "file": "irrigation-valve.png",
+      "category": "water",
+      "subject": "A compact dark green irrigation solenoid valve with two short black pipe ends, rounded green central body and a small black cylindrical solenoid with two neat wires.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact dark green irrigation solenoid valve with two short black pipe ends, rounded green central body and a small black cylindrical solenoid with two neat wires. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "7a2e224bd78906f6bf7ba35df4df2fa53afd6fe57a2e1a6605916c1a56487566"
+    },
+    {
+      "slug": "pool-pump",
+      "file": "pool-pump.png",
+      "category": "water",
+      "subject": "A compact polished dark charcoal swimming pool circulation pump with clear strainer basket lid, pale blue motor housing and two short pipe ports, no surrounding pipes.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact polished dark charcoal swimming pool circulation pump with clear strainer basket lid, pale blue motor housing and two short pipe ports, no surrounding pipes. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "679e5875b3425edf2f99bd792a263dfbfa1b787d099a97b661e278e8d36910f8"
+    },
+    {
+      "slug": "cat-feeder",
+      "file": "cat-feeder.png",
+      "category": "appliances",
+      "subject": "A premium white automatic cat feeder, small upright hopper with smoked translucent food bin and attached stainless feeding bowl below, a few tiny kibble pieces in bowl.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium white automatic cat feeder, small upright hopper with smoked translucent food bin and attached stainless feeding bowl below, a few tiny kibble pieces in bowl. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "3f2eb0ea6ecafbe60ac12aaf06d930aa76cdbc13230fea3b46c56a583ec58eb2"
+    },
+    {
+      "slug": "fridge",
+      "file": "fridge.png",
+      "category": "appliances",
+      "subject": "A premium compact brushed stainless steel refrigerator with two upper French doors, lower freezer drawer, slim dark handles and subtle blue highlight.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium compact brushed stainless steel refrigerator with two upper French doors, lower freezer drawer, slim dark handles and subtle blue highlight. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "2d1ea745e5550f36f4967c41a84f12b5195da101a6e8c590085fb92f7e5d46ba"
+    },
+    {
+      "slug": "bluetooth",
+      "file": "bluetooth.png",
+      "category": "network",
+      "subject": "A dimensional polished cobalt-blue Bluetooth symbol with beveled edges and clean recognizable angular connected glyph, floating isolated, no badge or square tile.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A dimensional polished cobalt-blue Bluetooth symbol with beveled edges and clean recognizable angular connected glyph, floating isolated, no badge or square tile. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "1fdff8ce28f27398f788e95b7bc1d2036591ecfc63254909789c3ef714b45813"
+    },
+    {
+      "slug": "bitcoin",
+      "file": "bitcoin.png",
+      "category": "apps",
+      "subject": "A single thick polished gold Bitcoin coin, raised recognizable Bitcoin B symbol with double vertical strokes, finely milled rim, slight three-quarter view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A single thick polished gold Bitcoin coin, raised recognizable Bitcoin B symbol with double vertical strokes, finely milled rim, slight three-quarter view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "377e3cdde67650d7b2f63d03d1c2411125ef4df87bda84c6b8b108816f8ed1b0"
+    },
+    {
+      "slug": "diffuser",
+      "file": "diffuser.png",
+      "category": "appliances",
+      "subject": "A premium small essential oil diffuser with matte white ceramic dome and pale natural wood base, tiny warm status light and a restrained translucent wisp of mist above.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium small essential oil diffuser with matte white ceramic dome and pale natural wood base, tiny warm status light and a restrained translucent wisp of mist above. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "6a637292cbe4ec994002c5b68d83cbb258544901c62e9f6a4dddbb5f92f65956"
+    },
+    {
+      "slug": "coffee-maker",
+      "file": "coffee-maker.png",
+      "category": "appliances",
+      "subject": "A premium compact espresso coffee maker, brushed stainless body with charcoal side panels, a single small white espresso cup below the portafilter, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium compact espresso coffee maker, brushed stainless body with charcoal side panels, a single small white espresso cup below the portafilter, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "738e74a0727b47f544a1f1b7997a3816c042c5cbb882d465e6112473a33ef977"
+    },
+    {
+      "slug": "curtains-open",
+      "file": "curtains-open.png",
+      "category": "access",
+      "subject": "A neat pair of warm ivory fabric curtains gathered open to either side of a slim bronze curtain rod, elegant soft folds, open clear gap in center, no room or window scenery.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A neat pair of warm ivory fabric curtains gathered open to either side of a slim bronze curtain rod, elegant soft folds, open clear gap in center, no room or window scenery. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "388299904d1e52bddbd4ad25526804b90f50d886cb4df7d841a707cb75b14328"
+    },
+    {
+      "slug": "curtains-closed",
+      "file": "curtains-closed.png",
+      "category": "access",
+      "subject": "A neat pair of warm ivory fabric curtains drawn fully closed meeting at center beneath a slim bronze curtain rod, elegant soft vertical folds, no room or window scenery.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A neat pair of warm ivory fabric curtains drawn fully closed meeting at center beneath a slim bronze curtain rod, elegant soft vertical folds, no room or window scenery. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "8c84a302e5338f42dde09da83f9c56cbd3881803371f84e79121c3c1cb49d5fc"
+    },
+    {
+      "slug": "space-heater",
+      "file": "space-heater.png",
+      "category": "appliances",
+      "subject": "A premium small portable ceramic space heater, matte charcoal body, copper grille with contained warm amber heating element and short sturdy feet, no exterior glow.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium small portable ceramic space heater, matte charcoal body, copper grille with contained warm amber heating element and short sturdy feet, no exterior glow. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "a91fdb861ca8db407267401535a77dc1f2f48ed498cceebdf9c5ab66aba0dcb1"
+    },
+    {
+      "slug": "formula-one",
+      "file": "formula-one.png",
+      "category": "vehicles",
+      "subject": "A vivid red modern Formula One race car with black aerodynamic wings, exposed black racing tires and detailed carbon accents, dynamic three-quarter front product view, no sponsor text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A vivid red modern Formula One race car with black aerodynamic wings, exposed black racing tires and detailed carbon accents, dynamic three-quarter front product view, no sponsor text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "b8564a7a1281419d0da0ef278e6cc2a30fb6c01ee7e8977327a4983ce3c640d8"
+    },
+    {
+      "slug": "door-open",
+      "file": "door-open.png",
+      "category": "access",
+      "subject": "A small clean white door frame with a warm natural wood interior door swung open about sixty degrees, brushed steel handle, dark clear doorway, no wall or room scenery.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A small clean white door frame with a warm natural wood interior door swung open about sixty degrees, brushed steel handle, dark clear doorway, no wall or room scenery. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "2ce46ffd0d2c2491c9729d5f4c0011b0f2c54c1cc10d74ba6a17f0e74e678160"
+    },
+    {
+      "slug": "door-closed",
+      "file": "door-closed.png",
+      "category": "access",
+      "subject": "A small clean white door frame with a warm natural wood interior door fully closed, brushed steel handle, no wall or room scenery.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A small clean white door frame with a warm natural wood interior door fully closed, brushed steel handle, no wall or room scenery. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "0a96562ab59f441a865ad2faa07655f963d0efbf49db88f6c15674d02484b62c"
+    },
+    {
+      "slug": "siren",
+      "file": "siren.png",
+      "category": "security",
+      "subject": "A compact premium security siren with glossy red translucent dome and brushed white base, contained red light inside, no rays or text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact premium security siren with glossy red translucent dome and brushed white base, contained red light inside, no rays or text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "246582d7c8858ff5d50863d0853d4b2dee9fc9049b1332fd8f50c022604ed786"
+    },
+    {
+      "slug": "starlink",
+      "file": "starlink.png",
+      "category": "network",
+      "subject": "A Starlink-inspired compact white rectangular satellite dish with gently rounded corners on a short dark gray kickstand, slightly tilted upward, three-quarter product view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A Starlink-inspired compact white rectangular satellite dish with gently rounded corners on a short dark gray kickstand, slightly tilted upward, three-quarter product view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "baec685809d88cdecfa20427429014dcefd4d5324549d5c44b9105e069210865"
+    },
+    {
+      "slug": "vestaboard",
+      "file": "vestaboard.png",
+      "category": "status",
+      "subject": "A Vestaboard-inspired black split-flap message board, compact rectangular frame filled with a regular grid of small black mechanical flaps and a few colorful flaps making a simple abstract pattern, no letters or words.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A Vestaboard-inspired black split-flap message board, compact rectangular frame filled with a regular grid of small black mechanical flaps and a few colorful flaps making a simple abstract pattern, no letters or words. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "5a9aa3d16abc907f2307c915737f6c2d3c4280c8d8ee133bf32b0f58d1b8d0f0"
+    },
+    {
+      "slug": "vw-golf-electric",
+      "file": "vw-golf-electric.png",
+      "category": "vehicles",
+      "subject": "A premium blue Volkswagen e-Golf-inspired five-door electric hatchback, recognizable compact Golf proportions, silver wheels, subtle VW round front emblem, three-quarter front view, no license plate text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium blue Volkswagen e-Golf-inspired five-door electric hatchback, recognizable compact Golf proportions, silver wheels, subtle VW round front emblem, three-quarter front view, no license plate text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "9419d24b9ef3a1127495762ac8f0e30609906c647f2b220af7c381c37b7f2338"
+    },
+    {
+      "slug": "tesla",
+      "file": "tesla.png",
+      "category": "vehicles",
+      "subject": "A premium pearl-white Tesla Model 3-inspired electric sedan with black glass roof and silver wheels, subtle Tesla hood emblem, three-quarter front view, no license plate text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium pearl-white Tesla Model 3-inspired electric sedan with black glass roof and silver wheels, subtle Tesla hood emblem, three-quarter front view, no license plate text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "229af278fe4203a9767818b3565a1d9d3ed2e971000fb9123c34a5ea27c3e94d"
+    },
+    {
+      "slug": "battery",
+      "file": "battery.png",
+      "category": "sensors",
+      "subject": "A premium upright rechargeable battery sculptural icon, brushed dark gray body, silver cap and a glossy green inset charge bar, no text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium upright rechargeable battery sculptural icon, brushed dark gray body, silver cap and a glossy green inset charge bar, no text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "c3125fce0f6da40047c138069fd9cc7c95cba03004fc41f54d5531cd727f9718"
+    },
+    {
+      "slug": "humidity",
+      "file": "humidity.png",
+      "category": "sensors",
+      "subject": "One large polished translucent azure water droplet with tiny bright highlight and a small raised ivory percent symbol within the droplet, no surrounding container.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: One large polished translucent azure water droplet with tiny bright highlight and a small raised ivory percent symbol within the droplet, no surrounding container. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "e110b8a21e712d0a0450b24183f21269497e38a1a593f828934c97facc442a17"
+    },
+    {
+      "slug": "motion",
+      "file": "motion.png",
+      "category": "sensors",
+      "subject": "A compact white domed smart motion sensor with softly faceted translucent lens and two restrained sculptural cyan sensing arcs beside it, no room or text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A compact white domed smart motion sensor with softly faceted translucent lens and two restrained sculptural cyan sensing arcs beside it, no room or text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "30fecc22f8b9a924d96971b4c01dd0e5f7c19c0c60711c56fd16beaff05581a7"
+    },
+    {
+      "slug": "smoke",
+      "file": "smoke.png",
+      "category": "sensors",
+      "subject": "A premium white round smoke alarm with clean vent slits, a small red status LED and one faint sculptural gray smoke curl beside it, no fire.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium white round smoke alarm with clean vent slits, a small red status LED and one faint sculptural gray smoke curl beside it, no fire. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "ef97bfbcc7fb1fea70ca930db54eab71a67afd2edd86bd3edc5d60af1e8579f6"
+    },
+    {
+      "slug": "co2",
+      "file": "co2.png",
+      "category": "sensors",
+      "subject": "A premium compact white carbon dioxide air monitor, dark small display with a simple green breathing-air pictogram and fine side ventilation slots, no numerical text.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium compact white carbon dioxide air monitor, dark small display with a simple green breathing-air pictogram and fine side ventilation slots, no numerical text. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "316a644908aaf4daaadf655785bc721e4728bbc76658bf525a9ce6dedd33ed77"
+    },
+    {
+      "slug": "power-plug",
+      "file": "power-plug.png",
+      "category": "energy",
+      "subject": "A premium chunky ivory three-prong electrical power plug with short curved black cable, polished brass pins, three-quarter product view.",
+      "prompt": "Use case: product-mockup. Asset type: one transparent PNG cutout in a coordinated premium 3D smart-home icon library for a circular thermostat screen. Subject: A premium chunky ivory three-prong electrical power plug with short curved black cable, polished brass pins, three-quarter product view. Style: polished realistic studio 3D product render, premium plastics/metals/glass and clean easily recognized silhouette. One isolated coherent object/symbol only; centered square composition, entire subject fills about76% of image with12% safe transparent margin on all sides, readable at156px. Soft key light from upper left, subtle cool rim light on right. Tiny intrinsic contact shadow only. Background genuinely transparent including corners. No room, no floor plane, no background square, no tile or circular badge plate unless explicitly part of the object. No exterior bloom or hazy glow, no fog, no soft white box. No text labels, numerical labels, watermark, border or decorative scenery.",
+      "size": [
+        320,
+        320
+      ],
+      "sha256": "4df34d0117e0e90632587acf5c56fa77a4f523897197a715502448b76677cf53"
+    }
+  ]
+}

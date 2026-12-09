@@ -64,8 +64,13 @@ pub(super) fn survey(data: &[u8]) -> Result<Discovery> {
     let arm = Arm::new(&elf)?;
     let imports = imported(&elf)?;
     let mut api = BTreeMap::new();
-    for (key, symbol) in
-        IMPORTS.iter().chain(&HANDOVER_IMPORTS).chain(&EGL_IMPORTS).chain(&FRAMEBUFFER_IMPORTS).chain(&[
+    for (key, symbol) in IMPORTS
+        .iter()
+        .chain(&HANDOVER_IMPORTS)
+        .chain(&EGL_IMPORTS)
+        .chain(&FRAMEBUFFER_IMPORTS)
+        .chain(&PANEL_IMPORTS)
+        .chain(&[
             ("native_rename", "rename"),
             ("native_event_value", "_ZNK7nlEvent8GetValueEv"),
             ("native_timeout_ctor", "_ZN21nlEventTimeoutRequestC1Ev"),
@@ -323,5 +328,6 @@ pub(super) fn survey(data: &[u8]) -> Result<Discovery> {
         stock_sha256: sha,
         framebuffer: None,
         dial: None,
+        ui_change: super::super::panel::discover(&elf, &arm).ok(),
     })
 }

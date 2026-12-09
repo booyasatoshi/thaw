@@ -36,6 +36,7 @@ const HANDOVER_IMPORTS: [(&str, &str); 6] = [
 const EGL_IMPORTS: [(&str, &str); 2] =
     [("native_egl_swap", "eglSwapBuffers"), ("native_pthread_create", "pthread_create")];
 const FRAMEBUFFER_IMPORTS: [(&str, &str); 1] = [("native_mmap", "mmap")];
+const PANEL_IMPORTS: [(&str, &str); 1] = [("native_pr_create_thread", "PR_CreateThread")];
 /// The screen hand-over this build gets (layout_HANDOVER): 1 where nlclient
 /// presents through eglSwapBuffers (the gen 3), 2 where it pans its own
 /// framebuffer mapping (the gen 2's nlARMFramebuffer), 0 without either.
@@ -61,6 +62,7 @@ pub fn handover_externals(discovery: &Discovery) -> BTreeMap<String, u32> {
         .iter()
         .chain(&EGL_IMPORTS)
         .chain(&FRAMEBUFFER_IMPORTS)
+        .chain(&PANEL_IMPORTS)
         .filter(|(key, _)| !discovery.native_api.contains_key(*key))
         .map(|(key, _)| ((*key).to_owned(), 0))
         .collect();
@@ -121,6 +123,9 @@ pub struct Discovery {
     /// The thermostat's dial, which the theme preload draws themes in place of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dial: Option<Dial>,
+    /// Optional native screen reports for the Home Assistant panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_change: Option<super::panel::UiChange>,
 }
 /// The thermostat's dial, nlTempSliderLayer: the layer of the home screen
 /// that shows the temperature, whose draw (the vtable's fifth method, as for
@@ -819,7 +824,7 @@ fn survey_with(data: &[u8], find_brightness: fn(&Elf) -> Option<Brightness>) -> 
     // of its own keeps the display lit. The gen 2's nlclient draws straight
     // to the framebuffer, with no EGL and no pthread_create: it is patched
     // without the hand-over (handover()).
-    for (key, name) in HANDOVER_IMPORTS.iter().chain(&EGL_IMPORTS).chain(&FRAMEBUFFER_IMPORTS) {
+    for (key, name) in HANDOVER_IMPORTS.iter().chain(&EGL_IMPORTS).chain(&FRAMEBUFFER_IMPORTS).chain(&PANEL_IMPORTS) {
         if let Some(&address) = imports.get(*name) {
             api.insert((*key).to_owned(), address);
         }
@@ -1156,6 +1161,7 @@ fn survey_with(data: &[u8], find_brightness: fn(&Elf) -> Option<Brightness>) -> 
         stock_sha256: sha256_hex(data),
         framebuffer,
         dial,
+        ui_change: super::panel::discover(&elf, &arm).ok(),
     };
     Ok((found, objection))
 }

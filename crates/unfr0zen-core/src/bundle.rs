@@ -46,6 +46,8 @@ pub const THREAD: &str = "thread";
 pub const DOOM: &str = "doom";
 /// Customizable home screen themes: the theme preload and library.
 pub const THEME: &str = "theme";
+/// Optional approved boot splash and animation artwork.
+pub const BOOT: &str = "boot";
 /// The SSH server of a unit without its own (the gen 2's dropbear).
 pub const SSH: &str = "ssh";
 
@@ -386,6 +388,9 @@ pub struct Settings {
     pub backplate_sim: bool,
     pub block_cloud: bool,
     pub mqtt: Option<MqttSettings>,
+    /// Opt-in native Home Assistant cards, retained by bundle updates.
+    #[serde(default)]
+    pub panel: bool,
     pub matter: Option<MatterSettings>,
     pub thread: bool,
     pub zigbee: bool,
@@ -445,6 +450,7 @@ impl Settings {
             ntp_server: options.ntp_server.clone(),
             backplate_sim: options.backplate_sim,
             block_cloud: options.block_cloud,
+            panel: options.panel,
             mqtt: options.mqtt.as_ref().map(|mqtt| MqttSettings {
                 url: mqtt.url.clone(),
                 user: mqtt.user.clone(),
@@ -483,12 +489,15 @@ impl Settings {
     /// unit cannot hold them twice.
     pub fn take_options(&self, bundle: &mut Bundle) -> Result<Options> {
         let matter = self.matter.map(|m| Matter { passcode: m.passcode, discriminator: m.discriminator });
+        let boot = bundle.overlay_files(BOOT);
+        let boot_artwork = (!boot.files.is_empty() || !boot.directories.is_empty()).then_some(boot);
         Ok(Options {
             root_hash: self.root_hash.clone(),
             version: self.version.clone(),
             ntp_server: self.ntp_server.clone(),
             backplate_sim: self.backplate_sim,
             block_cloud: self.block_cloud,
+            panel: self.panel,
             mqtt: self
                 .mqtt
                 .as_ref()
@@ -515,6 +524,7 @@ impl Settings {
             wwn_boiler: self.wwn_boiler,
             doom: self.doom.then(|| bundle.take_overlay(DOOM)).transpose()?,
             theme: Some(bundle.take_overlay(THEME)?),
+            boot_artwork,
             external_temperature: self.external_temperature,
             // Only the gen 2's bundle has these: the gen 3 needs neither.
             external_temperature_screen: if self.external_temperature {
@@ -709,6 +719,14 @@ mod tests {
     }
 
     #[test]
+    fn settings_saved_before_panel_support_keep_it_disabled() {
+        let mut saved = serde_json::to_value(Settings::default()).unwrap();
+        saved.as_object_mut().unwrap().remove("panel");
+        let settings: Settings = serde_json::from_value(saved).unwrap();
+        assert!(!settings.panel);
+    }
+
+    #[test]
     fn settings_carry_a_runs_options_and_take_their_files_from_the_bundle() {
         let (files, directories) = contents();
         let bundle = Bundle::unpack(&pack(Device::Diamond3, "1", &files, &directories, None)).unwrap();
@@ -716,6 +734,7 @@ mod tests {
             root_hash: "$6$x".into(),
             version: "1".into(),
             block_cloud: true,
+            panel: true,
             mqtt: Some(Mqtt {
                 url: "tcp://broker:1883".into(),
                 user: Some("u".into()),

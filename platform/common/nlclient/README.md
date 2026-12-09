@@ -104,6 +104,34 @@ While an activity page is visible, stock user-activity notifications keep the
 display and device awake: for the open Matter window, or at most 30 seconds
 for Zigbee. Back or completion stops those notifications and restores normal inactivity behavior.
 
+## Controller panel handoff
+
+The native Home Assistant panel shares the existing screen-owner mechanism
+with Doom. A plain pid in `/var/run/unfr0zen/screen.owner` retains the original
+contract: nlclient resumes presenting when that process exits. A panel owner
+can append a frame heartbeat. The keeper checks it every 100 ms awake and
+returns the display to nlclient after five seconds without a new heartbeat.
+The keeper does not advance while the thermostat is suspended.
+
+`keeper.rests` advertises that the installed native hook supports this lease
+and `screen.rest`. An owner can leave `screen.rest` to allow normal backlight
+sleep while it retains the display; a `display.wake` request lights it again.
+The keeper continues serving the existing OpenTherm worker at its original
+cadence. Older clients use their NSPR thread API where pthreads are absent.
+
+On framebuffer clients, `fb.private` retains its last-wake timestamp and
+`keeper.pid` retains the globals address after its pid. A separate
+`fb.private-owner` file names the nlclient whose framebuffer mapping is
+private; the panel checks that acknowledgement before using both display
+pages. Giving the display back removes the acknowledgement.
+
+When discovery identifies nlclient's `UiDisplayChange` reporter, its calls
+are wrapped to write the latest screen, view and active-layer names to
+`nlclient.state`, with the process id and a change counter. The reporter still
+runs normally. Unknown reporters are left untouched; the panel can fall back
+to its display inspection. These hooks do not change the BLE sensor path,
+the root volume layout, or the signed update engine.
+
 ## The settings menu
 
 ZIGBEE, MATTER, THEMES, SCHEDULE MODE and DOOM are screens of their own on

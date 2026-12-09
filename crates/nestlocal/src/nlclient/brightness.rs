@@ -129,8 +129,48 @@ fn startup_request(store: &Store, serial: &str) -> String {
     DEFAULT_PERCENT.to_string()
 }
 
+/// Keeps an existing native brightness choice when this installation has
+/// not saved a percentage or automatic mode of its own yet.
+fn native_request(settings: &str) -> Option<String> {
+    let data = std::fs::read(settings).ok()?;
+    let choice = crate::nlclient::nlsettings::value(&data, "userdisplaybrightness")?;
+    let (key, fallback) = match choice {
+        b"auto" => return Some("auto".into()),
+        b"low" => ("Low", 50),
+        b"medium" => ("Medium", 90),
+        b"high" => ("High", 100),
+        _ => return None,
+    };
+    let presets = std::fs::read_to_string("/nestlabs/share/client/brightness/brightness.plist").ok();
+    let percent = presets
+        .as_deref()
+        .and_then(|text| text.split_once(&format!("<key>{key}</key>")))
+        .and_then(|(_, text)| text.trim_start().strip_prefix("<real>"))
+        .and_then(|text| text.split_once("</real>"))
+        .and_then(|(text, _)| text.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite() && (1.0..=100.0).contains(value))
+        .map_or(fallback, |value| value.round() as i64);
+    Some(percent.to_string())
+}
+
 /// Publishes the startup request before nlclient's first commit.
-pub fn republish(store: &Store, serial: &str) {
+pub fn republish(store: &Store, serial: &str, settings: &str) {
+    let key = format!("device.{serial}");
+    let dev = store.get(&key);
+    if dev.as_ref().is_none_or(|dev| dev.value.get(PERCENT).is_none() && dev.value.get(AUTO).is_none()) {
+        if let Some(request) = native_request(settings) {
+            if dev.is_some() {
+                let fields = if request == "auto" {
+                    crate::fields! {AUTO => true}
+                } else {
+                    percent_change(request.parse().unwrap_or(DEFAULT_PERCENT))
+                };
+                store.merge(&key, &fields, 0, 0, false);
+            }
+            publish_text(&request);
+            return;
+        }
+    }
     publish_text(&startup_request(store, serial));
 }
 
@@ -141,8 +181,40 @@ fn publish(dev: &Fields) {
 }
 
 fn publish_text(text: &str) {
+    // A newly chosen value must apply even when it matches the last request:
+    // the native settings screen may have changed the mode in between.
+    let applied = Path::new(crate::nlclient::settings_ui::DIR).join("screen.brightness.applied");
+    if let Err(error) = std::fs::remove_file(applied) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            crate::logf!("screen brightness: {error}");
+        }
+    }
     if let Err(e) = crate::nlclient::settings_ui::publish(FILE, text.as_bytes()) {
         crate::logf!("screen brightness: {e}");
+    }
+    // The panel owns the framebuffer while someone adjusts its settings.
+    // Set the backlight immediately; the native commit also updates its
+    // brightness manager so later wakes keep the same manual level.
+    if let Ok(percent) = parse_percent(text) {
+        apply_backlight(percent);
+    }
+}
+
+fn apply_backlight(percent: i64) {
+    let Ok(entries) = std::fs::read_dir("/sys/class/backlight") else { return };
+    for entry in entries.flatten() {
+        let directory = entry.path();
+        let Some(maximum) = std::fs::read_to_string(directory.join("max_brightness"))
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .filter(|maximum| *maximum > 0)
+        else {
+            continue;
+        };
+        let level = (u64::from(maximum) * percent as u64 + 50) / 100;
+        if let Err(error) = std::fs::write(directory.join("brightness"), format!("{level}\n")) {
+            crate::logf!("screen brightness: {}: {error}", directory.display());
+        }
     }
 }
 

@@ -277,6 +277,7 @@ impl Bridge {
         }
         self.publish_state();
         self.publish_update();
+        self.publish_panel();
         if self.themes().is_some() {
             self.publish_theme_inventory();
         } else if !self.mqtt.themes_enabled.load(Ordering::Relaxed) {
@@ -446,6 +447,7 @@ impl Bridge {
     /// awake for now (system/wake.rs).
     pub fn holds_awake(&self) -> bool {
         self.mqtt.client.get().is_some_and(client::Client::holds_awake)
+            || self.panel.holds_awake()
             || self.updates().is_some_and(|u| u.installing())
             || self.opentherm.writing()
             || self.mqtt.theme_busy.load(Ordering::Relaxed)
@@ -464,7 +466,7 @@ impl Bridge {
     }
 
     /// Whether the publish was queued.
-    fn publish(&self, topic: &str, retain: bool, payload: &[u8]) -> bool {
+    pub(crate) fn publish(&self, topic: &str, retain: bool, payload: &[u8]) -> bool {
         self.mqtt.client.get().is_some_and(|c| c.publish(topic, payload, 0, retain))
     }
 
@@ -616,6 +618,18 @@ impl Bridge {
     /// bucket, which then reaches nlclient on its held subscribe.
     pub fn command(&self, topic: &str, payload: &[u8]) {
         let name = topic.strip_prefix(&format!("{}/set/", self.mqtt.base)).unwrap_or(topic);
+        if name == "check_update" {
+            if let Some(updates) = self.updates() {
+                updates.check_now();
+            }
+            return;
+        }
+        if let Some(result) = self.panel.receive(name, payload) {
+            if let Err(error) = result {
+                logf!("panel: {name}: {error}");
+            }
+            return;
+        }
         let arg = String::from_utf8_lossy(payload).trim().to_string();
         let _ = self.apply("mqtt", name, &arg);
     }
@@ -626,6 +640,12 @@ impl client::Handler for Bridge {
         Bridge::connected(self);
     }
     fn message(&self, topic: &str, payload: &[u8], retained: bool) {
+        if retained
+            && self.panel.enabled()
+            && topic.strip_prefix(&format!("{}/set/", self.mqtt.base)).is_some_and(crate::panel::transient_command)
+        {
+            return logf!("mqtt: {topic}: ignored retained panel action");
+        }
         if retained && topic.strip_prefix(&self.mqtt.base) == Some("/set/theme_install") {
             return logf!("mqtt: {topic}: ignored retained theme deployment command");
         }

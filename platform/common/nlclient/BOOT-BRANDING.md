@@ -1,8 +1,22 @@
 # Boot artwork
 
-The setup keeps Google's stock boot artwork. It recolors nothing: the splash,
-the 168-frame animation, the procedural dot/arc colors in nlclient and the
-kernel logo all stay as Google ships them.
+The setup keeps Google's stock boot artwork unless the release bundle carries
+an explicit `boot` artwork overlay. The optional overlay can replace only:
+
+- `nestlabs/share/images/G_splash_88px.png`
+- `nestlabs/share/images/G_animation_168frames_94px.png`
+
+Both files must have mode `0644`. Directories, duplicate files, other paths and
+other modes are rejected before setup writes to the device. The artwork passes
+through the existing bundle manifest, signature checks, transactional setup and
+flash readback verification. The overlay is separate from Lua themes and is
+loaded from each release bundle when saved installation settings are replayed
+for OTA updates. Bundles without it continue to work.
+
+Approved custom artwork is installed after the stock-restoration step described
+below, so restoration does not replace the selected design. No boot-artwork
+overlay may alter the vendor-signed kernel FIT. The procedural dot/arc colors
+in nlclient retain their stock behavior.
 
 A unit can still carry ice-palette artwork with its originals saved here:
 
@@ -16,8 +30,9 @@ other artwork, custom or unknown, is left untouched. Dry runs report the
 restores without writing them. The vendor-signed kernel FIT is restored byte for
 byte, so its configuration hashes and signatures stay valid.
 
-nlclient is rebuilt from its stock original on every setup, so its boot-animation
-colors are always Google's.
+nlclient is rebuilt from its stock original on every setup, so its procedural
+dot and arc colors retain their stock behavior. An included boot overlay supplies
+the selected splash and animation PNGs independently of that native code.
 
 The developer harness produces the ice-palette form of a supported file, which
 the setup recognizes:

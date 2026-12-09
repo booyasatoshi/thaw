@@ -6,12 +6,16 @@
 
 mod cloud;
 mod flags;
+mod health;
+mod locale;
 mod matter;
 mod mqtt;
 mod nlclient;
+mod panel;
 mod sensor;
 mod system;
 mod thermostat;
+mod ui;
 mod update;
 mod zigbee;
 
@@ -113,6 +117,17 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if !config.render_ui_preview.is_empty() {
+        if let Err(error) = ui::render_preview(std::path::Path::new(&config.render_ui_preview)) {
+            eprintln!("render UI preview: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if config.panel && !matches!(device::current().generation, 2 | 3) {
+        eprintln!("Home Assistant panel controls currently support Nest Learning Thermostat generations 2 and 3");
+        std::process::exit(2);
+    }
     if config.syslog {
         #[cfg(unix)]
         if let Err(e) = logger::to_syslog() {
@@ -291,7 +306,7 @@ async fn run(config: flags::Config) {
     // the screen timeout and brightness.
     if std::fs::create_dir_all(settings_ui::DIR).is_ok() {
         screen::republish(&store, &config.serial);
-        brightness::republish(&store, &config.serial);
+        brightness::republish(&store, &config.serial, &config.settings);
         let _ = std::fs::write(std::path::Path::new(settings_ui::DIR).join(NLCLIENT_MAY_START), b"");
     }
     // Before anything looks a name up: until it has read connman's services,
@@ -336,6 +351,11 @@ async fn run(config: flags::Config) {
         )
     });
     let integration = bridge.clone().filter(|_| integrated);
+    if config.panel {
+        if let Some(bridge) = &bridge {
+            bridge.panel.enable();
+        }
+    }
     if let (Some(bridge), Some(sensor)) = (&integration, &sensor) {
         bridge.attach_sensor(sensor.clone());
     }
@@ -417,6 +437,15 @@ async fn run(config: flags::Config) {
         let themes = theme::start(store.clone(), config.serial.clone(), outdoor.clone());
         if let Some(bridge) = &bridge {
             bridge.attach_themes(themes);
+        }
+    }
+    if config.panel {
+        let (language, from) = locale::start(&config.language, &config.settings);
+        logf!("panel: the screen's language is {language} ({from})");
+        if let Some(bridge) = &bridge {
+            health::start(bridge.clone());
+            panel::presence::start(bridge.panel.ui.clone());
+            ui::start(bridge.panel.ui.clone(), bridge.clone());
         }
     }
     if let (true, Some(bridge)) = (config.zigbee, &bridge) {

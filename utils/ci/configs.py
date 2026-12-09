@@ -131,6 +131,7 @@ MODULES = {
     "nestlocal": {
         "paths": [
             "crates/nestlocal",
+            "crates/thaw-pixels",
             "platform/common/nlclient/assets",
             "crates/nestlocal-theme",
             "crates/unfr0zen-apply",

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home Assistant control panel · Thaw</title>
+</head>
+<body>
+<h1>Home Assistant control panel</h1>
+<p>Thaw adds Fledge's Home Assistant controls and the Nest, Porcelain, Aurora,
+Cobalt, Juniper and Ember
+appearances to current unfr0zen. The panel is optional and currently targets
+the second and third generation Nest Learning Thermostat.</p>
+<h2>Enable the panel</h2>
+<p>The service takes <code>-panel</code> with its MQTT broker settings. A setup
+with this option must use a Thaw build containing the native display hooks.
+The existing thermostat, sensor and radio settings remain controlled by the
+unfr0zen setup engine.</p>
+<p>Install the companion from
+<code>integrations/home-assistant/plumage/custom_components/plumage</code> into Home
+Assistant's <code>custom_components/plumage</code> directory. Restart Home Assistant,
+add the Plumage integration and choose the Nest. Existing Fledge installations
+can migrate their entries, saved cards and entity IDs using the companion's
+<code>migrate_config.py</code> utility while Home Assistant is stopped.</p>
+<p>The companion selects entities, sends their state to the Nest, and handles
+the actions requested by the ring. It supports lighting, climate, media,
+covers, fans, scenes, locks, alarms, camera stills and sensor cards. Card controls
+require MQTT; the thermostat's Matter and Zigbee interfaces remain available.</p>
+<h2>Appearance and artwork</h2>
+<p>Use the Display theme selector for Cobalt, Juniper, Ember, Aurora, Porcelain
+or Nest. Selection is confirmed after the display saves and applies it, and
+survives a restart. The theme changes the whole control interface, including
+settings, clocks, alerts and the card browser.</p>
+<p>Plumage sends the shared full-color entity artwork over MQTT as it is needed.
+The images retain their original materials, colors and transparency across
+the custom themes. State-specific artwork follows doors, gates and curtains
+as they open and close. The 21 built-in device and weather images remain the
+fallback when no catalog image is available.</p>
+<p>If the Nest's Home Assistant area has a photo, its room card uses a softly
+feathered version in place of the thermostat artwork. Other climate cards can
+use their own area's photo. Removing the photo restores the normal artwork;
+album art and camera pictures keep their separate roles.</p>
+<p>On the thermostat, open <b>Settings → Brightness</b> to choose automatic
+brightness or a manual level. Turn the ring to adjust the manual percentage;
+the backlight changes immediately and the selected level is saved for the next
+startup. An installation with no saved Thaw brightness choice keeps the
+thermostat's existing brightness preference. The settings list also shows the
+Wi-Fi interface's current IPv4 address under <b>Wi-Fi IP</b>.</p>
+<p>To render examples on a development computer without contacting Home
+Assistant or a Nest, run:</p>
+<pre><code>cargo run -p nestlocal -- --render-ui-preview .work/panel-preview</code></pre>
+<p>Set <code>THAW_ARTWORK_DIR</code> to a local Plumage artwork folder to include
+the shared catalog examples. <code>THAW_PREVIEW_ROOM_PHOTO</code> can name an
+already feathered square RGBA PNG for the room-photo example. These preview
+inputs are local and are used only by the explicit preview command.</p>
+<p>The release boot artwork spells out “Don't be evil” in colorful, partially
+frozen lettering. It occupies an 88-pixel square centered on the black display.
+The splash and all 168 startup frames carry this design. Rebuild these assets
+from the selected master with
+<code>python3 utils/prepare_boot_artwork.py assets/boot/dont-be-evil-master.png</code>.
+The signed bundle carries boot artwork separately from display themes, so
+future updates retain the release's selected design.</p>
+<h2>Sensors and updates</h2>
+<p>The panel reads the current thermostat bridge state, including its selected
+paired or external temperature sensor. The existing paired-sensor manager,
+Bluetooth sharing, sensor selection and signed bundle updater are preserved.</p>
+<p>Thaw's updater checks
+<a href="https://github.com/booyasatoshi/thaw/releases">Thaw releases</a> and
+verifies setup bundles with the Thaw release key enrolled during installation.
+The packaging tools produce matching MQTT, Matter and Zigbee update images
+from the signed bundle.</p>
+<h2>Compatibility</h2>
+<p>The controller uses Fledge card protocol 22. It advertises its capabilities
+separately. The Fledge heating-demand engine and Act as a thermostat override
+are not part of this port; the companion suppresses those controls for Thaw.
+The thermostat's existing operating modes and safety controls remain available.</p>
+<p>Host rendering and protocol checks do not establish hardware validation.
+Display handoff, ring response, sleep and wake, and a signed update on a spare
+Nest must be checked before a release is recommended for installation.</p>
+<h2>Source and license</h2>
+<p>The base is <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>.
+The controller and companion derive from
+<a href="https://github.com/sysmoon14/fledge">Fledge</a> and
+<a href="https://github.com/sysmoon14/fledge-homeassistant">its Home Assistant integration</a>.
+Their original licenses and notices are retained.</p>
+</body>
+</html>

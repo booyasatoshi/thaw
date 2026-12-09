@@ -64,6 +64,7 @@ pub fn build(source: &[u8], object: &[u8], sections: &[super::menu::Section]) ->
     externals.extend(menu_bindings.clone());
     externals.entry("native_rename".into()).or_insert(0);
     externals.entry("native_ot_supply_set".into()).or_insert(0);
+    externals.insert("native_ui_change".into(), discovery.ui_change.as_ref().map_or(0, |report| report.reporter));
     let handover = discovery::handover(&discovery);
     externals.extend(discovery::handover_externals(&discovery));
     let fb = discovery.framebuffer.as_ref().filter(|_| handover == 2);
@@ -128,6 +129,9 @@ pub fn build(source: &[u8], object: &[u8], sections: &[super::menu::Section]) ->
         let call = 0xeb000000 | ((delta >> 2) as u32 & 0xffffff);
         output[swap_offset..swap_offset + 4].copy_from_slice(&call.to_le_bytes());
     }
+    if let Some(report) = &discovery.ui_change {
+        super::panel::redirect(source, &mut output, &elf, report, linked.symbols["custom_ui_change"])?;
+    }
     output.resize(offset, 0);
     output.extend(&linked.bytes);
     headers.remove(notes[0]);
@@ -157,7 +161,7 @@ pub fn build(source: &[u8], object: &[u8], sections: &[super::menu::Section]) ->
         "symbols":linked.symbols,"native_api":discovery.native_api,"discovery":discovery,
         "image":"/nestlabs/share/images/G_unfr0zen_192px.png","runtime_directory":"/var/run/unfr0zen","wheel_trace":false,
         "handover":handover,"dial":discovery.dial,"swap_call":discovery.anchors.get("swap_call_slot"),"settings_menu":settings_menu,
-        "lock_gate":lock_gate
+        "lock_gate":lock_gate,"ui_change":discovery.ui_change
     });
     let journal = Patch::journal(source, &output)?;
     if !Patch::parse(&journal)?.reproduces(source, &output) {

@@ -7,6 +7,7 @@ members = [
   "crates/unfr0zen-cli",
   "crates/unfr0zen-gui",
   "crates/nestlocal",
+  "crates/thaw-pixels",
   "crates/nestlocal/sensors",
   "crates/nestlocal-theme",
 ]
@@ -25,6 +26,19 @@ codegen-units = 1
 [profile.thermostat]
 inherits = "release"
 opt-level = "s"
+
+# Keep the native card renderer responsive on the thermostat's single core.
+[profile.thermostat.package.tiny-skia]
+opt-level = 3
+
+[profile.thermostat.package.tiny-skia-path]
+opt-level = 3
+
+[profile.thermostat.package.ab_glyph_rasterizer]
+opt-level = 3
+
+[profile.thermostat.package.thaw-pixels]
+opt-level = 3
 
 [profile.dev.package.rsa]
 opt-level = 3

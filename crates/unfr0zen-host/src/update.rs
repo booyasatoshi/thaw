@@ -1,4 +1,4 @@
-//! Self-update from the GitHub releases of unfr0zen/unfr0zen.
+//! Self-update from the GitHub releases of booyasatoshi/thaw.
 //!
 //! Checks the latest stable release (no drafts, no -rc pre-releases) for a
 //! file matching this platform.  Both the window and the terminal use the
@@ -18,8 +18,8 @@ use self_update::{Download, Extract};
 use unfr0zen_core::shell::sha256_hex;
 use unfr0zen_core::{Error, Result};
 
-pub const REPO_OWNER: &str = "unfr0zen";
-pub const REPO_NAME: &str = "unfr0zen";
+pub const REPO_OWNER: &str = "booyasatoshi";
+pub const REPO_NAME: &str = "thaw";
 
 /// This build's platform tag, matching the CI asset names.
 pub const PLATFORM: &str = if cfg!(target_os = "macos") {
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn evaluate_builds_correct_url() {
         let available = evaluate("0.1.5", &fake_release("0.2.0")).unwrap();
-        assert!(available.url.contains("unfr0zen/unfr0zen"), "url={}", available.url);
+        assert!(available.url.contains("booyasatoshi/thaw"), "url={}", available.url);
         assert!(available.url.contains("v0.2.0"), "url={}", available.url);
     }
 

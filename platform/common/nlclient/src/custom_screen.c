@@ -10,6 +10,7 @@
  * (struct custom_state, after the stock layer's PRIMARY_SIZE bytes), and
  * what must outlive it in files under /var/run. */
 #include "custom_locale.h"
+#include "panel_owner.h"
 typedef unsigned int u32;
 typedef unsigned char u8;
 
@@ -376,7 +377,9 @@ extern int native_open(const char *, int);
 extern int native_read(int, void *, unsigned int);
 extern int native_close(int);
 extern int native_kill(int, int);
-extern int native_pthread_create(void *, void *, void *(*)(void *), void *);
+extern int native_pthread_create(void *, void *, void *(*)(void *), void *) __attribute__((visibility("hidden")));
+extern void *native_pr_create_thread(unsigned int, void (*)(void *), void *, unsigned int, unsigned int, unsigned int,
+                                     unsigned int) __attribute__((visibility("hidden")));
 extern int native_usleep(unsigned int);
 extern int native_getpid(void);
 extern int native_fb_flip(void *, void *);
@@ -718,12 +721,15 @@ static void downlink_activity(void *bucket) {
 /* --- Screen hand-over ------------------------------------------------------
  * While the process named in SCREEN_OWNER is alive, nlclient keeps running,
  * drawing and controlling the heating, but presents nothing: the display is
- * the owner's (Doom). The check is live, so the owner's exit or death hands
+ * the owner's. The check is live, so the owner's exit or death hands
  * it straight back; a stale file does nothing. KEEPER holds the pid of the
  * nlclient that hands over (and, for HANDOVER_FLIP, its globals after a
  * space): the owner's launcher checks it. */
 #define SCREEN_OWNER  RUN "screen.owner"
 #define KEEPER        RUN "keeper.pid"
+#define KEEPER_RESTS  RUN "keeper.rests"
+#define SCREEN_REST   RUN "screen.rest"
+#define DISPLAY_WAKE  RUN "display.wake"
 /* How often the display is lit while owned, in seconds. */
 #define KEEPER_PERIOD 2
 /* The file's leading number, and the second, after a space, in *second. */
@@ -746,6 +752,31 @@ static u32 read_numbers(const char *path, u32 *second) {
 static int read_pid(const char *path) {
     u32 unused;
     return (int)read_numbers(path, &unused);
+}
+/* A heartbeat is optional; Doom and other plain-pid owners need none. */
+static u32 read_owner(u32 *beat, int *has_heartbeat) {
+    char text[NUMBERS_SIZE];
+    int fd = native_open(SCREEN_OWNER, 0);
+    *beat = 0;
+    *has_heartbeat = 0;
+    if (fd < 0)
+        return 0;
+    int count = native_read(fd, text, sizeof(text));
+    native_close(fd);
+    int at = 0;
+    u32 pid = parse_number(text, &at, count);
+    if (at < count && text[at] == ' ' && ++at < count && text[at] >= '0' && text[at] <= '9') {
+        *beat = parse_number(text, &at, count);
+        *has_heartbeat = 1;
+    }
+    return pid;
+}
+static int file_exists(const char *path) {
+    int fd = native_open(path, 0);
+    if (fd < 0)
+        return 0;
+    native_close(fd);
+    return 1;
 }
 /* Writes `first`, and with `both` a space and `second`, as the file. */
 static void write_numbers(const char *path, u32 first, u32 second, int both) {
@@ -798,22 +829,31 @@ static int private_entry(const char *path, unsigned int type) {
 /* While the owner has the display, nlclient sees none of the ring and button
  * (the owner grabs them), so it would let the display go dark. A thread of
  * nlclient's own lights it every KEEPER_PERIOD as a command from Home
- * Assistant does (wake_display), and never sends nlclient input. */
+ * Assistant does (wake_display), unless the owner requests normal screen
+ * sleep. A changed heartbeat keeps the display lease alive. */
 static void *keeper(void *globals) {
+    struct panel_owner_watch owner = {0};
 #ifndef CUSTOM_LEGACY_ABI
     u32 last_read = 0;
 #endif
-    for (;;) {
-        native_usleep(KEEPER_PERIOD * 1000000);
-        if (screen_owned())
+    for (unsigned int ticks = 1;; ticks++) {
+        native_usleep(100000);
+        u32 beat;
+        int has_heartbeat;
+        u32 pid = read_owner(&beat, &has_heartbeat);
+        if (panel_owner_stale(&owner, pid, beat, has_heartbeat))
+            rename_setting(SCREEN_OWNER, RUN "screen.stale");
+        int wake = !rename_setting(DISPLAY_WAKE, RUN "display.woken");
+        if (wake || (ticks % (KEEPER_PERIOD * 10) == 0 && screen_owned() && !file_exists(SCREEN_REST)))
             wake_display(globals);
 #ifndef CUSTOM_LEGACY_ABI
-        if (LAYOUT(OT_SUPPLY))
+        if (ticks % (KEEPER_PERIOD * 10) == 0 && LAYOUT(OT_SUPPLY))
             supply_poll(globals, &last_read);
 #endif
     }
     return 0;
 }
+static void keeper_nspr(void *globals) { keeper(globals); }
 /* Once per nlclient, from its first bucket commit or click on this screen
  * (Doom is launched from it). The payload has no writable data, so KEEPER
  * is the mark that the thread runs (HANDOVER_SWAP), or where the flip finds
@@ -827,10 +867,18 @@ static void keeper_start(void *globals) {
     write_numbers(KEEPER, pid, (u32)globals, HANDOVER == HANDOVER_FLIP);
     /* Until nestlocal makes its directory the mark cannot be written: the
      * threads wait for a commit after that, so they start only once. */
-    if (HANDOVER != HANDOVER_SWAP || read_pid(KEEPER) != pid)
+    if (read_pid(KEEPER) != pid)
         return;
+    rename_setting(KEEPER_RESTS, RUN "keeper.previous-rests");
     unsigned int thread;
-    native_pthread_create(&thread, 0, keeper, globals);
+    /* Both names are optional linker bindings. Older clients use NSPR. */
+    void *pthread_create = (void *)native_pthread_create;
+    void *pr_create_thread = (void *)native_pr_create_thread;
+    __asm__("" : "+r"(pthread_create), "+r"(pr_create_thread));
+    int started = pthread_create ? !native_pthread_create(&thread, 0, keeper, globals)
+                                 : pr_create_thread && native_pr_create_thread(0, keeper_nspr, globals, 1, 1, 1, 0);
+    if (started)
+        write_numbers(KEEPER_RESTS, pid, 0, 0);
 }
 /* The gen 1's and gen 2's flip (HANDOVER_FLIP). nlclient draws straight into its mapping
  * of fb0's two pages, so while the display is owned that mapping is
@@ -840,6 +888,7 @@ static void keeper_start(void *globals) {
  * swap and holds when the display was last lit (every KEEPER_PERIOD, as the
  * keeper thread does); once the owner is gone, fb0 is mapped back. */
 #define FB_PRIVATE                  RUN "fb.private"
+#define FB_PRIVATE_OWNER            RUN "fb.private-owner"
 #define FLIP_WAIT                   100000 /* us */
 #define PROT_READ_WRITE             3
 #define MAP_SHARED_FIXED            0x11
@@ -850,14 +899,22 @@ int custom_flip(void *fb, void *surface) {
     if (!screen_owned()) {
         if (!rename_setting(FB_PRIVATE, RUN "fb.shared"))
             native_mmap(map, size, PROT_READ_WRITE, MAP_SHARED_FIXED, WORD(fb, FB_FD_OFFSET), 0);
+        rename_setting(FB_PRIVATE_OWNER, RUN "fb.shared-owner");
         return native_fb_flip(fb, surface);
     }
     u32 now = native_time(0), unused;
     u32 lit = read_numbers(FB_PRIVATE, &unused);
-    if (!lit) {
-        native_mmap(map, size, PROT_READ_WRITE, MAP_PRIVATE_FIXED_ANONYMOUS, -1, 0);
+    if (read_pid(FB_PRIVATE_OWNER) != native_getpid()) {
+        if (native_mmap(map, size, PROT_READ_WRITE, MAP_PRIVATE_FIXED_ANONYMOUS, -1, 0) != map)
+            return native_fb_flip(fb, surface);
+        write_numbers(FB_PRIVATE_OWNER, native_getpid(), 0, 0);
+        /* fb.private remains the last-wake timestamp for the original
+         * launcher. The separate pid acknowledges this process's mapping. */
+        write_numbers(FB_PRIVATE, now ? now : 1, 0, 0);
+        lit = 0;
     }
-    if (!lit || now - lit >= KEEPER_PERIOD) {
+    int wake = !rename_setting(DISPLAY_WAKE, RUN "display.woken");
+    if (wake || ((!lit || now - lit >= KEEPER_PERIOD) && !file_exists(SCREEN_REST))) {
         u32 globals;
         if ((int)read_numbers(KEEPER, &globals) == native_getpid() && globals)
             wake_display((void *)globals);
@@ -952,6 +1009,8 @@ static void apply_brightness(void *globals) {
     native_fwrite(state, 1, length, file);
     native_fclose(file);
 }
+#include "panel_state.h"
+
 /* Replace the buckets' commits: each starts the keeper, takes wake requests
  * and applies the screen timeout and brightness, as every bucket change
  * reaches one of them. */

@@ -24,7 +24,7 @@ import re
 import struct
 from pathlib import Path
 
-REPOSITORY = "unfr0zen/unfr0zen"
+REPOSITORY = "booyasatoshi/thaw"
 VENDOR = 0xFFF1
 PRODUCTS = {"diamond3": 0x8001, "j49": 0x8002, "diamond": 0x8003, "onyx": 0x8004}
 FILE_ID = 0x1BEEF11E
