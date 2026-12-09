@@ -88,7 +88,32 @@ pub fn transient_command(name: &str) -> bool {
     matches!(name, "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake")
 }
 
+/// Native presence processing supplies timely sensor diagnostics and wakes
+/// the display. The Gen 3 additionally supports a native Farsight screen.
+fn farsight_fields(device: &Fields, generation: u8) -> Fields {
+    let mut fields = Fields::new();
+    if generation == 3 && device.get("farsight_screen").and_then(Value::as_str) == Some("none") {
+        fields.insert("farsight_screen".into(), "target_temp".into());
+    }
+    if device.get("should_wake_on_approach").and_then(Value::as_bool) == Some(false) {
+        fields.insert("should_wake_on_approach".into(), true.into());
+    }
+    fields
+}
+
 impl Bridge {
+    /// Native presence is enabled by default on every unit. Panel settings
+    /// choose what shows, including explicitly keeping the display dark.
+    pub(crate) fn keep_farsight(&self) {
+        let key = format!("device.{}", self.serial);
+        let Some(device) = self.store.get(&key) else { return };
+        let fields = farsight_fields(&device.value, crate::device::current().generation);
+        if !fields.is_empty() {
+            logf!("panel: keeping native presence sensors enabled");
+            self.store.merge(&key, &fields, 0, 0, false);
+        }
+    }
+
     pub(crate) fn publish_panel(&self) {
         if !self.panel.enabled() {
             return;
@@ -207,6 +232,22 @@ impl crate::health::Report for Bridge {
 mod tests {
     use super::*;
     use crate::thermostat::bridge::tests::test_bridge;
+
+    #[test]
+    fn farsight_policy_only_repairs_disabled_gen_3_fields() {
+        let disabled = fields! {"farsight_screen" => "none", "should_wake_on_approach" => false};
+        assert_eq!(
+            farsight_fields(&disabled, 3),
+            fields! {"farsight_screen" => "target_temp", "should_wake_on_approach" => true}
+        );
+        for generation in [1, 2, 4] {
+            assert_eq!(farsight_fields(&disabled, generation), fields! {"should_wake_on_approach" => true});
+        }
+        for device in [Fields::new(), fields! {"farsight_screen" => "digital_clock", "should_wake_on_approach" => true}]
+        {
+            assert!(farsight_fields(&device, 3).is_empty(), "enabled or absent native preferences stay untouched");
+        }
+    }
 
     #[test]
     fn cards_are_opt_in_and_do_not_claim_sensor_or_update_commands() {

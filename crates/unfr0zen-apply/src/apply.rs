@@ -365,6 +365,10 @@ fn run(
 ) -> Result<()> {
     fs::create_dir_all(out)?;
     let mut settings = read_settings(options)?;
+    // Older controller setups kept the developer backplate simulator in
+    // their update record. Every new setup and signed update uses the real
+    // sensors, and records that choice for subsequent updates.
+    settings.backplate_sim = false;
     let split = !remove_bundle
         && matches!(
             device(&Bundle::read_manifest(fs::File::open(bundle_path)?)?.device)?,

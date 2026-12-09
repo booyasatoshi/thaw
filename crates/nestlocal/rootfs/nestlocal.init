@@ -29,8 +29,44 @@ running() {
     done
 }
 
+# Legacy setups may still have nlclient's developer simulator enabled.
+# Correct only these flags before nlclient starts; leave every other native
+# setting intact, including sensor pairings and network credentials.
+real_sensors() {
+    real_sensor_config=/etc/nestlabs/client.config
+    [ -f "$real_sensor_config" ] || return 0
+    real_sensor_flags=$(grep -E '<a key="(backplatesimulationrun|backplatesimulationhvactype|backplatesimulatetempandhum)" value="[^"]*"/>' "$real_sensor_config")
+    [ -n "$real_sensor_flags" ] || return 0
+    printf '%s\n' "$real_sensor_flags" | grep -qv ' value="0"/>' || return 0
+
+    real_sensor_restore_ro=0
+    while read -r real_sensor_device real_sensor_mount real_sensor_type real_sensor_options real_sensor_rest; do
+        [ "$real_sensor_mount" = / ] || continue
+        case ",$real_sensor_options," in
+            *,ro,*) real_sensor_restore_ro=1 ;;
+        esac
+    done </proc/mounts
+    if [ "$real_sensor_restore_ro" = 1 ]; then
+        mount -o remount,rw / || return 1
+    fi
+    real_sensor_result=0
+    sed -i \
+        -e 's|<a key="backplatesimulationrun" value="[^"]*"/>|<a key="backplatesimulationrun" value="0"/>|g' \
+        -e 's|<a key="backplatesimulationhvactype" value="[^"]*"/>|<a key="backplatesimulationhvactype" value="0"/>|g' \
+        -e 's|<a key="backplatesimulatetempandhum" value="[^"]*"/>|<a key="backplatesimulatetempandhum" value="0"/>|g' \
+        "$real_sensor_config" || real_sensor_result=1
+    if [ "$real_sensor_restore_ro" = 1 ]; then
+        mount -o remount,ro / || real_sensor_result=1
+    fi
+    return "$real_sensor_result"
+}
+
 case "${1}" in
     start)
+        real_sensors || {
+            echo "nestlocal: cannot disable native sensor simulation" >&2
+            exit 1
+        }
         # One instance: rcS and monit can both start it at boot. One running
         # (or starting) stays, and monit gets its pid.
         pids=$(running)
