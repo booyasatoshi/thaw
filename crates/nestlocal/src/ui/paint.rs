@@ -161,12 +161,14 @@ pub fn theme() -> Theme {
 
 /// All five custom presets share this geometry and font family.
 pub fn custom() -> bool {
-    theme() != Theme::Nest
+    super::visual_pack::active().map(|pack| pack.custom()).unwrap_or_else(|| theme() != Theme::Nest)
 }
 
 /// Dark custom presets share outlined chips and light foreground accents.
 pub fn dark() -> bool {
-    matches!(theme(), Theme::Aurora | Theme::Cobalt | Theme::Ember)
+    super::visual_pack::active()
+        .map(|pack| pack.dark())
+        .unwrap_or_else(|| matches!(theme(), Theme::Aurora | Theme::Cobalt | Theme::Ember))
 }
 
 /// Porcelain's shared palette. Explicit surfaces are distinct from WHITE,
@@ -188,6 +190,9 @@ pub const ACCENT_SCENE: [u8; 3] = [149, 104, 165];
 
 /// The base colour behind cards and their transitions.
 pub fn face_colour() -> [u8; 3] {
+    if let Some(color) = super::visual_pack::active().and_then(|pack| pack.color("background")) {
+        return color;
+    }
     if custom() {
         ui_colour(SURFACE)
     } else {
@@ -215,19 +220,31 @@ pub fn face(background: [u8; 3]) -> Canvas {
     if !custom() {
         return canvas(background);
     }
-    type Key = ([u8; 3], bool, u32, Theme);
+    type Key = ([u8; 3], bool, u32, Theme, u64, bool);
     static FACES: std::sync::Mutex<Vec<(Key, Canvas)>> = std::sync::Mutex::new(Vec::new());
     let key = (
         background,
         PANEL.load(std::sync::atomic::Ordering::Relaxed),
         if PANEL.load(std::sync::atomic::Ordering::Relaxed) { side() } else { preview_side() },
         theme(),
+        super::visual_pack::revision(),
+        super::visual_pack::active().is_some(),
     );
     let mut faces = FACES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, face)) = faces.iter().find(|(k, _)| *k == key) {
         return face.clone();
     }
-    let p = if matches!(theme(), Theme::Cobalt | Theme::Juniper | Theme::Ember) {
+    let p = if let Some(pack) = super::visual_pack::active() {
+        let mut p = canvas(pack.color("background").unwrap_or(ui_colour(SURFACE)));
+        glow(&mut p, pack.color("surface_mist").unwrap_or(ui_colour(SURFACE_MIST)), 105.0, 95.0, 450.0, 0.85);
+        let tint = if background == BLACK {
+            pack.color("surface_card").unwrap_or(ui_colour(SURFACE_CARD))
+        } else {
+            ui_colour(background)
+        };
+        glow(&mut p, tint, 360.0, 350.0, 360.0, if background == BLACK { 0.52 } else { 0.075 });
+        p
+    } else if matches!(theme(), Theme::Cobalt | Theme::Juniper | Theme::Ember) {
         material_face(background)
     } else if theme() == Theme::Aurora {
         aurora_face(background)
@@ -411,9 +428,50 @@ pub const COOL: [u8; 3] = [26, 111, 216];
 pub const MEDIA: [u8; 3] = [63, 209, 195];
 pub const SELECT: [u8; 3] = [26, 115, 232];
 
+thread_local! { static LITERAL_COLORS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// External scene colours are literal RGB; native layers use semantic mapping.
+pub fn literal_colors<T>(literal: bool, draw: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LITERAL_COLORS.with(|state| state.set(self.0));
+        }
+    }
+    let old = LITERAL_COLORS.with(|state| state.replace(literal));
+    let _restore = Restore(old);
+    draw()
+}
+
 /// The old screens' semantic colours on paper. Arbitrary colours, including
 /// a light's RGB, keep their value; pictures never pass through this map.
 pub fn ui_colour(c: [u8; 3]) -> [u8; 3] {
+    if LITERAL_COLORS.with(|literal| literal.get()) {
+        return c;
+    }
+    if let Some(pack) = super::visual_pack::active() {
+        let token = match c {
+            WHITE | INK | [230, 233, 238] => "text",
+            GREY | MUTED | DIM | [163, 173, 184] => "muted",
+            SURFACE => "background",
+            SURFACE_CARD => "surface_card",
+            SURFACE_MIST => "surface_mist",
+            BORDER => "border",
+            HEAT | ACCENT_CLIMATE => "climate",
+            COOL | ACCENT_COOL => "cool",
+            MEDIA | ACCENT_MEDIA => "media",
+            SELECT | ACCENT_LIGHT => "accent",
+            ACCENT_SECURITY => "security",
+            ACCENT_COVER => "cover",
+            ACCENT_FAN => "fan",
+            ACCENT_SCENE => "scene",
+            [255, 59, 59] | [178, 65, 81] => "error",
+            _ => "",
+        };
+        if let Some(color) = pack.color(token) {
+            return color;
+        }
+    }
     if !custom() {
         return c;
     }
@@ -1388,6 +1446,63 @@ pub fn picture_over(canvas: &mut Canvas, rgb: &[u8], alpha: Option<&[u8]>, size:
     }
 }
 
+/// Pack image primitive: bilinear resize in either direction, retaining alpha.
+#[allow(clippy::too_many_arguments)]
+pub fn picture_resized(
+    canvas: &mut Canvas,
+    rgb: &[u8],
+    alpha: Option<&[u8]>,
+    size: u32,
+    side: f32,
+    cx: f32,
+    cy: f32,
+    opacity: f32,
+) {
+    let scale = canvas.scale();
+    let side = (side * scale).round().clamp(1.0, 480.0) as u32;
+    let x0 = (cx * scale - side as f32 / 2.0).round() as i32;
+    let y0 = (cy * scale - side as f32 / 2.0).round() as i32;
+    let ratio = size as f32 / side as f32;
+    for y in 0..side {
+        let py = y0 + y as i32;
+        if py < 0 || py >= canvas.side as i32 {
+            continue;
+        }
+        let fy = ((y as f32 + 0.5) * ratio - 0.5).clamp(0.0, (size - 1) as f32);
+        let (sy, wy) = (fy as u32, fy.fract());
+        for x in 0..side {
+            let px = x0 + x as i32;
+            if px < 0 || px >= canvas.side as i32 {
+                continue;
+            }
+            let fx = ((x as f32 + 0.5) * ratio - 0.5).clamp(0.0, (size - 1) as f32);
+            let (sx, wx) = (fx as u32, fx.fract());
+            let mut sum = [0.0; 3];
+            let mut solid = 0.0;
+            for (row, rw) in [(sy, 1.0 - wy), ((sy + 1).min(size - 1), wy)] {
+                for (col, cw) in [(sx, 1.0 - wx), ((sx + 1).min(size - 1), wx)] {
+                    let at = (row * size + col) as usize;
+                    let a = alpha.map_or(255, |alpha| alpha[at]) as f32 / 255.0 * rw * cw;
+                    solid += a;
+                    for k in 0..3 {
+                        sum[k] += rgb[at * 3 + k] as f32 * a;
+                    }
+                }
+            }
+            if solid <= 0.0 {
+                continue;
+            }
+            let rgb = canvas.rgb(sum.map(|v| (v / solid).round() as u8));
+            let a = solid * opacity;
+            let at = canvas.at(px as u32, py as u32);
+            let data = canvas.pixmap.data_mut();
+            for k in 0..3 {
+                data[at + k] = (data[at + k] as f32 * (1.0 - a) + rgb[k] as f32 * a).round() as u8;
+            }
+        }
+    }
+}
+
 /// A square RGB picture `size` wide drawn `side` wide (smaller), each pixel
 /// the average of those it covers, centred on (cx, cy), corners rounded.
 pub fn picture_scaled(canvas: &mut Canvas, rgb: &[u8], size: u32, side: u32, cx: f32, cy: f32, radius: f32) {
@@ -1724,7 +1839,18 @@ fn glyph(font: &FontArc, id: ab_glyph::GlyphId, size: f32, quarter: u8) -> std::
     let made = match scaled.outline_glyph(positioned) {
         Some(outline) => {
             let bounds = outline.px_bounds();
+            if [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y]
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+            {
+                return std::rc::Rc::new(Glyph { left: 0, top: 0, width: 0, coverage: Vec::new() });
+            }
             let (width, height) = (bounds.width() as usize, bounds.height() as usize);
+            // Uploaded fonts may contain disproportionate glyph bounds. Reject
+            // those masks before allocation, independently of the cache budget.
+            if width > 1024 || height > 1024 || width.saturating_mul(height) > 1024 * 1024 {
+                return std::rc::Rc::new(Glyph { left: 0, top: 0, width: 0, coverage: Vec::new() });
+            }
             let mut coverage = vec![0u8; width * height];
             outline.draw(|x, y, c| {
                 if let Some(cell) = coverage.get_mut(y as usize * width + x as usize) {
@@ -1736,7 +1862,13 @@ fn glyph(font: &FontArc, id: ab_glyph::GlyphId, size: f32, quarter: u8) -> std::
         None => Glyph { left: 0, top: 0, width: 0, coverage: Vec::new() },
     };
     let made = std::rc::Rc::new(made);
-    GLYPHS.with(|g| g.borrow_mut().insert(key, made.clone()));
+    GLYPHS.with(|g| {
+        let mut cache = g.borrow_mut();
+        if cache.values().map(|glyph| glyph.coverage.len()).sum::<usize>() + made.coverage.len() > 4 * 1024 * 1024 {
+            cache.clear();
+        }
+        cache.insert(key, made.clone());
+    });
     made
 }
 
@@ -1912,7 +2044,19 @@ pub fn fit(font: &FontArc, size: f32, text: &str, spacing: f32, width: f32) -> S
 type Mask = std::rc::Rc<(usize, Vec<u8>)>;
 
 thread_local! {
-    static ICONS: std::cell::RefCell<std::collections::HashMap<(usize, u32), Mask>> = Default::default();
+    static ICONS: std::cell::RefCell<std::collections::HashMap<(u64, u32), Mask>> = Default::default();
+}
+
+/// Drop thread-local masks when external content changes. Cache limits also
+/// bound authored font sizes and vector rasters during one pack's lifetime.
+pub fn visual_revision(revision: u64) {
+    thread_local! { static SEEN: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) }; }
+    SEEN.with(|seen| {
+        if seen.replace(revision) != revision {
+            ICONS.with(|cache| cache.borrow_mut().clear());
+            GLYPHS.with(|cache| cache.borrow_mut().clear());
+        }
+    });
 }
 
 /// Draws an icon `size` across, centred on (cx, cy), from its coverage at
@@ -1920,7 +2064,7 @@ thread_local! {
 pub fn icon(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, c: Color) {
     let s = canvas.scale();
     let (cx, cy, size) = (cx * s, cy * s, size * s);
-    let mask = cached_icon_mask(icon, size);
+    let mask = cached_icon_mask(&icon, size);
     let side = mask.0;
     let u = c.to_color_u8();
     blend_mask(
@@ -1934,11 +2078,21 @@ pub fn icon(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, c: Col
     );
 }
 
-fn cached_icon_mask(icon: Icon, size: f32) -> Mask {
-    let key = (icon.path.as_ptr() as usize, size.to_bits());
+fn cached_icon_mask(icon: &Icon, size: f32) -> Mask {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    icon.path.hash(&mut hash);
+    icon.box_size.to_bits().hash(&mut hash);
+    let key = (hash.finish(), size.to_bits());
     ICONS.with(|cache| cache.borrow().get(&key).cloned()).unwrap_or_else(|| {
         let made = std::rc::Rc::new(icon_mask(icon, size));
-        ICONS.with(|cache| cache.borrow_mut().insert(key, made.clone()));
+        ICONS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.values().map(|mask| mask.1.len()).sum::<usize>() + made.1.len() > 4 * 1024 * 1024 {
+                cache.clear();
+            }
+            cache.insert(key, made.clone());
+        });
         made
     })
 }
@@ -1947,7 +2101,7 @@ fn cached_icon_mask(icon: Icon, size: f32) -> Mask {
 pub fn icon_rotated(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, angle: f32, c: Color) {
     let s = canvas.scale();
     let (cx, cy, size) = (cx * s, cy * s, size * s);
-    let mask = cached_icon_mask(icon, size);
+    let mask = cached_icon_mask(&icon, size);
     let side = mask.0;
     let mut rotated = vec![0; side * side];
     let centre = (side as f32 - 1.0) / 2.0;
@@ -1981,10 +2135,10 @@ pub fn icon_rotated(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32
     );
 }
 
-fn icon_mask(icon: Icon, size: f32) -> (usize, Vec<u8>) {
+fn icon_mask(icon: &Icon, size: f32) -> (usize, Vec<u8>) {
     let side = size.ceil() as u32;
     let Some(mut pixmap) = Pixmap::new(side.max(1), side.max(1)) else { return (0, Vec::new()) };
-    let Ok(svg) = kurbo::BezPath::from_svg(icon.path) else { return (0, Vec::new()) };
+    let Ok(svg) = kurbo::BezPath::from_svg(&icon.path) else { return (0, Vec::new()) };
     let mut path = PathBuilder::new();
     for element in svg.elements() {
         match *element {

@@ -267,6 +267,23 @@ fn pill_words_at(
 /// Draws `screen`; `sweep`, where it has a value on its ring, is how far the
 /// ring shows (0..1): the value itself, or on its way there.
 pub fn draw(fonts: &Fonts, screen: &Screen, sweep: Option<f32>) -> Canvas {
+    super::visual_pack::render(fonts, screen, || {
+        if let Screen::Glance { at } = screen {
+            if at.glance.dim {
+                // The pack renderer dims the final composition once, including
+                // any externally supplied layers above the native glance.
+                let mut glance = at.glance.clone();
+                glance.dim = false;
+                let at = GlanceIn { glance: &glance, ..*at };
+                return draw_native(fonts, &Screen::Glance { at }, sweep);
+            }
+        }
+        draw_native(fonts, screen, sweep)
+    })
+    .unwrap_or_else(|| draw_native(fonts, screen, sweep))
+}
+
+fn draw_native(fonts: &Fonts, screen: &Screen, sweep: Option<f32>) -> Canvas {
     match screen {
         Screen::LightsCard { card } => lights_card(fonts, card),
         Screen::MediaCard { card, volume, progress } => media_card(fonts, card, volume.or(card.volume), *progress),
@@ -377,6 +394,9 @@ pub fn moving(p: &mut Canvas, fonts: &Fonts, screen: &Screen, sweep: Option<f32>
 /// as the ring turns (a light's brightness, a speaker's volume) mustn't
 /// draw the whole screen again mid-turn.
 pub fn still_key(screen: &Screen) -> Option<String> {
+    if !super::visual_pack::preserves_native(screen) {
+        return None;
+    }
     // Past its ring's limits, it says so under its number.
     let visual = match screen {
         Screen::LightDim { light, .. } | Screen::LightWarmth { light, .. } | Screen::LightHue { light, .. } => {
@@ -1732,6 +1752,10 @@ fn settings_card(fonts: &Fonts) -> Canvas {
 
 /// A heating thermostat as `theme` draws it, small: a theme's preview.
 fn theme_preview(fonts: &Fonts, theme: paint::Theme) -> (Vec<u8>, u32) {
+    super::visual_pack::with_native_fallback(|| theme_preview_native(fonts, theme))
+}
+
+fn theme_preview_native(fonts: &Fonts, theme: paint::Theme) -> (Vec<u8>, u32) {
     let shown = paint::theme();
     paint::set_theme(theme);
     let card = ClimateCard {
@@ -2340,7 +2364,13 @@ fn setting_row(
             ("mdi:clock-outline", tr!("settings.time_format"), time_format_name(time_format).to_owned())
         }
         Setting::NestDial => ("mdi:thermometer", tr!("settings.nest_dial"), switch(nest_dial)),
-        Setting::Theme => ("mdi:palette", tr!("settings.theme"), paint::theme().name().to_owned()),
+        Setting::Theme => (
+            "mdi:palette",
+            tr!("settings.theme"),
+            super::visual_pack::active()
+                .map(|pack| pack.name.clone())
+                .unwrap_or_else(|| paint::theme().name().to_owned()),
+        ),
         Setting::Brightness => (
             "mdi:brightness-6",
             tr!("settings.brightness"),
@@ -2526,6 +2556,9 @@ fn list_backdrop(layer: Layer, slot: Option<usize>) -> Canvas {
 
 /// A list screen's chosen row and the first it shows, for its highlight.
 pub fn list_place(screen: &Screen) -> Option<(usize, usize)> {
+    if !super::visual_pack::preserves_native(screen) {
+        return None;
+    }
     let (selected, rows) = match screen {
         Screen::LightList { card, selected } => (*selected, card.lights.len() + 1),
         Screen::Members { card, selected } => (*selected, card.members.len() + 1),
@@ -3159,6 +3192,17 @@ fn glance_lines(at: &GlanceIn) -> Vec<(Slot, Option<Said>)> {
         .collect()
 }
 
+/// Read-only text bindings for external layouts, after native line expansion.
+pub(super) fn visual_glance_lines(at: &GlanceIn) -> Vec<(String, String)> {
+    at.glance
+        .lines()
+        .iter()
+        .filter_map(|line| line_said(line, at))
+        .take(8)
+        .map(|said| (said.text, said.icon.unwrap_or_default()))
+        .collect()
+}
+
 /// Where the analog clock's line goes at `minutes` past midnight: under
 /// the middle, or above it while a hand points down through its place
 /// and none points up.
@@ -3207,6 +3251,9 @@ fn pill_line(at: &GlanceIn) -> Option<(Slot, Said)> {
 /// How far the glance's pill line scrolls before it is back where it
 /// started, in pixels; None where it fits and stays put.
 pub fn glance_scroll(fonts: &Fonts, at: &GlanceIn) -> Option<f32> {
+    if !super::visual_pack::preserves_native(&Screen::Glance { at: *at }) {
+        return None;
+    }
     let (slot, said) = pill_line(at)?;
     let line = GlanceLine::new(fonts, &said.text, slot.room);
     line.scrolls().then_some(line.words + GLANCE_GAP)
@@ -4701,7 +4748,7 @@ pub fn options_turning(
         };
         let Some(found) = icons::lookup(item.icon, "option") else { continue };
         if on < 1.0 {
-            paint::icon(&mut p, found, x, y, 32.0, alpha(GREY, 1.0 - on));
+            paint::icon(&mut p, found.clone(), x, y, 32.0, alpha(GREY, 1.0 - on));
         }
         if on > 0.0 {
             paint::icon(&mut p, found, x, y, 40.0, alpha(WHITE, on));

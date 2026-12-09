@@ -1904,8 +1904,18 @@ impl Art {
 
     /// A PNG, square and 8-bit RGB or RGBA.
     fn decode_png(png_data: &[u8]) -> Result<Art, String> {
-        let mut reader =
-            png::Decoder::new(std::io::Cursor::new(png_data)).read_info().map_err(|e| format!("art: {e}"))?;
+        Self::decode_png_limited(png_data, 64 * 1024 * 1024)
+    }
+
+    /// Pack resources use a tighter decoder budget, including PNG metadata.
+    pub(super) fn decode_pack_png(png_data: &[u8]) -> Result<Art, String> {
+        Self::decode_png_limited(png_data, 2 * 1024 * 1024)
+    }
+
+    fn decode_png_limited(png_data: &[u8], limit: usize) -> Result<Art, String> {
+        let mut reader = png::Decoder::new_with_limits(std::io::Cursor::new(png_data), png::Limits { bytes: limit })
+            .read_info()
+            .map_err(|e| format!("art: {e}"))?;
         // Its size checked before anything is allocated for it: a huge one
         // from anyone on the broker mustn't take the thermostat's memory.
         let header = reader.info();

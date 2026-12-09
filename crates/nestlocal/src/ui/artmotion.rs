@@ -50,6 +50,17 @@ impl Spec {
     }
 
     pub fn for_card(card: &Card) -> Option<Spec> {
+        let scene = match card {
+            Card::Lights(_) => "lights.card",
+            Card::Media(_) => "media.card",
+            Card::Fan(_) => "fan.card",
+            Card::Climate(_) => "climate.card",
+            Card::Face(_) => "glance",
+            _ => return None,
+        };
+        if !super::visual_pack::preserves_native_scene(scene) {
+            return None;
+        }
         if let Card::Climate(card) = card {
             if let Some(fan) = Self::climate_fan(card) {
                 return Some(fan);
@@ -87,6 +98,9 @@ impl Spec {
     }
 
     pub fn for_screen(screen: &Screen<'_>) -> Option<Spec> {
+        if !super::visual_pack::preserves_native(screen) {
+            return None;
+        }
         if let Screen::NestCard { nest, .. } | Screen::NestSet { nest, .. } = screen {
             if nest.asked.is_none() {
                 if let Some(fan) = Self::climate_fan(&nest.card) {
@@ -134,6 +148,9 @@ impl Spec {
     }
 
     pub fn climate_fan(card: &ClimateCard) -> Option<Spec> {
+        if !super::visual_pack::preserves_native_scene("climate.card") {
+            return None;
+        }
         (card.fan_running == Some(true) && (paint::custom() || card.visual.photo.0.is_some())).then(|| Spec {
             kind: Kind::HvacFan {
                 background: if paint::custom() {

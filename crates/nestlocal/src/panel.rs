@@ -79,13 +79,15 @@ impl Panel {
             "paired_sensors": true, "hot_water_demand": false,
             "artwork": self.enabled(), "area_photos": self.enabled(),
             "themes": ["Cobalt", "Juniper", "Ember", "Aurora", "Porcelain", "Nest"],
+            "visual_packs": self.enabled(), "renderer_api": 1,
+            "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
         })
     }
 }
 
 /// Replaying these retained commands could repeat an old notification or timer.
 pub fn transient_command(name: &str) -> bool {
-    matches!(name, "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake")
+    matches!(name, "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake" | "visual_pack")
 }
 
 /// Native presence processing supplies timely sensor diagnostics and wakes
@@ -120,6 +122,11 @@ impl Bridge {
         }
         self.publish(&format!("{}/ui/protocol", self.mqtt.base), true, ui::PROTOCOL.to_string().as_bytes());
         self.publish(&format!("{}/ui/theme", self.mqtt.base), true, self.panel.ui.theme_name().as_bytes());
+        self.publish(
+            &format!("{}/ui/visual_pack", self.mqtt.base),
+            true,
+            self.panel.ui.visual_pack_status().to_string().as_bytes(),
+        );
         self.publish(
             &format!("{}/ui/capabilities", self.mqtt.base),
             true,
@@ -200,6 +207,10 @@ impl ui::Sender for Bridge {
 
     fn theme_changed(&self, name: &str) {
         self.publish(&format!("{}/ui/theme", self.mqtt.base), true, name.as_bytes());
+    }
+
+    fn visual_pack_changed(&self, status: &Value) {
+        self.publish(&format!("{}/ui/visual_pack", self.mqtt.base), true, status.to_string().as_bytes());
     }
 
     fn ui_frames(&self, slowest_ms: u32, typical_ms: f32) {

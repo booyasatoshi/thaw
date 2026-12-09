@@ -99,6 +99,14 @@ fn exit_on_panic() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--validate-visual-pack") {
+        let result = if args.len() == 2 { ui::validate_visual_pack(std::path::Path::new(&args[1])) }
+            else { Err("usage: nestlocal --validate-visual-pack PATH".into()) };
+        match result {
+            Ok(summary) => { println!("{summary}"); return; }
+            Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+        }
+    }
     if args.first().is_some_and(|arg| arg == "--validate-theme") {
         std::process::exit(if args.len() == 2 {
             nlclient::theme_install::validate_child(std::path::Path::new(&args[1]))

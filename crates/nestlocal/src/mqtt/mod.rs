@@ -315,6 +315,14 @@ impl Bridge {
                 (Some(updates), Some(request)) => updates.install(request),
                 _ => logf!("mqtt: update {text:?}: install, or a bundle's http(s) URL"),
             }
+        } else if topic == format!("{}/set/visual_pack", self.mqtt.base) && self.panel.enabled() {
+            let status = self.panel.ui.visual_pack_request(payload);
+            if status["state"] == "receiving" {
+                // Keep the CPU available between acknowledged chunks without
+                // lighting the display or extending a hold after abandonment.
+                self.theme_wire_activity();
+            }
+            self.publish(&format!("{}/ui/visual_pack", self.mqtt.base), true, status.to_string().as_bytes());
         } else if topic == format!("{}/set/theme_install", self.mqtt.base) {
             self.theme_install_request(payload);
         } else if topic == format!("{}/set/theme", self.mqtt.base) {

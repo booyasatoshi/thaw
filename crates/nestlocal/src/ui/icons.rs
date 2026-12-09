@@ -1,5 +1,6 @@
 //! Icons by Home Assistant's names for them (utils/icons.py builds the set).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -7,9 +8,9 @@ static DEFLATED: &[u8] = include_bytes!("icons.deflate");
 
 /// An icon: its SVG path and the side of its square viewBox, 24 (MDI's
 /// 0 0 24 24) or 960 (Material Symbols' 0 -960 960 960).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Icon {
-    pub path: &'static str,
+    pub path: Cow<'static, str>,
     pub box_size: f32,
 }
 
@@ -22,7 +23,7 @@ fn all() -> &'static HashMap<&'static str, Icon> {
             .filter_map(|line| {
                 let mut parts = line.splitn(3, '\t');
                 let (name, size, path) = (parts.next()?, parts.next()?, parts.next()?);
-                Some((name, Icon { path, box_size: size.parse().ok()? }))
+                Some((name, Icon { path: Cow::Borrowed(path), box_size: size.parse().ok()? }))
             })
             .collect()
     })
@@ -38,15 +39,18 @@ pub fn lookup(name: &str, entity: &str) -> Option<Icon> {
 /// distinguish a porch lamp, a garage door or a speaker from a generic
 /// domain glyph. Callers with a friendly name can supply it as `label`.
 pub fn lookup_named(name: &str, entity: &str, label: &str) -> Option<Icon> {
+    if let Some(icon) = super::visual_pack::active().and_then(|pack| pack.glyph(name)) {
+        return Some(icon);
+    }
     let icons = all();
     if let Some(icon) = icons.get(name) {
-        return Some(*icon);
+        return Some(icon.clone());
     }
     // A filled Material Symbol this lacks: its outline.
     if let Some((prefix, rest)) = name.split_once(':') {
         if prefix.starts_with("m3") && prefix.ends_with('f') {
             if let Some(icon) = icons.get(format!("{}:{rest}", &prefix[..prefix.len() - 1]).as_str()) {
-                return Some(*icon);
+                return Some(icon.clone());
             }
         }
     }
@@ -125,7 +129,7 @@ pub fn lookup_named(name: &str, entity: &str, label: &str) -> Option<Icon> {
         _ => None,
     };
     if let Some(icon) = named.and_then(|key| icons.get(key)) {
-        return Some(*icon);
+        return Some(icon.clone());
     }
     let fallback = match domain {
         "light" => "mdi:lightbulb",
@@ -148,7 +152,7 @@ pub fn lookup_named(name: &str, entity: &str, label: &str) -> Option<Icon> {
         "alert" => "mdi:bell-ring",
         _ => return None,
     };
-    icons.get(fallback).copied()
+    icons.get(fallback).cloned()
 }
 
 #[cfg(test)]
