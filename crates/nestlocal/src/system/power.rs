@@ -4,9 +4,11 @@
 //! its voltage, the only measure the unit gives.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(250);
+const SETTLE: Duration = Duration::from_secs(30);
+const STABLE: Duration = Duration::from_secs(5);
 
 /// A wake-capable device can resume the suspended unit on a USB power edge.
 /// This enables that event source, without holding the processor awake.
@@ -103,6 +105,100 @@ pub struct Reading {
     pub external: Option<bool>,
     pub usb: Option<bool>,
     pub usb_connections: u64,
+    pub battery: Battery,
+}
+
+/// A shared battery reading. A voltage estimate is retained while charging;
+/// only the hardware's explicit Full status can establish a full charge.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Battery {
+    pub level: Option<u8>,
+    pub last_estimate: bool,
+    pub full: Option<bool>,
+    pub charging: Option<bool>,
+}
+
+#[derive(Default)]
+struct HardwareBattery {
+    capacity: Option<u8>,
+    voltage: Option<f64>,
+    full: Option<bool>,
+    charging: Option<bool>,
+}
+
+struct BatterySupply(std::path::PathBuf);
+
+impl BatterySupply {
+    fn find() -> Option<Self> {
+        std::fs::read_dir("/sys/class/power_supply").ok()?.filter_map(Result::ok).find_map(|entry| {
+            std::fs::read_to_string(entry.path().join("type"))
+                .is_ok_and(|kind| kind.trim() == "Battery")
+                .then(|| Self(entry.path()))
+        })
+    }
+
+    fn read(&self) -> HardwareBattery {
+        let read = |name| std::fs::read_to_string(self.0.join(name)).ok();
+        let capacity = read("capacity").and_then(|value| value.trim().parse::<u8>().ok()).filter(|value| *value <= 100);
+        let voltage = read("voltage_now")
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .map(|microvolts| microvolts / 1_000_000.0)
+            .filter(|volts| volts.is_finite() && (2.0..=5.5).contains(volts));
+        let (full, charging) = match read("status").as_deref().map(str::trim) {
+            Some("Full") => (Some(true), Some(false)),
+            Some("Charging") => (Some(false), Some(true)),
+            Some("Discharging" | "Not charging") => (Some(false), Some(false)),
+            _ => (None, None),
+        };
+        HardwareBattery { capacity, voltage, full, charging }
+    }
+}
+
+#[derive(Default)]
+struct Estimate {
+    last: Option<u8>,
+    on_battery: Option<Instant>,
+    stable: Option<(Instant, f64)>,
+}
+
+impl Estimate {
+    fn sample(&mut self, on_battery: bool, external: bool, hardware: HardwareBattery, now: Instant) -> Battery {
+        let mut battery = Battery { full: hardware.full, charging: hardware.charging, ..Default::default() };
+        let measured = hardware.capacity.or_else(|| (external && hardware.full == Some(true)).then_some(100));
+        if let Some(level) = measured {
+            self.last = Some(level);
+            battery.level = Some(level);
+            self.on_battery = None;
+            self.stable = None;
+            return battery;
+        }
+        battery.level = self.last;
+        battery.last_estimate = self.last.is_some();
+        if !on_battery {
+            self.on_battery = None;
+            self.stable = None;
+            return battery;
+        }
+        let since = *self.on_battery.get_or_insert(now);
+        let Some(voltage) = hardware.voltage else {
+            self.stable = None;
+            return battery;
+        };
+        let stable = match self.stable {
+            Some((since, reference)) if (reference - voltage).abs() <= 0.02 => since,
+            _ => {
+                self.stable = Some((now, voltage));
+                now
+            }
+        };
+        if now.duration_since(since) >= SETTLE && now.duration_since(stable) >= STABLE {
+            let level = percent(voltage);
+            self.last = Some(level);
+            battery.level = Some(level);
+            battery.last_estimate = false;
+        }
+        battery
+    }
 }
 
 /// Two matching known samples confirm a transition. Losing a source's status
@@ -147,6 +243,7 @@ impl Samples {
             external: outside(&[backplate, usb]),
             usb,
             usb_connections: self.reading.usb_connections.saturating_add(u64::from(connected)),
+            battery: self.reading.battery,
         };
         self.reading
     }
@@ -167,6 +264,10 @@ impl Watch {
 
     pub fn reading(&self) -> Reading {
         *self.reading.lock().unwrap()
+    }
+
+    pub fn battery(&self) -> Battery {
+        self.reading().battery
     }
 
     /// Calls f whenever a confirmed supply or the USB connection count changes.
@@ -200,11 +301,28 @@ pub fn watch(watch: Arc<Watch>) {
     let read = |path: &str| std::fs::read_to_string(path).ok().as_deref().and_then(line);
     std::thread::spawn(move || {
         let mut samples = Samples::default();
+        let mut estimate = Estimate::default();
+        let mut battery = BatterySupply::find();
         loop {
             // These are sysfs logical values. Do not invert the backplate
             // solely because its signal name is active low: the driver may
             // already normalize that polarity.
-            watch.set_reading(samples.sample(read(power.backplate), read(power.usb)));
+            let before = [read(power.backplate), read(power.usb)];
+            if battery.is_none() {
+                battery = BatterySupply::find();
+            }
+            let hardware = battery.as_ref().map(BatterySupply::read).unwrap_or_default();
+            let after = [read(power.backplate), read(power.usb)];
+            let mut reading = samples.sample(after[0], after[1]);
+            // Any raw external/unknown sample blocks voltage estimation at
+            // once, even before debouncing notices a connection. Rechecking
+            // after the ADC read also rejects a connection during that read.
+            let on_battery =
+                outside(&before) == Some(false) && outside(&after) == Some(false) && reading.external == Some(false);
+            let external =
+                outside(&before) == Some(true) && outside(&after) == Some(true) && reading.external == Some(true);
+            reading.battery = estimate.sample(on_battery, external, hardware, Instant::now());
+            watch.set_reading(reading);
             std::thread::sleep(POLL);
         }
     });
@@ -289,7 +407,7 @@ mod tests {
         assert_eq!(samples.sample(Some(false), Some(true)), Reading::default());
         assert_eq!(
             samples.sample(Some(false), Some(true)),
-            Reading { external: Some(true), usb: Some(true), usb_connections: 0 }
+            Reading { external: Some(true), usb: Some(true), usb_connections: 0, ..Reading::default() }
         );
         assert_eq!(samples.sample(Some(false), None).usb, None);
         assert_eq!(samples.sample(Some(false), Some(true)).usb, None);

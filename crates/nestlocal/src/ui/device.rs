@@ -206,8 +206,17 @@ impl Beeper {
 
     /// A notification's chime: two short rising notes.
     pub fn chime(&mut self) {
+        self.melody(&[(1568, 90), (0, 40), (2093, 150)]);
+    }
+
+    /// USB removal uses falling notes so it differs from successful contact.
+    pub fn disconnect_chime(&mut self) {
+        self.melody(&[(2093, 90), (0, 40), (1568, 150)]);
+    }
+
+    fn melody(&mut self, notes: &[(i32, u64)]) {
         let Some(file) = &mut self.0 else { return };
-        for (tone, ms) in [(1568, 90), (0, 40), (2093, 150)] {
+        for &(tone, ms) in notes {
             let _ = file.write_all(&[encode(EV_SND, SND_TONE, tone), encode(0, 0, 0)].concat());
             std::thread::sleep(Duration::from_millis(ms));
         }

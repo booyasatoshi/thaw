@@ -151,6 +151,11 @@ impl Bridge {
     /// regulates: nlclient updates shared's only in steps of half a degree.
     pub fn state(&self, dev: &Fields, sh: &Fields) -> Fields {
         let mut s = state(dev, sh);
+        let battery = self.power.battery();
+        s.insert("battery".into(), battery.level.map_or(Value::Null, Value::from));
+        s.insert("battery_last_estimate".into(), battery.last_estimate.into());
+        s.insert("battery_full".into(), battery.full.map_or(Value::Null, Value::from));
+        s.insert("battery_charging".into(), battery.charging.map_or(Value::Null, Value::from));
         // The boiler's controls, each only while it can be used.
         let boiler = self.opentherm.snapshot();
         let radiant = boiler.true_radiant(dev);
@@ -537,8 +542,9 @@ pub fn state(dev: &Fields, sh: &Fields) -> Fields {
     ] {
         s.insert(k.into(), dev.get(k).cloned().unwrap_or(Value::Null));
     }
-    let battery = number(dev.get("battery_level")).map(crate::system::power::percent);
-    s.insert("battery".into(), battery.map_or(Value::Null, Value::from));
+    // A native voltage may include charging boost or an old cached reading.
+    // Bridge::state supplies the shared, power-aware estimate instead.
+    s.insert("battery".into(), Value::Null);
     s.insert("away_temperature_low".into(), shown_within(dev.get("away_temperature_low"), ECO_LOW));
     s.insert("away_temperature_high".into(), shown_within(dev.get("away_temperature_high"), ECO_HIGH));
     s.insert("heat_pump_aux_threshold".into(), shown_within(dev.get("heat_pump_aux_threshold"), AUX_LOCKOUT));
