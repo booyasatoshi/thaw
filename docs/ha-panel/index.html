@@ -64,6 +64,10 @@ future updates retain the release's selected design.</p>
 <p>The panel reads the current thermostat bridge state, including its selected
 paired or external temperature sensor. The existing paired-sensor manager,
 Bluetooth sharing, sensor selection and signed bundle updater are preserved.</p>
+<p>Third-generation native display builds keep physical sensor reception and
+presence wake configuration active with the head detached. Setup discovers
+and verifies the native handlers before applying the reversible patch. The
+real base attachment state and attached HVAC control path remain unchanged.</p>
 <p>Thaw's updater checks
 <a href="https://github.com/booyasatoshi/thaw/releases">Thaw releases</a> and
 verifies setup bundles with the Thaw release key enrolled during installation.

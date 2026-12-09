@@ -151,17 +151,25 @@ pub fn build(source: &[u8], object: &[u8], sections: &[super::menu::Section]) ->
             output[at..at + 4].copy_from_slice(&w.to_le_bytes());
         }
     }
+    // The i.MX native client has the sensor MCU and EGL hand-over. Legacy
+    // framebuffer builds keep their original backplate processing until
+    // their distinct sensor layout has been identified independently.
+    let detached_sensors = if handover == 1 {
+        serde_json::json!({"status":"enabled", "sites":super::detached_sensors::patch(source, &mut output)?})
+    } else {
+        serde_json::json!({"status":"unsupported native layout", "handover":handover})
+    };
     let manifest = serde_json::json!({
         "status":"settings screen linked from discovered bindings","stock_sha256":discovery.stock_sha256,
         "source_size":source.len(),"program_header_offset":phoff,"original_program_headers":hex(original_headers),
         "output_sha256":sha256_hex(&output),
         "factories":branches.iter().map(|(name, factory, offset, old, _)| (name.to_string(), serde_json::json!({
             "address":factory,"file_offset":offset,"original_bytes":old}))).collect::<serde_json::Map<_, _>>(),
-        "payload_address":address,"payload_offset":offset,"payload_size":linked.bytes.len(),"entry":linked.entry,
+        "payload_address":address,"payload_offset":offset,"payload_size":output.len()-offset,"entry":linked.entry,
         "symbols":linked.symbols,"native_api":discovery.native_api,"discovery":discovery,
         "image":"/nestlabs/share/images/G_unfr0zen_192px.png","runtime_directory":"/var/run/unfr0zen","wheel_trace":false,
         "handover":handover,"dial":discovery.dial,"swap_call":discovery.anchors.get("swap_call_slot"),"settings_menu":settings_menu,
-        "lock_gate":lock_gate,"ui_change":discovery.ui_change
+        "lock_gate":lock_gate,"ui_change":discovery.ui_change,"detached_sensors":detached_sensors
     });
     let journal = Patch::journal(source, &output)?;
     if !Patch::parse(&journal)?.reproduces(source, &output) {
