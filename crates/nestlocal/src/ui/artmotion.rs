@@ -62,11 +62,15 @@ impl Spec {
                 Some(Spec::device(Kind::Fan { speed: card.percentage.unwrap_or(50) as f32 / 100.0 }))
             }
             Card::Climate(card)
-                if matches!(card.action.as_str(), "heating" | "preheating" | "cooling") && card.mode != "off" =>
+                if matches!(card.action.as_str(), "heating" | "preheating" | "cooling")
+                    && card.mode != "off"
+                    && card.visual.photo.0.is_none() =>
             {
                 Some(Spec::device(Kind::Climate { cooling: card.action == "cooling" }))
             }
-            Card::Face(card) if card.glance.layout == super::model::Layout::Weather => {
+            Card::Face(card)
+                if card.glance.layout == super::model::Layout::Weather && card.glance.visual.shown().is_none() =>
+            {
                 Self::weather(&card.glance.weather.as_ref()?.condition, card.glance.dim)
             }
             _ => None,
@@ -96,11 +100,14 @@ impl Spec {
             Screen::FanSet { on: true, value, .. } => Some(Spec::device(Kind::Fan { speed: *value as f32 / 100.0 })),
             Screen::NestCard { nest, .. } | Screen::NestSet { nest, .. }
                 if nest.card.mode != "off"
+                    && nest.card.visual.photo.0.is_none()
                     && matches!(nest.card.action.as_str(), "heating" | "preheating" | "cooling") =>
             {
                 Some(Spec::device(Kind::Climate { cooling: nest.card.action == "cooling" }))
             }
-            Screen::Glance { at } if at.glance.layout == super::model::Layout::Weather => {
+            Screen::Glance { at }
+                if at.glance.layout == super::model::Layout::Weather && at.glance.visual.shown().is_none() =>
+            {
                 Self::weather(&at.glance.weather.as_ref()?.condition, at.glance.dim)
             }
             _ => None,

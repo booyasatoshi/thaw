@@ -10,13 +10,16 @@ cards.command allows.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import math
 import time
 import uuid
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 import voluptuous as vol
 from homeassistant.components import mqtt
@@ -42,7 +45,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from . import art, cards, faces, focus, glance, panel, schedule
+from . import art, artwork, cards, faces, focus, glance, panel, schedule
 from .config_flow import thermostats
 from .const import (
     ALARM_RESULT_TOPIC,
@@ -96,6 +99,39 @@ from .feeds import Feeds
 _LOGGER = logging.getLogger(__name__)
 # The largest picture read for a battery face.
 PICTURE_BYTES = 8 * 1024 * 1024
+THERMOSTAT_PICTURE = "@thermostat"
+
+
+def _area_image_path(hass: HomeAssistant, picture: str) -> Path | None:
+    """Only HA uploads and files within www may become private room art."""
+    try:
+        return _checked_area_image_path(hass, picture)
+    except (ValueError, OSError, RuntimeError):
+        return None
+
+
+def _checked_area_image_path(hass: HomeAssistant, picture: str) -> Path | None:
+    if not isinstance(picture, str):
+        return None
+    parsed = urlsplit(picture)
+    if parsed.scheme or parsed.netloc or parsed.fragment:
+        return None
+    path = unquote(parsed.path)
+    if path.startswith("/api/image/serve/"):
+        parts = path.split("/")
+        if (
+            len(parts) == 6
+            and parts[4].isalnum()
+            and (parts[5] == "original" or all(part.isdigit() for part in parts[5].split("x")))
+        ):
+            root = Path(hass.config.path("image")).resolve()
+            candidate = (root / parts[4] / "original").resolve()
+            return candidate if candidate.is_relative_to(root) else None
+    elif path.startswith("/local/"):
+        root = Path(hass.config.path("www")).resolve()
+        candidate = (root / path.removeprefix("/local/")).resolve()
+        return candidate if candidate.is_relative_to(root) else None
+    return None
 
 
 def _pictured(shown: dict[str, Any], key: str) -> None:
@@ -211,8 +247,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     serial = entry.data[CONF_SERIAL]
     ir.async_delete_issue(hass, DOMAIN, f"outdated_{serial}")
     await mqtt.async_publish(hass, CARDS_TOPIC.format(prefix=TOPIC_PREFIX, serial=serial), "", retain=True)
-    for entity in entry.options.get(CONF_ENTITIES, []):
-        if entity.startswith(("media_player.", "camera.")):
+    for entity in [THERMOSTAT_PICTURE, *entry.options.get(CONF_ENTITIES, [])]:
+        if entity == THERMOSTAT_PICTURE or entity.startswith(("media_player.", "camera.", "climate.")):
             await mqtt.async_publish(
                 hass, ART_TOPIC.format(prefix=TOPIC_PREFIX, serial=serial, entity=entity), "", retain=True
             )
@@ -312,6 +348,10 @@ class Thermostat:
         self.tries: dict[str, cards.Tries] = {}
         # Each media player's picture as last sent: its entity_picture, or None.
         self.art: dict[str, str | None] = {}
+        self._photo_signatures: dict[str, Any] = {}
+        self._area_photos: dict[str, dict[str, Any]] = {}
+        self._catalog_sent: set[str] = set()
+        self._publish_lock = asyncio.Lock()
         self.last: str | None = None
         self._unsubscribe: list[Any] = []
         self._tracking: Any = None
@@ -359,7 +399,10 @@ class Thermostat:
         self._unsubscribe.append(await mqtt.async_subscribe(self.hass, self.command_topic, self._command))
         self._unsubscribe.append(await mqtt.async_subscribe(self.hass, self.protocol_topic, self._protocol))
         self._unsubscribe.append(await mqtt.async_subscribe(self.hass, self.capabilities_topic, self._capabilities))
+        self._unsubscribe.append(mqtt.async_subscribe_connection_status(self.hass, self._connection_changed))
         self._unsubscribe.append(self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._device_changed))
+        self._unsubscribe.append(self.hass.bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, self._area_changed))
+        self._unsubscribe.append(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._entity_changed))
         # A build from before it said: older than this integration needs.
         self._unsubscribe.append(async_call_later(self.hass, 60, self._check_protocol))
         self.version = str((await async_get_integration(self.hass, DOMAIN)).version or "")
@@ -411,12 +454,161 @@ class Thermostat:
         """The thermostat renamed: its own card on the Nest, and the cards'
         device, say so straight away."""
         thermostat = thermostats(self.hass).get(self.serial)
-        if thermostat is None or event.data.get("device_id") != thermostat.id:
-            return
-        if event.data.get("action") == "update" and "name_by_user" not in (event.data.get("changes") or {}):
-            return
-        self._link()
+        changed = event.data.get("device_id")
+        if thermostat is not None and changed == thermostat.id:
+            self._link()
+            self.hass.async_create_task(self._publisher.async_call())
+        elif changed in {
+            entry.device_id
+            for entity in [*self.entities, *self._members()]
+            if (entry := er.async_get(self.hass).async_get(entity)) is not None
+        }:
+            self.hass.async_create_task(self._publisher.async_call())
+
+    @callback
+    def _area_changed(self, event: Event) -> None:
         self.hass.async_create_task(self._publisher.async_call())
+
+    @callback
+    def _connection_changed(self, connected: bool) -> None:
+        if connected:
+            self.hass.async_create_task(self._republish())
+
+    async def _republish(self) -> None:
+        """A broker may have lost retained UI and image data on reconnect."""
+        async with self._publish_lock:
+            self.last = None
+            self._catalog_sent.clear()
+            self._photo_signatures.clear()
+            self.art.clear()
+            await self._publish_locked()
+
+    @callback
+    def _entity_changed(self, event: Event) -> None:
+        entity = event.data.get("entity_id")
+        registered = er.async_get(self.hass).async_get(entity) if entity else None
+        thermostat = thermostats(self.hass).get(self.serial)
+        if entity in {*self.entities, *self._members()} or (
+            registered and thermostat and registered.device_id == thermostat.id
+        ):
+            self.hass.async_create_task(self._publisher.async_call())
+
+    def _artwork_slug(self, entity: str) -> str:
+        state = self.hass.states.get(entity)
+        registered = er.async_get(self.hass).async_get(entity)
+        device = (
+            dr.async_get(self.hass).async_get(registered.device_id) if registered and registered.device_id else None
+        )
+        return artwork.resolve(
+            entity,
+            state.state if state else "",
+            state.attributes if state else {},
+            device.manufacturer if device else None,
+            device.model if device else None,
+        )
+
+    def decorate_card(self, shown: dict[str, Any], entity: str) -> dict[str, Any]:
+        """A device and its preview receive the same explicit artwork choice."""
+        out = artwork.decorate(shown, entity, self._artwork_slug)
+        if entity in self._area_photos:
+            out["picture"] = entity
+        return out
+
+    def photo_preview(self, key: str = THERMOSTAT_PICTURE) -> dict[str, Any] | None:
+        """Only successfully decoded room pictures reach the browser preview."""
+        return self._area_photos.get(key)
+
+    def _area_photo_source(self, entity: str | None = None) -> dict[str, str] | None:
+        registry = er.async_get(self.hass)
+        registered = registry.async_get(entity) if entity else None
+        device = (
+            dr.async_get(self.hass).async_get(registered.device_id)
+            if registered and registered.device_id
+            else thermostats(self.hass).get(self.serial)
+            if entity is None
+            else None
+        )
+        area_id = registered.area_id if registered and registered.area_id else device.area_id if device else None
+        if not area_id and device is not None:
+            area_id = next(
+                (
+                    e.area_id
+                    for e in er.async_entries_for_device(registry, device.id)
+                    if e.domain == "climate" and e.area_id
+                ),
+                None,
+            )
+        area = ar.async_get(self.hass).async_get_area(area_id) if area_id else None
+        if area is None or not area.picture:
+            return None
+        return {"area_id": area.id, "name": area.name, "picture": area.picture}
+
+    async def _sync_area_art(self) -> None:
+        """Read bounded local files, feather once per revision, clear stale art."""
+        wanted = {
+            THERMOSTAT_PICTURE: self._area_photo_source()
+            if self.entry.options.get(CONF_SHOW_THERMOSTAT, True)
+            else None,
+            **{entity: self._area_photo_source(entity) for entity in self.entities if entity.startswith("climate.")},
+        }
+        for key in self._photo_signatures.keys() - wanted.keys():
+            wanted[key] = None
+        for key, source in wanted.items():
+
+            def read_revision(source=source, key=key):
+                path = _area_image_path(self.hass, source["picture"]) if source else None
+                if path is None:
+                    return None, None
+                try:
+                    stat = path.stat()
+                    signature = (source["picture"], source["area_id"], source["name"], stat.st_mtime_ns, stat.st_size)
+                    if signature == self._photo_signatures.get(key) or stat.st_size > PICTURE_BYTES:
+                        return signature, None
+                    return signature, path.read_bytes()
+                except OSError:
+                    return None, None
+
+            signature, data = await self.hass.async_add_executor_job(read_revision)
+            if key in self._photo_signatures and signature == self._photo_signatures[key]:
+                continue
+            png = await self.hass.async_add_executor_job(art.area_photo, data) if data else None
+            self._photo_signatures[key] = signature
+            if png and source:
+                self._area_photos[key] = {
+                    **source,
+                    "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
+                }
+            else:
+                self._area_photos.pop(key, None)
+            await mqtt.async_publish(
+                self.hass,
+                ART_TOPIC.format(prefix=TOPIC_PREFIX, serial=self.serial, entity=key),
+                png or b"",
+                retain=True,
+            )
+
+    async def _sync_catalog(self, shown: dict[str, Any]) -> None:
+        """Retain referenced icons once; album art and photos have separate keys."""
+        slugs = artwork.referenced(shown)
+        directory = Path(__file__).parent / "frontend" / "artwork"
+        for slug in sorted(slugs - self._catalog_sent):
+
+            def read(slug=slug):
+                try:
+                    path = directory / f"{slug}.png"
+                    return path.read_bytes() if path.stat().st_size <= 1_048_576 else None
+                except OSError:
+                    return None
+
+            data = await self.hass.async_add_executor_job(read)
+            if data and data.startswith(b"\x89PNG\r\n\x1a\n"):
+                await mqtt.async_publish(
+                    self.hass,
+                    ART_TOPIC.format(prefix=TOPIC_PREFIX, serial=self.serial, entity=f"@artwork/{slug}"),
+                    data,
+                    retain=True,
+                )
+                self._catalog_sent.add(slug)
 
     @property
     def faces(self) -> dict[str, dict[str, Any]]:
@@ -714,6 +906,12 @@ class Thermostat:
             listener()
 
     async def _publish(self) -> None:
+        # Card and glance debouncers can fire together; an older photo must
+        # finish before a newer registry revision can replace or clear it.
+        async with self._publish_lock:
+            await self._publish_locked()
+
+    async def _publish_locked(self) -> None:
         options = self.entry.options
         sun = self.hass.states.get("sun.sun")
         night = sun is not None and sun.state == "below_horizon"
@@ -744,6 +942,14 @@ class Thermostat:
             # Until it says which build it runs, a current one.
             self.protocol is None or self.protocol >= PROTOCOL_FAN,
         )
+        await self._sync_area_art()
+        for shown_card in shown["cards"]:
+            entity = shown_card.get("id") or next((light["id"] for light in shown_card.get("lights", [])), None)
+            if entity and not faces.is_ours(entity):
+                shown_card.update(self.decorate_card(shown_card, entity))
+        if THERMOSTAT_PICTURE in self._area_photos:
+            shown["thermostat_picture"] = THERMOSTAT_PICTURE
+        await self._sync_catalog(shown)
         far, near, idle = presence(options)
         shown["presence"] = {"far": far, "near": near}
         shown["card_idle"] = idle
@@ -961,6 +1167,16 @@ class Thermostat:
             "timeout": data.get("timeout", 30),
             "picture": picture,
         }
+        slug = artwork.resolve(
+            "event.notification",
+            attributes={
+                "friendly_name": f"{data.get('title', '')} {data['message']}",
+                "icon": data.get("icon", ""),
+            },
+        )
+        if slug != "power-plug":
+            payload["artwork"] = slug
+            await self._sync_catalog({"artwork": slug})
         if data.get("sound"):
             payload["sound"] = data["sound"]
         now = time.monotonic()

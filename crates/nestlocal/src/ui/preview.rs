@@ -14,7 +14,14 @@ use super::screens::{self, Screen};
 pub fn render_preview(directory: &Path) -> Result<(), String> {
     crate::locale::start("en", "");
     let fonts = Fonts::embedded()?;
-    for (name, theme) in [("nest", Theme::Nest), ("porcelain", Theme::Fledge), ("aurora", Theme::Aurora)] {
+    for (name, theme) in [
+        ("nest", Theme::Nest),
+        ("porcelain", Theme::Fledge),
+        ("aurora", Theme::Aurora),
+        ("cobalt", Theme::Cobalt),
+        ("juniper", Theme::Juniper),
+        ("ember", Theme::Ember),
+    ] {
         let directory = directory.join(name);
         std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
         paint::set_theme(theme);
@@ -103,11 +110,64 @@ fn examples(directory: &Path, fonts: &Fonts) -> Result<(), String> {
             ),
         )?;
     }
-    save(
-        directory,
-        "16-theme-picker",
-        screens::draw(fonts, &Screen::ThemePick { fledge: true, aurora: paint::aurora() }, None),
-    )?;
+    save(directory, "16-theme-picker", screens::draw(fonts, &Screen::ThemePick { theme: paint::theme() }, None))?;
+    artwork_examples(directory, fonts)?;
+    Ok(())
+}
+
+/// Exercises exactly the retained-MQTT asset path with optional local catalog
+/// PNGs. The environment is used only by this explicit host preview command.
+fn artwork_examples(directory: &Path, fonts: &Fonts) -> Result<(), String> {
+    let catalog = std::env::var_os("THAW_ARTWORK_DIR").map(std::path::PathBuf::from);
+    for (name, slug, label, value, unit) in [
+        ("17-washer", "washer", "Laundry washer", "Washing", ""),
+        ("18-solar", "solar-panel", "Solar production", "3.8", "kW"),
+        ("19-door-open", "door-open", "Front door", "Open", ""),
+        ("20-door-closed", "door-closed", "Front door", "Closed", ""),
+        ("21-temperature", "temperature-sensor", "Bedroom sensor", "72", "°F"),
+    ] {
+        let ui = super::Ui::default();
+        let payload = json!({"cards":[{"kind":"face","id":"sensor.preview","name":label,"artwork":slug,
+            "glance":{"layout":"number","artwork":slug,"big":{"label":label,"value":value,"unit":unit}}}]})
+        .to_string();
+        ui.configure(payload.as_bytes())?;
+        if let Some(file) = catalog.as_ref().map(|dir| dir.join(format!("{slug}.png"))).filter(|file| file.is_file()) {
+            ui.set_art(&format!("@artwork/{slug}"), &std::fs::read(file).map_err(|e| e.to_string())?)?;
+        }
+        let (_, cards) = ui.snapshot();
+        let Card::Face(face) = &cards.cards[0] else { unreachable!() };
+        save(
+            directory,
+            name,
+            screens::draw(
+                fonts,
+                &Screen::Glance {
+                    at: screens::GlanceIn { glance: &face.glance, cards: &cards.cards, nest: None, now: 0 },
+                },
+                None,
+            ),
+        )?;
+    }
+    if let Some(file) = std::env::var_os("THAW_PREVIEW_ROOM_PHOTO") {
+        let ui = super::Ui::default();
+        ui.configure(br#"{"thermostat_picture":"@thermostat","cards":[]}"#)?;
+        ui.set_art("@thermostat", &std::fs::read(file).map_err(|e| e.to_string())?)?;
+        let (_, cards) = ui.snapshot();
+        let mut machine = super::Machine::new(std::time::Instant::now());
+        machine.set_cards(cards, &mut Vec::new());
+        machine.set_nest(Nest::from_state(
+            json!({"mode":"heat","action":"heating","current_temperature":21.1,"target":22.2,"temperature_scale":"F"})
+                .as_object()
+                .unwrap(),
+        ));
+        let mut nest = machine.nest.unwrap();
+        nest.card.name = "Living room".into();
+        save(
+            directory,
+            "22-room-photo",
+            screens::draw(fonts, &Screen::NestCard { nest: Cow::Owned(nest), now: 0.0 }, None),
+        )?;
+    }
     Ok(())
 }
 

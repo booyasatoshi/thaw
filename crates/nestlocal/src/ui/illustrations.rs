@@ -5,6 +5,23 @@ use std::sync::OnceLock;
 
 use super::paint::{self, Canvas};
 
+/// Shared catalog art and area photographs arrive as retained MQTT pixels.
+/// Their own colors and feathered transparency blend into every material.
+pub fn visual(p: &mut Canvas, visual: &super::model::Visual, cx: f32, cy: f32, size: f32, opacity: f32) -> bool {
+    let Some(art) = visual.shown() else { return false };
+    let faded;
+    let alpha = if opacity < 0.999 {
+        faded = (0..(art.size * art.size) as usize)
+            .map(|i| (f32::from(art.alpha.as_ref().map_or(255, |a| a[i])) * opacity.clamp(0.0, 1.0)).round() as u8)
+            .collect::<Vec<_>>();
+        Some(faded.as_slice())
+    } else {
+        art.alpha.as_deref()
+    };
+    paint::picture_over(p, &art.rgb, alpha, art.size, size.round().clamp(1.0, art.size as f32) as u32, cx, cy);
+    true
+}
+
 struct Pixels {
     size: u32,
     rgb: Vec<u8>,

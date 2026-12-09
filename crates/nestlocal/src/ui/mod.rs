@@ -100,7 +100,8 @@ use crate::tr;
 ///  20  remotely selected native theme (<base>/set/ui_theme), with its
 ///      successfully persisted active name on <base>/ui/theme (retained)
 ///  21  media power commands and supported turn-on/turn-off menu actions
-pub const PROTOCOL: u32 = 21;
+///  22  shared catalog artwork, area photos, and six complete theme presets
+pub const PROTOCOL: u32 = 22;
 
 /// Presence events used by the native controller interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,17 +220,36 @@ impl Ui {
     fn snapshot(&self) -> (u64, Cards) {
         let (generation, mut cards) = self.cards.lock().unwrap().clone();
         let art = self.art.lock().unwrap();
+        let resolve = |visual: &mut model::Visual| {
+            visual.art = model::Pic(visual.catalog_key().as_deref().and_then(|key| art.get(key).cloned()));
+            visual.photo = model::Pic(visual.picture.as_deref().and_then(|key| art.get(key).cloned()));
+        };
         let pictured = |glance: &mut model::Glance| {
+            resolve(&mut glance.visual);
             if let Some(battery) = &mut glance.battery {
                 battery.art = model::Pic(battery.picture.as_deref().and_then(|key| art.get(key).cloned()));
             }
         };
+        cards.thermostat_art = model::Pic(cards.thermostat_picture.as_deref().and_then(|key| art.get(key).cloned()));
         if let Some(glance) = &mut cards.glance {
             pictured(glance);
         }
         for card in &mut cards.cards {
+            if let Some(visual) = card.visual_mut() {
+                resolve(visual);
+            }
             match card {
-                Card::Face(face) => pictured(&mut face.glance),
+                Card::Face(face) => {
+                    pictured(&mut face.glance);
+                    if face.glance.visual.shown().is_none() {
+                        face.glance.visual = face.visual.clone();
+                    }
+                }
+                Card::Lights(lights) => {
+                    for light in lights.lights.iter_mut().chain(&mut lights.members) {
+                        resolve(&mut light.visual);
+                    }
+                }
                 Card::Media(media) => media.art = art.get(&media.id).cloned(),
                 Card::Camera(camera) => camera.art = art.get(&camera.id).cloned(),
                 _ => {}
@@ -241,7 +261,8 @@ impl Ui {
     /// Takes a notification (<base>/set/alert), or Home Assistant taking
     /// one back.
     pub fn set_alert(&self, payload: &[u8]) -> Result<(), String> {
-        let alert = Alert::parse(payload)?;
+        let mut alert = Alert::parse(payload)?;
+        self.resolve_visual(&mut alert.visual);
         let mut held = self.alert.lock().unwrap();
         *held = (held.0 + 1, Some(alert));
         Ok(())
@@ -279,7 +300,8 @@ impl Ui {
     /// Selects the native display theme. Success means queued; the retained
     /// theme status changes only after the UI has saved and applied it.
     pub fn set_theme(&self, arg: &str) -> Result<(), String> {
-        let theme = UiTheme::parse(arg).ok_or_else(|| "theme must be Aurora, Porcelain or Nest".to_owned())?;
+        let theme = UiTheme::parse(arg)
+            .ok_or_else(|| "theme must be Cobalt, Juniper, Ember, Aurora, Porcelain or Nest".to_owned())?;
         *self.theme_order.lock().unwrap() = Some(theme);
         Ok(())
     }
@@ -292,8 +314,11 @@ impl Ui {
     fn applied_theme(&self) -> UiTheme {
         match self.actual_theme.load(std::sync::atomic::Ordering::Acquire) {
             1 => UiTheme::Nest,
-            2 => UiTheme::Porcelain,
+            2 => UiTheme::Fledge,
             3 => UiTheme::Aurora,
+            4 => UiTheme::Cobalt,
+            5 => UiTheme::Juniper,
+            6 => UiTheme::Ember,
             _ => UiTheme::kept(&std::fs::read_to_string(THEME).unwrap_or_default()),
         }
     }
@@ -301,6 +326,12 @@ impl Ui {
     /// A picture by its key among the art (a notification's).
     fn art(&self, key: &str) -> Option<Arc<Art>> {
         self.art.lock().unwrap().get(key).cloned()
+    }
+
+    fn resolve_visual(&self, visual: &mut model::Visual) {
+        let art = self.art.lock().unwrap();
+        visual.art = model::Pic(visual.catalog_key().as_deref().and_then(|key| art.get(key).cloned()));
+        visual.photo = model::Pic(visual.picture.as_deref().and_then(|key| art.get(key).cloned()));
     }
 }
 
@@ -340,63 +371,33 @@ const NEST_DIAL: &str = "/media/data/fledge-nest-dial";
 const THEME: &str = "/media/data/fledge-theme";
 const THEME_PENDING: &str = "/media/data/fledge-theme.pending";
 
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum UiTheme {
-    Nest = 1,
-    Porcelain = 2,
-    Aurora = 3,
-}
+type UiTheme = paint::Theme;
 
 impl UiTheme {
     fn parse(arg: &str) -> Option<UiTheme> {
         match arg.trim().to_ascii_lowercase().as_str() {
             "nest" => Some(UiTheme::Nest),
-            "porcelain" | "fledge" => Some(UiTheme::Porcelain),
+            "porcelain" | "fledge" => Some(UiTheme::Fledge),
             "aurora" => Some(UiTheme::Aurora),
+            "cobalt" => Some(UiTheme::Cobalt),
+            "juniper" => Some(UiTheme::Juniper),
+            "ember" => Some(UiTheme::Ember),
             _ => None,
         }
     }
 
     fn kept(arg: &str) -> UiTheme {
-        Self::parse(arg).unwrap_or(UiTheme::Porcelain)
-    }
-
-    fn from_flags(fledge: bool, aurora: bool) -> UiTheme {
-        if aurora {
-            UiTheme::Aurora
-        } else if fledge {
-            UiTheme::Porcelain
-        } else {
-            UiTheme::Nest
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            UiTheme::Nest => "Nest",
-            UiTheme::Porcelain => "Porcelain",
-            UiTheme::Aurora => "Aurora",
-        }
+        Self::parse(arg).unwrap_or(UiTheme::Fledge)
     }
 
     fn storage(self) -> &'static str {
         match self {
             UiTheme::Nest => "nest",
-            UiTheme::Porcelain => "fledge",
+            UiTheme::Fledge => "fledge",
             UiTheme::Aurora => "aurora",
-        }
-    }
-
-    fn flags(self) -> (bool, bool) {
-        (matches!(self, UiTheme::Porcelain | UiTheme::Aurora), matches!(self, UiTheme::Aurora))
-    }
-
-    fn paint(self) -> paint::Theme {
-        match self {
-            UiTheme::Nest => paint::Theme::Nest,
-            UiTheme::Porcelain => paint::Theme::Fledge,
-            UiTheme::Aurora => paint::Theme::Aurora,
+            UiTheme::Cobalt => "cobalt",
+            UiTheme::Juniper => "juniper",
+            UiTheme::Ember => "ember",
         }
     }
 }
@@ -905,11 +906,11 @@ impl Runtime {
         device::rest(false);
         self.machine.nest_dial = std::path::Path::new(NEST_DIAL).exists();
         let kept_theme = UiTheme::kept(&std::fs::read_to_string(THEME).unwrap_or_default());
-        (self.machine.fledge, self.machine.aurora) = kept_theme.flags();
+        self.machine.theme = kept_theme;
         self.machine.set_wall(Instant::now(), unix_now());
         self.machine.focus = focus::Focus::load();
         self.focus_dirty = true;
-        paint::set_theme(kept_theme.paint());
+        paint::set_theme(kept_theme);
         self.ui.actual_theme.store(kept_theme as u8, std::sync::atomic::Ordering::Release);
         self.sender.theme_changed(kept_theme.name());
         loop {
@@ -971,9 +972,9 @@ impl Runtime {
                 self.machine.set_cards(cards, &mut effects);
                 self.revalidate();
                 // A notification's picture may come after it.
-                let key = self.machine.alert.as_ref().and_then(|a| a.picture.clone());
-                if let (Some(alert), Some(key)) = (&mut self.machine.alert, key) {
-                    alert.art = self.ui.art(&key);
+                if let Some(alert) = &mut self.machine.alert {
+                    alert.art = alert.picture.as_deref().and_then(|key| self.ui.art(key));
+                    self.ui.resolve_visual(&mut alert.visual);
                 }
             }
             // Doom plays beside nlclient: the display and input are its own.
@@ -1033,6 +1034,7 @@ impl Runtime {
                 self.alerts = alerts;
                 if let Some(mut alert) = alert {
                     alert.art = alert.picture.as_deref().and_then(|key| self.ui.art(key));
+                    self.ui.resolve_visual(&mut alert.visual);
                     logf!("ui: notification {}", alert.id);
                     self.machine.show_alert(alert, now, lit, &mut effects);
                 }
@@ -1044,8 +1046,7 @@ impl Runtime {
                 self.machine.try_glance(tried, now, lit, &mut effects);
             }
             if let Some(theme) = self.ui.theme_order.lock().unwrap().take() {
-                let (fledge, aurora) = theme.flags();
-                effects.push(Effect::Theme { fledge, aurora });
+                effects.push(Effect::Theme { theme });
             }
             let orders = std::mem::take(&mut *self.ui.focus_orders.lock().unwrap());
             for order in orders {
@@ -2357,26 +2358,25 @@ impl Runtime {
                     }
                 }
             }
-            Effect::Theme { fledge, aurora } => {
-                let theme = UiTheme::from_flags(fledge, aurora);
+            Effect::Theme { theme } => {
                 let previous = self.ui.applied_theme();
                 let kept =
                     std::fs::write(THEME_PENDING, theme.storage()).and_then(|()| std::fs::rename(THEME_PENDING, THEME));
                 if let Err(e) = kept {
                     let _ = std::fs::remove_file(THEME_PENDING);
                     logf!("ui: cannot save {} theme to {THEME}: {e}", theme.name());
-                    (self.machine.fledge, self.machine.aurora) = previous.flags();
-                    if let Mode::ThemePick { fledge, aurora } = &mut self.machine.mode {
-                        (*fledge, *aurora) = previous.flags();
+                    self.machine.theme = previous;
+                    if let Mode::ThemePick { theme } = &mut self.machine.mode {
+                        *theme = previous;
                     }
                     self.force_draw = true;
                     return;
                 }
-                (self.machine.fledge, self.machine.aurora) = theme.flags();
-                if let Mode::ThemePick { fledge, aurora } = &mut self.machine.mode {
-                    (*fledge, *aurora) = theme.flags();
+                self.machine.theme = theme;
+                if let Mode::ThemePick { theme: selected } = &mut self.machine.mode {
+                    *selected = theme;
                 }
-                paint::set_theme(theme.paint());
+                paint::set_theme(theme);
                 self.ui.actual_theme.store(theme as u8, std::sync::atomic::Ordering::Release);
                 logf!("ui: the {} theme", theme.name());
                 // Everything drawn so far is in the other theme.
@@ -2475,6 +2475,8 @@ impl Runtime {
         if let Some(name) = self.machine.cards.thermostat_name() {
             nest.card.name = name.to_owned();
         }
+        nest.card.visual.picture = self.machine.cards.thermostat_picture.clone();
+        nest.card.visual.photo = self.machine.cards.thermostat_art.clone();
         if self.machine.nest.as_ref() == Some(&nest) {
             return;
         }
@@ -2550,6 +2552,7 @@ impl Runtime {
             Mode::Sources { slot, selected } => match card(*slot)? {
                 Card::Media(card) => Screen::OptionList {
                     card: Cow::Owned(OptionsCard {
+                        visual: card.visual.clone(),
                         id: card.id.clone(),
                         name: format!("{} · {}", card.name, tr!("menu.source")),
                         icon: String::new(),
@@ -2564,6 +2567,7 @@ impl Runtime {
                 Some(card) => {
                     let (choices, now) = machine.choices(*of, *list);
                     let options = OptionsCard {
+                        visual: card.visual.clone(),
                         id: card.id.clone(),
                         name: format!("{} · {}", card.name, list.title()),
                         icon: String::new(),
@@ -2585,6 +2589,7 @@ impl Runtime {
             Mode::FanList { slot, selected } => match card(*slot)? {
                 Card::Fan(card) => Screen::OptionList {
                     card: Cow::Owned(OptionsCard {
+                        visual: card.visual.clone(),
                         id: card.id.clone(),
                         name: format!("{} · {}", card.name, tr!("menu.presets")),
                         icon: String::new(),
@@ -2728,7 +2733,7 @@ impl Runtime {
             Mode::SettingSet { setting, value } => {
                 Screen::SettingSet { setting: *setting, nest: machine.nest.as_ref()?, value: *value }
             }
-            Mode::ThemePick { fledge, aurora } => Screen::ThemePick { fledge: *fledge, aurora: *aurora },
+            Mode::ThemePick { theme } => Screen::ThemePick { theme: *theme },
             Mode::BrightnessPick { automatic } => Screen::BrightnessPick {
                 automatic: *automatic,
                 percent: machine.nest.as_ref().and_then(|n| n.screen_brightness).unwrap_or(66).clamp(1, 100),
@@ -3614,6 +3619,71 @@ mod tests {
     }
 
     #[test]
+    fn catalog_art_and_area_photos_resolve_without_replacing_album_art() {
+        let ui = Ui::default();
+        ui.configure(br#"{"thermostat_picture":"@thermostat","cards":[
+            {"kind":"media","id":"media_player.speaker","artwork":"sonos"},
+            {"kind":"climate","id":"climate.hall","artwork":"thermostat","picture":"climate.hall"},
+            {"kind":"face","id":"binary_sensor.door","artwork":"door-open","glance":{"layout":"number","big":{"value":"Open"}}},
+            {"kind":"lights","lights":[{"id":"light.bulb","artwork":"hue-bulb"}]}]}"#).unwrap();
+        let (before, _) = ui.snapshot();
+        let icon = png(4, png::ColorType::Rgba, &[10, 20, 30, 128]);
+        let photo = png(4, png::ColorType::Rgba, &[70, 80, 90, 64]);
+        for key in ["@artwork/sonos", "@artwork/thermostat", "@artwork/door-open", "@artwork/hue-bulb"] {
+            ui.set_art(key, &icon).unwrap();
+        }
+        ui.set_art("@thermostat", &photo).unwrap();
+        ui.set_art("climate.hall", &photo).unwrap();
+        ui.set_art("media_player.speaker", &png(4, png::ColorType::Rgb, &[100, 110, 120])).unwrap();
+        let (after, cards) = ui.snapshot();
+        assert!(after > before);
+        let Card::Media(media) = &cards.cards[0] else { panic!() };
+        assert_eq!(media.art.as_ref().unwrap().rgb[0], 100, "album art has its own key");
+        assert_eq!(media.visual.art.0.as_ref().unwrap().alpha, Some(vec![128; 16]));
+        let Card::Climate(climate) = &cards.cards[1] else { panic!() };
+        assert_eq!(climate.visual.shown().unwrap().rgb[0], 70, "area photo wins over catalog");
+        let Card::Face(face) = &cards.cards[2] else { panic!() };
+        assert_eq!(face.glance.visual.art.0.as_ref().unwrap().rgb[0], 10, "telemetry inherits its card's artwork");
+        let Card::Lights(lights) = &cards.cards[3] else { panic!() };
+        assert!(lights.lights[0].visual.art.0.is_some());
+        assert_eq!(cards.thermostat_art.0.as_ref().unwrap().alpha, Some(vec![64; 16]));
+        let mut machine = Machine::new(Instant::now());
+        machine.set_nest(Nest::from_state(&serde_json::Map::new()));
+        machine.set_cards(cards, &mut Vec::new());
+        assert!(machine.nest.as_ref().unwrap().card.visual.photo.0.is_some(), "own card follows the area photo");
+        ui.set_art("@thermostat", b"").unwrap();
+        ui.set_art("climate.hall", b"").unwrap();
+        let (_, cleared) = ui.snapshot();
+        assert!(cleared.thermostat_art.0.is_none(), "removed area photo falls back immediately");
+        let Card::Climate(climate) = &cleared.cards[1] else { panic!() };
+        assert_eq!(climate.visual.shown().unwrap().rgb[0], 10, "catalog is retained as fallback");
+        machine.set_cards(cleared, &mut Vec::new());
+        assert!(machine.nest.as_ref().unwrap().card.visual.photo.0.is_none(), "own card clears a removed photo");
+        ui.set_alert(br#"{"id":"delivery","title":"Package arrived","artwork":"sonos","picture":"camera.porch"}"#)
+            .unwrap();
+        let held = ui.alert.lock().unwrap();
+        let notification = held.1.as_ref().unwrap();
+        assert!(notification.visual.art.0.is_some(), "notifications resolve catalog artwork");
+        assert_eq!(notification.picture.as_deref(), Some("camera.porch"), "camera picture keeps its own key");
+    }
+
+    #[test]
+    fn each_display_preset_round_trips_without_aliasing_another() {
+        let ui = Ui::default();
+        for theme in paint::Theme::ALL {
+            assert_eq!(UiTheme::parse(theme.name()), Some(theme));
+            assert_eq!(UiTheme::kept(theme.storage()), theme);
+            ui.set_theme(theme.name()).unwrap();
+            assert_eq!(ui.theme_order.lock().unwrap().take(), Some(theme));
+            ui.actual_theme.store(theme as u8, std::sync::atomic::Ordering::Release);
+            assert_eq!(ui.theme_name(), theme.name());
+        }
+        assert_eq!(UiTheme::kept("fledge"), paint::Theme::Fledge);
+        assert_eq!(UiTheme::kept("an unknown preset"), paint::Theme::Fledge);
+        assert!(ui.set_theme("an unknown preset").is_err());
+    }
+
+    #[test]
     fn a_battery_face_s_picture_joins_it_see_through() {
         let ui = Ui::default();
         let battery = r#"{"layout":"battery","battery":{"label":"Car","level":64,"picture":"battery:glance"}}"#;
@@ -4428,6 +4498,7 @@ mod shots {
             "fan_modes":["auto","low","high"],"fan_mode":"auto"}]}"#).unwrap();
         let [Card::Climate(ac)] = &ac.cards[..] else { panic!() };
         let modes = model::OptionsCard {
+            visual: Default::default(),
             id: ac.id.clone(),
             name: format!("{} · {}", ac.name, ClimateChoice::Mode.title()),
             icon: String::new(),
@@ -4590,6 +4661,7 @@ mod shots {
             }
         }
         let lamp = model::LightsCard {
+            visual: Default::default(),
             name: "Reading Lamp".into(),
             icon: String::new(),
             lights: vec![lights.lights[0].clone()],
@@ -4597,6 +4669,7 @@ mod shots {
         };
         save(&screens::draw(&fonts, &Screen::LightsCard { card: &lamp }, None), &format!("{out}/1b-lamp.png"));
         let scene = model::ActionCard {
+            visual: Default::default(),
             id: "scene.goodnight".into(),
             name: "Goodnight".into(),
             icon: "mdi:weather-night".into(),
@@ -4625,6 +4698,7 @@ mod shots {
             alpha: None,
         });
         let camera = model::CameraCard {
+            visual: Default::default(),
             id: "camera.front_door".into(),
             name: "Front door".into(),
             icon: String::new(),
@@ -4648,6 +4722,7 @@ mod shots {
         };
         save(&screens::draw(&fonts, &Screen::Alert { alert: &ring }, None), &format!("{out}/a5-doorbell.png"));
         let boost = model::OptionsCard {
+            visual: Default::default(),
             id: "select.hot_water_boost".into(),
             name: "Hot water boost".into(),
             icon: "mdi:water-boiler".into(),
@@ -4660,6 +4735,7 @@ mod shots {
             &format!("{out}/b2-option-list.png"),
         );
         let sources = OptionsCard {
+            visual: Default::default(),
             id: "media_player.office_monitor".into(),
             name: format!("Office Monitor · {}", tr!("menu.source")),
             icon: String::new(),
@@ -4671,6 +4747,7 @@ mod shots {
             &format!("{out}/b3-media-sources.png"),
         );
         let blind = model::CoverCard {
+            visual: Default::default(),
             id: "cover.blind".into(),
             name: "Bedroom blind".into(),
             icon: String::new(),
@@ -4686,6 +4763,7 @@ mod shots {
             &format!("{out}/b4-cover-set.png"),
         );
         let group = model::LightsCard {
+            visual: Default::default(),
             name: "Bedroom Lights".into(),
             icon: String::new(),
             lights: vec![lights.lights[2].clone()],
@@ -4728,6 +4806,7 @@ mod shots {
             &format!("{out}/f3-face-switch.png"),
         );
         let alarm = |state: &str, code: Option<&str>, delay: Option<model::AlarmDelay>| model::AlarmCard {
+            visual: Default::default(),
             id: "alarm_control_panel.house".into(),
             name: "House alarm".into(),
             icon: String::new(),
@@ -5164,7 +5243,7 @@ mod shots {
             &format!("{out}/t9-eco-set.png"),
         );
         save(
-            &screens::draw(&fonts, &Screen::ThemePick { fledge: true, aurora: false }, None),
+            &screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Fledge }, None),
             &format!("{out}/t10-theme.png"),
         );
         let cold = state(serde_json::json!({"action": "heating", "target": 22.0, "current_temperature": 19.5,

@@ -114,29 +114,58 @@ impl Fonts {
     }
 }
 
-/// How the screens look: the Nest's own, or Porcelain's light surfaces.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The complete display preset; stored by ID so presets cannot alias each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum Theme {
-    Nest,
-    Fledge,
-    Aurora,
+    Nest = 1,
+    Fledge = 2,
+    Aurora = 3,
+    Cobalt = 4,
+    Juniper = 5,
+    Ember = 6,
 }
 
-static THEME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static AURORA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+impl Theme {
+    pub const ALL: [Self; 6] = [Self::Nest, Self::Fledge, Self::Aurora, Self::Cobalt, Self::Juniper, Self::Ember];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Nest => "Nest",
+            Self::Fledge => "Porcelain",
+            Self::Aurora => "Aurora",
+            Self::Cobalt => "Cobalt",
+            Self::Juniper => "Juniper",
+            Self::Ember => "Ember",
+        }
+    }
+
+    pub fn at(index: usize) -> Self {
+        Self::ALL[index.min(Self::ALL.len() - 1)]
+    }
+
+    pub fn index(self) -> usize {
+        self as usize - 1
+    }
+}
+
+static THEME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(Theme::Nest as u8);
 
 pub fn set_theme(theme: Theme) {
-    AURORA.store(theme == Theme::Aurora, std::sync::atomic::Ordering::Relaxed);
-    THEME.store(theme != Theme::Nest, std::sync::atomic::Ordering::Relaxed);
+    THEME.store(theme as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn theme() -> Theme {
+    Theme::at(THEME.load(std::sync::atomic::Ordering::Relaxed).saturating_sub(1) as usize)
 }
 
 pub fn fledge() -> bool {
-    THEME.load(std::sync::atomic::Ordering::Relaxed)
+    theme() != Theme::Nest
 }
 
-/// Aurora shares the custom card layouts, with its own colourful surfaces.
-pub fn aurora() -> bool {
-    AURORA.load(std::sync::atomic::Ordering::Relaxed)
+/// Dark custom presets share outlined chips and light foreground accents.
+pub fn dark() -> bool {
+    matches!(theme(), Theme::Aurora | Theme::Cobalt | Theme::Ember)
 }
 
 /// Porcelain's shared palette. Explicit surfaces are distinct from WHITE,
@@ -185,19 +214,21 @@ pub fn face(background: [u8; 3]) -> Canvas {
     if !fledge() {
         return canvas(background);
     }
-    type Key = ([u8; 3], bool, u32, bool);
+    type Key = ([u8; 3], bool, u32, Theme);
     static FACES: std::sync::Mutex<Vec<(Key, Canvas)>> = std::sync::Mutex::new(Vec::new());
     let key = (
         background,
         PANEL.load(std::sync::atomic::Ordering::Relaxed),
         if PANEL.load(std::sync::atomic::Ordering::Relaxed) { side() } else { preview_side() },
-        aurora(),
+        theme(),
     );
     let mut faces = FACES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, face)) = faces.iter().find(|(k, _)| *k == key) {
         return face.clone();
     }
-    let p = if aurora() {
+    let p = if matches!(theme(), Theme::Cobalt | Theme::Juniper | Theme::Ember) {
+        material_face(background)
+    } else if theme() == Theme::Aurora {
         aurora_face(background)
     } else {
         let mut p = canvas(SURFACE);
@@ -215,6 +246,69 @@ pub fn face(background: [u8; 3]) -> Canvas {
         faces.remove(0);
     }
     faces.push((key, p.clone()));
+    p
+}
+
+/// The reviewed diagonal color travel and light pools, evaluated only on cache misses.
+fn material_face(background: [u8; 3]) -> Canvas {
+    type Stop = (f32, [u8; 3]);
+    type Light = ([u8; 3], f32, f32, f32, f32);
+    let (stops, lights, state): (&[Stop], &[Light], f32) = match theme() {
+        Theme::Cobalt => (
+            &[
+                (0.0, [24, 94, 196]),
+                (0.26, [22, 70, 169]),
+                (0.56, [19, 48, 133]),
+                (0.80, [29, 30, 107]),
+                (1.0, [16, 24, 77]),
+            ],
+            &[([79, 184, 255], 50.0, 80.0, 300.0, 0.20), ([49, 159, 255], 430.0, 380.0, 300.0, 0.45)],
+            0.045,
+        ),
+        Theme::Juniper => (
+            &[
+                (0.0, [255, 247, 214]),
+                (0.24, [239, 242, 215]),
+                (0.50, [219, 234, 208]),
+                (0.78, [180, 208, 174]),
+                (1.0, [132, 181, 148]),
+            ],
+            &[([255, 213, 129], 70.0, 80.0, 300.0, 0.21), ([58, 135, 104], 450.0, 390.0, 240.0, 0.20)],
+            0.025,
+        ),
+        Theme::Ember => (
+            &[
+                (0.0, [88, 26, 87]),
+                (0.28, [72, 22, 65]),
+                (0.52, [51, 23, 48]),
+                (0.74, [97, 39, 49]),
+                (1.0, [120, 54, 35]),
+            ],
+            &[([203, 63, 132], 80.0, 90.0, 330.0, 0.30), ([255, 150, 65], 440.0, 400.0, 280.0, 0.30)],
+            0.045,
+        ),
+        _ => unreachable!("only material presets call material_face"),
+    };
+    let mut p = canvas(ui_colour(SURFACE));
+    let scale = p.scale();
+    for y in 0..p.side {
+        for x in 0..p.side {
+            let progress = ((x as f32 + y as f32 + 1.0) / scale / (2.0 * SIZE as f32)).clamp(0.0, 1.0);
+            let pair = stops.windows(2).find(|pair| progress <= pair[1].0).unwrap_or(&stops[stops.len() - 2..]);
+            let t = ((progress - pair[0].0) / (pair[1].0 - pair[0].0)).clamp(0.0, 1.0);
+            let rgb = [0, 1, 2]
+                .map(|k| (pair[0].1[k] as f32 + (pair[1].1[k] as f32 - pair[0].1[k] as f32) * t).round() as u8);
+            let rgb = p.rgb(rgb);
+            let at = p.at(x, y);
+            p.pixmap.data_mut()[at..at + 3].copy_from_slice(&rgb);
+        }
+    }
+    for &(color, x, y, radius, strength) in lights {
+        glow(&mut p, color, x, y, radius, strength);
+    }
+    if background != BLACK {
+        glow(&mut p, ui_colour(background), 240.0, 310.0, 270.0, state);
+    }
     p
 }
 
@@ -333,26 +427,96 @@ pub fn ui_colour(c: [u8; 3]) -> [u8; 3] {
         [230, 233, 238] => INK,
         other => other,
     };
-    if !aurora() {
-        return c;
-    }
-    match c {
-        INK => [242, 246, 255],
-        MUTED => [155, 177, 209],
-        SURFACE => [13, 18, 42],
-        SURFACE_CARD => [28, 40, 72],
-        SURFACE_MIST => [20, 31, 62],
-        BORDER => [66, 87, 127],
-        ACCENT_LIGHT => [44, 231, 205],
-        ACCENT_MEDIA => [173, 139, 255],
-        ACCENT_CLIMATE => [255, 168, 120],
-        ACCENT_COOL => [90, 169, 255],
-        ACCENT_SECURITY => [118, 237, 183],
-        ACCENT_COVER => [103, 173, 255],
-        ACCENT_FAN => [75, 219, 247],
-        ACCENT_SCENE => [245, 136, 207],
-        other => other,
-    }
+    let palette: [[u8; 3]; 15] = match theme() {
+        Theme::Cobalt => [
+            [249, 248, 239],
+            [221, 234, 250],
+            [24, 64, 140],
+            [31, 73, 146],
+            [27, 74, 151],
+            [84, 125, 188],
+            [162, 237, 216],
+            [226, 202, 255],
+            [255, 207, 151],
+            [176, 225, 255],
+            [180, 237, 198],
+            [191, 222, 255],
+            [169, 236, 239],
+            [255, 203, 229],
+            [255, 187, 196],
+        ],
+        Theme::Juniper => [
+            [29, 54, 46],
+            [35, 64, 47],
+            [233, 239, 224],
+            [247, 248, 236],
+            [211, 225, 205],
+            [176, 196, 175],
+            [28, 83, 64],
+            [84, 66, 107],
+            [116, 57, 34],
+            [35, 76, 113],
+            [31, 83, 58],
+            [40, 79, 88],
+            [25, 82, 78],
+            [103, 60, 85],
+            [131, 41, 51],
+        ],
+        Theme::Ember => [
+            [255, 239, 224],
+            [244, 218, 195],
+            [38, 22, 33],
+            [67, 39, 47],
+            [61, 31, 39],
+            [112, 71, 76],
+            [151, 218, 183],
+            [224, 177, 225],
+            [255, 177, 114],
+            [153, 202, 241],
+            [159, 220, 183],
+            [180, 198, 230],
+            [147, 213, 211],
+            [245, 176, 179],
+            [255, 135, 153],
+        ],
+        Theme::Aurora => [
+            [242, 246, 255],
+            [155, 177, 209],
+            [13, 18, 42],
+            [28, 40, 72],
+            [20, 31, 62],
+            [66, 87, 127],
+            [44, 231, 205],
+            [173, 139, 255],
+            [255, 168, 120],
+            [90, 169, 255],
+            [118, 237, 183],
+            [103, 173, 255],
+            [75, 219, 247],
+            [245, 136, 207],
+            [255, 103, 137],
+        ],
+        _ => return c,
+    };
+    let index = match c {
+        INK => 0,
+        MUTED => 1,
+        SURFACE => 2,
+        SURFACE_CARD => 3,
+        SURFACE_MIST => 4,
+        BORDER => 5,
+        ACCENT_LIGHT => 6,
+        ACCENT_MEDIA => 7,
+        ACCENT_CLIMATE => 8,
+        ACCENT_COOL => 9,
+        ACCENT_SECURITY => 10,
+        ACCENT_COVER => 11,
+        ACCENT_FAN => 12,
+        ACCENT_SCENE => 13,
+        [255, 59, 59] | [178, 65, 81] => 14,
+        _ => return c,
+    };
+    palette[index]
 }
 
 static PANEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .const import CHOICES, OWN_LIMITS, RUN, SWITCHED
+from .const import CHOICES, OWN_LIMITS, READ_ONLY, RUN, SWITCHED
 
 # Colour modes with colours to choose, beyond a white's warmth.
 COLOUR_MODES = ("hs", "rgb", "rgbw", "rgbww", "xy")
@@ -220,6 +220,21 @@ def _icon(state: State) -> str:
         "sensor": "mdi:gauge",
         "binary_sensor": "mdi:checkbox-marked-circle-outline",
         "weather": "mdi:weather-partly-cloudy",
+        "vacuum": "mdi:robot-vacuum",
+        "water_heater": "mdi:water-boiler",
+        "person": "mdi:account-marker",
+        "device_tracker": "mdi:map-marker",
+        "remote": "mdi:remote",
+        "calendar": "mdi:calendar",
+        "todo": "mdi:format-list-checks",
+        "valve": "mdi:valve",
+        "humidifier": "mdi:air-humidifier",
+        "siren": "mdi:alarm-light",
+        "update": "mdi:update",
+        "event": "mdi:calendar-clock",
+        "number": "mdi:counter",
+        "input_number": "mdi:counter",
+        "counter": "mdi:counter",
     }.get(domain, "mdi:gesture-tap-button")
 
 
@@ -646,7 +661,7 @@ def card(
     no fan card (before protocol 19): a fan is a switch's card, as it was."""
     domain = _domain(state.entity_id)
     own = (limits or {}).get(state.entity_id)
-    if domain in ("sensor", "binary_sensor", "weather"):
+    if domain in READ_ONLY:
         return telemetry(state)
     if domain == "lock":
         available = state.state not in ("unavailable", "unknown", "jammed", "locking", "unlocking")
@@ -800,7 +815,7 @@ def named(card: dict[str, Any], name: str | None) -> dict[str, Any]:
     card = {**card, "name": name}
     if card.get("kind") == "lights" and len(card.get("lights") or []) == 1:
         card["lights"] = [{**card["lights"][0], "name": name}, *card["lights"][1:]]
-    if card.get("kind") == "face" and _domain(str(card.get("id") or "")) in ("sensor", "binary_sensor", "weather"):
+    if card.get("kind") == "face" and _domain(str(card.get("id") or "")) in READ_ONLY:
         glance = card.get("glance") or {}
         if isinstance(glance.get("big"), Mapping):
             card["glance"] = {**glance, "big": {**glance["big"], "label": str(name)[:40]}}

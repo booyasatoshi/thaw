@@ -101,6 +101,27 @@ SWITCHED = ("light", "switch", "fan", "input_boolean")
 RUN = {"scene": "turn_on", "script": "turn_on", "button": "press", "input_button": "press"}
 # A choice of options, and covers set part open.
 CHOICES = ("select", "input_select")
+# Display-only entities never inherit a light's switching commands.
+READ_ONLY = (
+    "sensor",
+    "binary_sensor",
+    "weather",
+    "vacuum",
+    "water_heater",
+    "person",
+    "device_tracker",
+    "remote",
+    "calendar",
+    "todo",
+    "valve",
+    "humidifier",
+    "siren",
+    "update",
+    "event",
+    "number",
+    "input_number",
+    "counter",
+)
 DOMAINS = [
     *SWITCHED,
     "climate",
@@ -111,9 +132,7 @@ DOMAINS = [
     "cover",
     "alarm_control_panel",
     "lock",
-    "sensor",
-    "binary_sensor",
-    "weather",
+    *READ_ONLY,
 ]
 
 # The cards the thermostat shows (retained) and what it asks for.
@@ -195,7 +214,7 @@ def needs(
         return PROTOCOL_OWN_LIMITS
     if limits >= 2:
         return PROTOCOL_PUSH
-    if any(str(e).startswith((f"{FACE_DOMAIN}.", "sensor.", "binary_sensor.", "weather.")) for e in entities or []):
+    if any(str(e).startswith((f"{FACE_DOMAIN}.", *(f"{domain}." for domain in READ_ONLY))) for e in entities or []):
         return PROTOCOL_FACE
     if limits:
         return PROTOCOL_LIMITS

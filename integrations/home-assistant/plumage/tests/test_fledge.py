@@ -922,6 +922,7 @@ async def test_notifications_and_their_answers(hass: HomeAssistant, mqtt_mock) -
         "title": "Washing",
         "message": "Done",
         "icon": "",
+        "artwork": "washer",
         "timeout": 30,
         "picture": None,
     }

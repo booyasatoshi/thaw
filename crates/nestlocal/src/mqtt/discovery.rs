@@ -79,7 +79,7 @@ impl Bridge {
                 fields! {
                     "state_topic" => format!("{}/ui/theme", self.mqtt.base),
                     "command_topic" => format!("{set}ui_theme"),
-                    "options" => vec!["Aurora", "Porcelain", "Nest"],
+                    "options" => vec!["Cobalt", "Juniper", "Ember", "Aurora", "Porcelain", "Nest"],
                     "entity_category" => "config", "icon" => "mdi:palette",
                 },
             );

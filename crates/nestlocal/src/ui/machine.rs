@@ -17,6 +17,7 @@ use super::model::{
     past, AlarmCard, AlarmResult, Alert, Card, Cards, ClimateCard, ClimateChoice, Code, Command, Far, FocusCard,
     Glance, Near, Nest, Ring, Sound, Wake,
 };
+use super::paint::Theme;
 use crate::logf;
 use crate::tr;
 use crate::ui::Sensor;
@@ -555,10 +556,9 @@ pub enum Mode {
         setting: Setting,
         value: f64,
     },
-    /// Settings' Theme: Nest, Porcelain, or Aurora.
+    /// Settings' selected display preset.
     ThemePick {
-        fledge: bool,
-        aurora: bool,
+        theme: Theme,
     },
     BrightnessPick {
         automatic: bool,
@@ -708,8 +708,7 @@ pub enum Effect {
     NestDial(bool),
     /// The selected appearance, kept for the next start.
     Theme {
-        fledge: bool,
-        aurora: bool,
+        theme: Theme,
     },
     /// The Focus card's timer changed: kept, and told to Home Assistant.
     FocusChanged,
@@ -781,9 +780,8 @@ pub struct Machine {
     /// When a media player's ring last turned: its volume shows large for
     /// VOLUME_SHOWN after, its track the rest of the time.
     pub volume_at: Option<Instant>,
-    /// The Fledge theme rather than the Nest's.
-    pub fledge: bool,
-    pub aurora: bool,
+    /// The exact display preset, including its palette and material.
+    pub theme: Theme,
     /// nlclient's screen patch lets the UI hold the display at rest, its own
     /// timing putting it out (keeper.rests): the UI never hands it back but
     /// to nlclient's own screens (holds_screen).
@@ -876,8 +874,7 @@ impl Machine {
             menu_stepped: None,
             dial_offset: 0.0,
             volume_at: None,
-            fledge: false,
-            aurora: false,
+            theme: Theme::Nest,
             rests: false,
             near_at: None,
             kept_dark: false,
@@ -1065,6 +1062,8 @@ impl Machine {
     pub fn set_nest(&mut self, mut nest: Nest) {
         nest.limit(self.cards.thermostat_limits());
         nest.card.rooms = self.cards.thermostat_rooms().iter().map(|r| r.in_scale(nest.fahrenheit)).collect();
+        nest.card.visual.picture = self.cards.thermostat_picture.clone();
+        nest.card.visual.photo = self.cards.thermostat_art.clone();
         if self.nest.as_ref() != Some(&nest) {
             if nest.card.mode == "heat_cool" && matches!(self.mode, Mode::Dial { of: Dial::Nest, .. }) {
                 self.mode = Mode::Native;
@@ -1186,6 +1185,8 @@ impl Machine {
         if let Some(nest) = self.nest.as_mut() {
             nest.limit(self.cards.thermostat_limits());
             nest.card.rooms = self.cards.thermostat_rooms().iter().map(|r| r.in_scale(nest.fahrenheit)).collect();
+            nest.card.visual.picture = self.cards.thermostat_picture.clone();
+            nest.card.visual.photo = self.cards.thermostat_art.clone();
         }
         // What was just sent stands until Home Assistant has caught up.
         for (command, _) in self.expected.clone() {
@@ -2120,16 +2121,9 @@ impl Machine {
                 let rows = self.settings().len() as i32;
                 self.mode = Mode::Settings { selected: (selected as i32 + steps).clamp(0, rows - 1) as usize };
             }
-            Mode::ThemePick { fledge, aurora } => {
-                let at = if aurora {
-                    2
-                } else if fledge {
-                    1
-                } else {
-                    0
-                };
-                let selected = (at + steps).clamp(0, 2);
-                self.mode = Mode::ThemePick { fledge: selected > 0, aurora: selected == 2 };
+            Mode::ThemePick { theme } => {
+                let selected = (theme.index() as i32 + steps).clamp(0, Theme::ALL.len() as i32 - 1);
+                self.mode = Mode::ThemePick { theme: Theme::at(selected as usize) };
             }
             Mode::BrightnessPick { automatic } => {
                 let selected = (i32::from(!automatic) + steps).clamp(0, 1);
@@ -2482,12 +2476,10 @@ impl Machine {
                 let Some(&setting) = self.settings().get(selected) else { return };
                 self.choose_setting(setting, out);
             }
-            Mode::ThemePick { fledge, aurora } => {
-                // Kept: the screens in it from now on.
-                if fledge != self.fledge || aurora != self.aurora {
-                    self.fledge = fledge;
-                    self.aurora = aurora;
-                    out.push(Effect::Theme { fledge, aurora });
+            Mode::ThemePick { theme } => {
+                if theme != self.theme {
+                    self.theme = theme;
+                    out.push(Effect::Theme { theme });
                 }
                 self.mode = self.settings_at(Setting::Theme);
             }
@@ -2535,7 +2527,7 @@ impl Machine {
             match setting {
                 Setting::Done => self.go(Mode::Chooser(self.deck().len() - 1), out),
                 Setting::More => self.open_nest_settings(out),
-                Setting::Theme => self.mode = Mode::ThemePick { fledge: self.fledge, aurora: self.aurora },
+                Setting::Theme => self.mode = Mode::ThemePick { theme: self.theme },
                 _ => {}
             }
             return;
@@ -2587,7 +2579,7 @@ impl Machine {
                 out.push(Effect::NestDial(self.nest_dial));
                 self.dirty = true;
             }
-            Setting::Theme => self.mode = Mode::ThemePick { fledge: self.fledge, aurora: self.aurora },
+            Setting::Theme => self.mode = Mode::ThemePick { theme: self.theme },
             Setting::Brightness => unreachable!("handled before the thermostat state"),
             Setting::WifiAddress => {}
             Setting::Software => match nest.update {
@@ -6561,6 +6553,8 @@ mod tests {
                 Setting::Sunblock,
                 Setting::HotWaterSchedule,
                 Setting::Theme,
+                Setting::Brightness,
+                Setting::WifiAddress,
                 Setting::Scale,
                 Setting::NestDial,
                 Setting::Software,
@@ -6581,15 +6575,15 @@ mod tests {
         assert!(!rig.machine.nest.as_ref().unwrap().learning);
         rig.rows(4);
         assert!(
-            rig.press().is_empty() && rig.machine.mode == Mode::ThemePick { fledge: false, aurora: false },
-            "the two themes"
+            rig.press().is_empty() && rig.machine.mode == Mode::ThemePick { theme: Theme::Nest },
+            "the display preset chooser"
         );
         rig.rows(1);
-        assert_eq!(rig.machine.mode, Mode::ThemePick { fledge: true, aurora: false });
-        assert_eq!(rig.press(), vec![Effect::Theme { fledge: true, aurora: false }], "Fledge's kept");
-        assert!(rig.machine.fledge);
+        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Fledge });
+        assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Fledge }], "Fledge's kept");
+        assert_eq!(rig.machine.theme, Theme::Fledge);
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 6 }, "back on its row");
-        rig.rows(2);
+        rig.rows(4);
         assert_eq!(rig.press(), vec![Effect::NestDial(true)]);
         assert!(rig.machine.nest_dial);
         rig.rows(1);
@@ -6599,6 +6593,23 @@ mod tests {
         rig.rows(9);
         rig.press();
         assert_eq!(rig.machine.mode, Mode::Chooser(4), "Done: the cards, on Settings");
+    }
+
+    #[test]
+    fn all_six_theme_presets_are_reachable_and_bounded_on_the_ring() {
+        let mut rig = nest_rig();
+        rig.machine.mode = Mode::ThemePick { theme: Theme::Nest };
+        for theme in Theme::ALL.into_iter().skip(1) {
+            rig.rows(1);
+            assert_eq!(rig.machine.mode, Mode::ThemePick { theme });
+        }
+        rig.rows(99);
+        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Ember });
+        assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Ember }]);
+        assert_eq!(rig.machine.theme, Theme::Ember);
+        rig.machine.mode = Mode::ThemePick { theme: Theme::Ember };
+        rig.rows(-99);
+        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Nest });
     }
 
     #[test]
@@ -7107,7 +7118,15 @@ mod tests {
         assert!(!rig.machine.deck().contains(&Slot::Thermostat));
         assert_eq!(
             rig.machine.settings(),
-            vec![Setting::Theme, Setting::Scale, Setting::Software, Setting::More, Setting::Done]
+            vec![
+                Setting::Theme,
+                Setting::Brightness,
+                Setting::WifiAddress,
+                Setting::Scale,
+                Setting::Software,
+                Setting::More,
+                Setting::Done
+            ]
         );
         rig.machine.nest_dial = true;
         assert!(

@@ -77,6 +77,8 @@ impl Panel {
             "cards": self.enabled(), "theme_selection": self.enabled(),
             "focus": self.enabled(), "heat_control": false, "acting": false,
             "paired_sensors": true, "hot_water_demand": false,
+            "artwork": self.enabled(), "area_photos": self.enabled(),
+            "themes": ["Cobalt", "Juniper", "Ember", "Aurora", "Porcelain", "Nest"],
         })
     }
 }

@@ -32,6 +32,10 @@ const ICONS = {
   sensor: "mdi:gauge",
   binary_sensor: "mdi:checkbox-marked-circle-outline",
   weather: "mdi:weather-partly-cloudy",
+  vacuum: "mdi:robot-vacuum", water_heater: "mdi:water-boiler", person: "mdi:account-marker",
+  device_tracker: "mdi:map-marker", remote: "mdi:remote", calendar: "mdi:calendar",
+  todo: "mdi:format-list-checks", valve: "mdi:valve", humidifier: "mdi:air-humidifier",
+  siren: "mdi:alarm-light", update: "mdi:update", event: "mdi:bell", number: "mdi:numeric", counter: "mdi:counter",
 };
 const KINDS = {
   light: "Light",
@@ -53,6 +57,9 @@ const KINDS = {
   sensor: "Sensor",
   binary_sensor: "Status",
   weather: "Weather",
+  vacuum: "Vacuum", water_heater: "Water heater", person: "Person", device_tracker: "Tracker",
+  remote: "Remote", calendar: "Calendar", todo: "Shopping list", valve: "Valve", humidifier: "Humidifier",
+  siren: "Siren", update: "Update", event: "Event", number: "Number", counter: "Counter",
 };
 // What the ring does on each kind of card.
 const RING = {
@@ -133,7 +140,10 @@ const RING = {
     ["Press", "Opens the weather full screen"],
   ],
 };
-const READING_DOMAINS = new Set(["sensor", "binary_sensor", "weather"]);
+const READING_DOMAINS = new Set([
+  "sensor", "binary_sensor", "weather", "vacuum", "water_heater", "person", "device_tracker",
+  "remote", "calendar", "todo", "valve", "humidifier", "siren", "update", "event", "number", "counter",
+]);
 // What a card's ring sets that can be limited, by domain (cards.py LIMITS):
 // key, label, unit, and its widest range from the entity (else fixed).
 const LIMITS = {
@@ -586,6 +596,81 @@ const A = {
   SCENE: [245, 136, 207],
   DANGER: [255, 103, 137],
 };
+const PLUMAGE_THEMES = {
+  cobalt: {
+    name: 'Cobalt', finish: 'Blue glaze · porcelain · amber', dark: true,
+    palette: {
+      INK:[249,248,239], MUTED:[221,234,250], SURFACE:[24,64,140], CARD:[31,73,146],
+      MIST:[27,74,151], BORDER:[84,125,188], LIGHT:[162,237,216], MEDIA:[226,202,255],
+      CLIMATE:[255,207,151], COOL:[176,225,255], SECURITY:[180,237,198],
+      COVER:[191,222,255], FAN:[169,236,239], SCENE:[255,203,229], DANGER:[255,187,196]
+    }
+  },
+  juniper: {
+    name: 'Juniper', finish: 'Celadon · forest · clay', dark: false,
+    palette: {
+      INK:[29,54,46], MUTED:[35,64,47], SURFACE:[233,239,224], CARD:[247,248,236],
+      MIST:[211,225,205], BORDER:[176,196,175], LIGHT:[28,83,64], MEDIA:[84,66,107],
+      CLIMATE:[116,57,34], COOL:[35,76,113], SECURITY:[31,83,58],
+      COVER:[40,79,88], FAN:[25,82,78], SCENE:[103,60,85], DANGER:[131,41,51]
+    }
+  },
+  ember: {
+    name: 'Ember', finish: 'Smoked plum · copper · dusk', dark: true,
+    palette: {
+      INK:[255,239,224], MUTED:[244,218,195], SURFACE:[38,22,33], CARD:[67,39,47],
+      MIST:[61,31,39], BORDER:[112,71,76], LIGHT:[151,218,183], MEDIA:[224,177,225],
+      CLIMATE:[255,177,114], COOL:[153,202,241], SECURITY:[159,220,183],
+      COVER:[180,198,230], FAN:[147,213,211], SCENE:[245,176,179], DANGER:[255,135,153]
+    }
+  }
+};
+
+// Visible material gradients are shared by every screen and shared by previews and firmware.
+// The diagonal color travel is deliberate; radial highlights add depth without motion.
+const PLUMAGE_GRADIENTS = {
+  cobalt: {
+    name: 'Azure into cobalt and indigo',
+    from: [0, 0], to: [1, 1],
+    stops: [
+      [0, [24,94,196]], [.26, [22,70,169]], [.56, [19,48,133]],
+      [.80, [29,30,107]], [1, [16,24,77]]
+    ],
+    highlights: [
+      { color:[79,184,255], x:50, y:80, radius:300, strength:.20 },
+      { color:[49,159,255], x:430, y:380, radius:300, strength:.45 }
+    ],
+    stateGlow: .045
+  },
+  juniper: {
+    name: 'Warm cream into eucalyptus glaze',
+    from: [0, 0], to: [1, 1],
+    stops: [
+      [0, [255,247,214]], [.24, [239,242,215]], [.50, [219,234,208]],
+      [.78, [180,208,174]], [1, [132,181,148]]
+    ],
+    highlights: [
+      { color:[255,213,129], x:70, y:80, radius:300, strength:.21 },
+      { color:[58,135,104], x:450, y:390, radius:240, strength:.20 }
+    ],
+    stateGlow: .025
+  },
+  ember: {
+    name: 'Raspberry plum into copper light',
+    from: [0, 0], to: [1, 1],
+    stops: [
+      [0, [88,26,87]], [.28, [72,22,65]], [.52, [51,23,48]],
+      [.74, [97,39,49]], [1, [120,54,35]]
+    ],
+    highlights: [
+      { color:[203,63,132], x:80, y:90, radius:330, strength:.30 },
+      { color:[255,150,65], x:440, y:400, radius:280, strength:.30 }
+    ],
+    stateGlow: .045
+  }
+};
+
+
 const mixRgb = (from, to, amount) => from.map((value, i) => Math.round(value + (to[i] - value) * amount));
 const porcelainInk = (c, palette = P) => {
   const mapped = [
@@ -799,8 +884,9 @@ class Face {
   constructor(look = "plumage") {
     this.look = typeof look === "string" ? look : look ? "plumage" : "nest";
     this.plumage = this.look !== "nest";
-    this.aurora = this.look === "aurora";
-    this.palette = this.aurora ? A : P;
+    this.preset = PLUMAGE_THEMES[this.look] || null;
+    this.aurora = this.preset ? this.preset.dark : this.look === "aurora";
+    this.palette = this.preset?.palette || (this.aurora ? A : P);
     this.defs = [];
     this.svg = [];
     this.icons = [];
@@ -817,6 +903,22 @@ class Face {
   face(bg) {
     if (!this.plumage) {
       this.svg.push(`<rect width="480" height="480" fill="${css(bg)}"/>`);
+      return;
+    }
+    if (this.preset) {
+      const material = PLUMAGE_GRADIENTS[this.look];
+      const id = this.id();
+      const stops = material.stops
+        .map(([at, colour]) => `<stop offset="${at}" stop-color="${css(colour)}"/>`)
+        .join("");
+      this.defs.push(
+        `<linearGradient id="${id}" x1="${material.from[0]}" y1="${material.from[1]}" x2="${material.to[0]}" y2="${material.to[1]}">${stops}</linearGradient>`,
+      );
+      this.svg.push(`<rect width="480" height="480" fill="url(#${id})"/>`);
+      material.highlights.forEach((light) =>
+        this.glow(light.color, light.x, light.y, light.radius, light.strength),
+      );
+      if (!sameRgb(bg, N.BLACK)) this.glow(porcelainInk(bg, this.palette), 240, 310, 270, material.stateGlow);
       return;
     }
     if (this.aurora) {
@@ -990,11 +1092,17 @@ class Face {
 
   icon(name, cx, cy, size, c, hint = "") {
     if (name) {
-      const illustration = this.plumage ? illustrationAsset(name, hint) : null;
+      const fallback = this.plumage ? illustrationAsset(name, hint) : null;
+      const illustration = this.plumage && size >= 100 && /^[a-z0-9-]+$/.test(this.cardArtwork || "")
+        ? `${this.cardArtwork}.png`
+        : fallback;
       const state = illustration?.startsWith("weather-")
         ? { kind: "weather", powered: true, active: true, level: 100 }
         : this.artState || { kind: "device", powered: true, active: false, level: 100 };
-      this.icons.push({ name, cx, cy, size, c: this.plumage ? porcelainInk(c, this.palette) : c, illustration, state });
+      const photo = this.plumage && size >= 100 && this.roomPhoto
+        ? this.roomPhoto.image || this.roomPhoto.picture
+        : null;
+      this.icons.push({ name, cx, cy, size: photo ? 184 : size, c: this.plumage ? porcelainInk(c, this.palette) : c, illustration, fallback, photo, feathered: !!this.roomPhoto?.image, state });
     }
   }
 
@@ -1020,7 +1128,7 @@ class Face {
     const icons = this.icons
       .map((i) =>
         i.illustration
-          ? `<img class="nart asset-${i.illustration.replace(".png", "")} ${i.state.powered ? "is-on" : "is-off"} ${i.state.active ? "is-active" : ""} kind-${i.state.kind}" src="/plumage_static/artwork/${i.illustration}?v=3d-1" alt="" style="left:${r1((i.cx - i.size / 2) / 4.8)}%;top:${r1((i.cy - i.size / 2) / 4.8)}%;width:${r1(i.size / 4.8)}%;height:${r1(i.size / 4.8)}%;--art-brightness:${i.state.powered ? r1(0.72 + (Math.max(0, Math.min(100, i.state.level)) / 100) * 0.34) : 0.48};--art-saturation:${i.state.powered ? 1 : 0.4};--art-glow:${i.state.active ? 8 : 0}px;--art-glow-colour:${css(i.c, 0.25)}">`
+          ? `<img class="nart asset-${i.illustration.replace(".png", "")} ${i.photo ? "room-photo" : ""} ${i.feathered ? "photo-prepared" : ""} ${i.state.powered ? "is-on" : "is-off"} ${i.state.active ? "is-active" : ""} kind-${i.state.kind}" src="${esc(i.photo || `/plumage_static/artwork/${i.illustration}?v=20261209`)}" data-art-fallback="${esc(`/plumage_static/artwork/${i.fallback || "thermostat.png"}?v=20261209`)}" alt="" style="left:${r1((i.cx - i.size / 2) / 4.8)}%;top:${r1((i.cy - i.size / 2) / 4.8)}%;width:${r1(i.size / 4.8)}%;height:${r1(i.size / 4.8)}%;--art-brightness:${i.state.powered ? r1(0.72 + (Math.max(0, Math.min(100, i.state.level)) / 100) * 0.34) : 0.48};--art-saturation:${i.state.powered ? 1 : 0.4};--art-glow:${i.state.active ? 8 : 0}px;--art-glow-colour:${css(i.c, 0.25)}">`
           : `<ha-icon class="nicon" icon="${esc(i.name)}" style="left:${r1(i.cx / 4.8)}%;top:${r1(i.cy / 4.8)}%;--s:${r1(i.size / 4.8)};color:${css(i.c)}"></ha-icon>`,
       )
       .join("");
@@ -1131,6 +1239,8 @@ function porcelainCard(f, card, ctx = {}) {
   const P = f.palette;
   const kind = card.kind || "action";
   f.artState = artworkState(kind, card);
+  f.cardArtwork = card.artwork || card.lights?.[0]?.artwork || null;
+  f.roomPhoto = kind === "climate" ? card.area_photo || ctx.nest?.photo || null : null;
   if (kind === "media") {
     const accent = P.MEDIA;
     const playing = card.state === "playing";
@@ -1182,7 +1292,16 @@ function porcelainCard(f, card, ctx = {}) {
   let accent = P.SCENE,
     fraction = null,
     marker = null;
-  if (kind === "lights") {
+  if (kind === "reading") {
+    category = "Reading";
+    icon = card.icon || "mdi:gauge";
+    const big = card.glance?.big || {};
+    status = card.status || "Live";
+    value = big.value || "—";
+    unit = big.unit || "";
+    accent = P.LIGHT;
+    footer = card.glance?.lines?.[0]?.text || "";
+  } else if (kind === "lights") {
     const lights = card.lights || [];
     const light = lights[0] || {};
     const group = lights.length > 1;
@@ -1257,7 +1376,7 @@ function porcelainCard(f, card, ctx = {}) {
     const open = ["open", "opening"].includes(card.state);
     value = card.positionable && card.position != null ? card.position : status;
     unit = typeof value === "number" ? "%" : "";
-    secondary = unit ? "Open" : "";
+    secondary = unit ? "Open position" : "";
     fraction = alongRing(card.position ?? (open ? 100 : 0), card.position_limits);
     footer = open ? "Hold to close" : "Hold to open";
   } else if (kind === "options") {
@@ -1991,6 +2110,14 @@ const BATTERY_WORDS = [
 function glanceFace(f, g, lines, nest, now) {
   const P = f.palette;
   const layout = g.layout || "clock";
+  f.cardArtwork = g.artwork || g.big?.artwork || f.cardArtwork || null;
+  if (f.plumage && layout === "number" && f.cardArtwork) {
+    porcelainCard(f, {
+      kind: "reading", name: g.big?.label || "Reading", icon: g.icon || "mdi:gauge",
+      artwork: f.cardArtwork, glance: g,
+    });
+    return;
+  }
   const heating = nest && ["heating", "preheating"].includes(nest.action);
   // Charging fills the Nest's face, as heating does (screens.rs battery_face).
   const cell = layout === "battery" ? g.battery : null;
@@ -2253,7 +2380,9 @@ const own = (t, domain, end) => (t.own || []).find((id) => id.startsWith(`${doma
 // The card protocol that puts the thermostat anywhere (nestlocal ui::PROTOCOL).
 const ANYWHERE = 5;
 const LOOK_KEY = "plumage-panel-look";
-const DEVICE_THEMES = { aurora: "Aurora", plumage: "Porcelain", nest: "Nest" };
+const DEVICE_THEMES = {
+  cobalt: "Cobalt", juniper: "Juniper", ember: "Ember", aurora: "Aurora", plumage: "Porcelain", nest: "Nest",
+};
 const themeLook = (option) =>
   ({
     aurora: "aurora",
@@ -2262,6 +2391,9 @@ const themeLook = (option) =>
     plumage: "plumage",
     nest: "nest",
     "classic nest": "nest",
+    cobalt: "cobalt",
+    juniper: "juniper",
+    ember: "ember",
   })[
     String(option || "")
       .toLowerCase()
@@ -2309,7 +2441,7 @@ class PlumagePanel extends HTMLElement {
     this._pickers = !!customElements.get("ha-entity-picker");
     try {
       const saved = localStorage.getItem(LOOK_KEY);
-      this._look = ["nest", "aurora", "plumage"].includes(saved) ? saved : "aurora";
+      this._look = Object.hasOwn(DEVICE_THEMES, saved) ? saved : "aurora";
     } catch (_) {
       this._look = "aurora";
     }
@@ -2332,6 +2464,9 @@ class PlumagePanel extends HTMLElement {
 
   set hass(hass) {
     const first = !this._hass;
+    const registries = [hass.areas, hass.devices, hass.entities];
+    const registryChanged = this._registrySeen && registries.some((value, index) => value !== this._registrySeen[index]);
+    this._registrySeen = registries;
     this._hass = hass;
     if (first) {
       this._loadPickers();
@@ -2340,6 +2475,10 @@ class PlumagePanel extends HTMLElement {
     }
     for (const picker of this.shadowRoot.querySelectorAll("ha-entity-picker")) picker.hass = hass;
     if (!this._draft || !this._current) return;
+    if (registryChanged) {
+      this._refreshSoon();
+      return;
+    }
     const themeEntity = this._themeEntity();
     if (themeEntity && hass.states[themeEntity] !== this._seen[themeEntity]) {
       this._seen[themeEntity] = hass.states[themeEntity];
@@ -2915,6 +3054,7 @@ class PlumagePanel extends HTMLElement {
     }
     return {
       card: named,
+      photo: this._preview.thermostat_photo || card.area_photo || null,
       eco: climate?.attributes.preset_mode === "eco",
       eta,
       next,
@@ -2981,8 +3121,10 @@ class PlumagePanel extends HTMLElement {
     }
     if (!card) FACES.missing(f, this._name(id), "Not in Home Assistant, so not on the Nest");
     else if (state?.state === "unavailable") FACES.missing(f, this._name(id), "Unavailable");
-    else if (card.kind === "face" && card.glance)
+    else if (card.kind === "face" && card.glance) {
+      f.cardArtwork = card.artwork || null;
       glanceFace(f, card.glance, card.glance.lines || [], this._glanceNest(), Date.now() / 1000);
+    }
     else {
       const playing = ["playing", "paused"].includes(state?.state);
       const art =
@@ -3032,6 +3174,24 @@ class PlumagePanel extends HTMLElement {
     const content = this.shadowRoot.querySelector(".content");
     if (content) content.scrollTop = scroll;
     this._wirePickers();
+    for (const image of this.shadowRoot.querySelectorAll("img[data-art-fallback]")) {
+      const fallback = () => {
+        const url = image.dataset.artFallback;
+        if (!url) return;
+        delete image.dataset.artFallback;
+        if (image.classList.contains("room-photo")) {
+          const left = parseFloat(image.style.left) + (184 - 156) / 9.6;
+          const top = parseFloat(image.style.top) + (184 - 156) / 9.6;
+          image.style.left = `${left}%`;
+          image.style.top = `${top}%`;
+          image.style.width = image.style.height = `${156 / 4.8}%`;
+        }
+        image.classList.remove("room-photo", "photo-prepared");
+        image.src = url;
+      };
+      image.addEventListener("error", fallback, { once: true });
+      if (image.complete && image.naturalWidth === 0) fallback();
+    }
     this._restoreFocus(focus);
   }
 
@@ -3260,7 +3420,7 @@ class PlumagePanel extends HTMLElement {
     else note = "Waiting for this Nest to confirm its active theme.";
     return `<div class="theme-controls ${device.supported ? "" : "is-preview"}">
       <div class="muted small">${device.supported ? "Screen theme on this Nest" : "Preview theme · firmware update needed"}</div>
-      <div class="segs" role="group" aria-label="${device.supported ? "Screen theme on this Nest" : "Preview theme only"}">${look("aurora", "Aurora")}${look("plumage", "Porcelain")}${look("nest", "Classic Nest")}</div>
+      <div class="segs" role="group" aria-label="${device.supported ? "Screen theme on this Nest" : "Preview theme only"}">${look("cobalt", "Cobalt")}${look("juniper", "Juniper")}${look("ember", "Ember")}${look("aurora", "Aurora")}${look("plumage", "Porcelain")}${look("nest", "Classic Nest")}</div>
       <p class="preview-theme-note" role="status" aria-live="polite">${note}</p>
     </div>`;
   }
@@ -3369,7 +3529,7 @@ class PlumagePanel extends HTMLElement {
     }
     if (READING_DOMAINS.has(domain))
       return `<div class="group"><span class="chip">Read-only live reading</span>
-      <p class="muted small">${domain === "weather" ? "Shows this station’s current conditions and temperature. Add its individual sensor entities for humidity, wind, rainfall, pressure and other measurements." : "Shows the entity’s current state and unit. Each selected sensor is its own card, including Ambient Weather measurements."}</p></div>`;
+      <p class="muted small">${domain === "weather" ? "Shows this station’s current conditions and temperature. Add its individual sensor entities for humidity, wind, rainfall, pressure and other measurements." : "Shows the entity’s current state and unit. Its status follows changes in Home Assistant."}</p></div>`;
     if (domain === "lock")
       return `<div class="group"><span class="chip">Lock / Unlock</span><p class="muted small">Open this card on the Nest, then choose Lock or Unlock and press to confirm.</p></div>`;
     if (domain === "media_player") {
@@ -5597,6 +5757,9 @@ h2{font-size:16px;letter-spacing:-.2px}
 .porcelain text,.aurora text{font-variant-numeric:tabular-nums}
 .nart{position:absolute;object-fit:contain;pointer-events:none;user-select:none;--art-animation:none;animation:var(--art-animation);filter:brightness(var(--art-brightness,1)) saturate(var(--art-saturation,1)) drop-shadow(0 6px 8px rgba(0,0,0,.18)) drop-shadow(0 0 var(--art-glow,0px) var(--art-glow-colour,transparent));transition:filter .45s ease,opacity .45s ease;transform-origin:50% 75%}
 .nart.is-off{opacity:.78}
+.nart.room-photo{object-fit:cover;border-radius:50%;filter:none;opacity:1;animation:none;mask-image:radial-gradient(ellipse at center,#000 48%,rgba(0,0,0,.86) 65%,transparent 98%)}
+.nart.room-photo.photo-prepared{mask-image:none}
+.theme-controls .segs{display:flex;flex-wrap:wrap;justify-content:center;gap:2px}
 .nart.kind-light.is-active{--art-animation:light-alive 4s ease-in-out infinite alternate}
 .nart.asset-fan.is-active{--art-animation:fan-running 2.2s ease-in-out infinite alternate}
 .nart.asset-speaker.is-active{--art-animation:speaker-playing 1.6s ease-in-out infinite alternate;transform-origin:50% 55%}

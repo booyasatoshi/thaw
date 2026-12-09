@@ -812,7 +812,7 @@ async fn panel_protocol_and_actions_use_the_existing_mqtt_connection() {
     tokio::io::AsyncWriteExt::write_all(&mut connection, &[0x20, 2, 0, 0]).await.unwrap();
     let (_, protocol, retained) =
         published(&mut connection, &mut buffer, |topic, _| topic.ends_with("/ui/protocol")).await;
-    assert_eq!(protocol, b"21");
+    assert_eq!(protocol, crate::ui::PROTOCOL.to_string().as_bytes());
     assert!(retained);
     let (_, capabilities, retained) =
         published(&mut connection, &mut buffer, |topic, _| topic.ends_with("/ui/capabilities")).await;

@@ -79,6 +79,7 @@
   "common.done": "Done",
   "cover.hold_close": "Hold to close",
   "cover.hold_open": "Hold to open",
+  "cover.position": "Open position",
   "cover_state.closed": "Closed",
   "cover_state.closing": "Closing",
   "cover_state.open": "Open",

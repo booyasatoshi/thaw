@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from . import cards, faces, focus, glance
+from . import artwork, cards, faces, focus, glance
 from .config_flow import options_from, thermostats
 from .const import (
     CONF_ALARMS,
@@ -122,7 +122,7 @@ async def async_show(hass: HomeAssistant, version: str) -> None:
     would, without touching the dashboards' own resources."""
     if hass.http is None:
         return
-    version = f"{version}-controls-1"
+    version = f"{version}-artwork-1"
     if not hass.data.get(_STATIC):
         hass.data[_STATIC] = True
         await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(FRONTEND), cache_headers=False)])
@@ -177,6 +177,8 @@ def _thermostat(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "default_name": device.name if device else None,
         "sw_version": device.sw_version if device else None,
         "climate": first("climate"),
+        "thermostat_picture": "@thermostat" if running and running.photo_preview() else None,
+        "thermostat_photo": running.photo_preview() if running else None,
         "update": first("update"),
         # A native MQTT select confirms the real, persisted screen theme.
         # Match its unique ID so the user's entity renaming stays supported.
@@ -289,17 +291,38 @@ def ws_preview(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
                 get,
                 hass.config.units.temperature_unit,
             )
+            shown[entity_id] = (
+                running.decorate_card(shown[entity_id], entity_id)
+                if running
+                else artwork.decorate(
+                    shown[entity_id],
+                    entity_id,
+                    lambda entity: (
+                        artwork.resolve(entity, get(entity).state, get(entity).attributes) if get(entity) else "scene"
+                    ),
+                )
+            )
+            if running and (photo := running.photo_preview(entity_id)):
+                shown[entity_id]["area_photo"] = photo
     climate = get(msg["climate"]) if msg.get("climate") else None
+    own_card = (
+        cards.climate(climate, cards.limit_settings(msg[CONF_LIMITS]).get(OWN_LIMITS))
+        if climate is not None and climate.domain == "climate"
+        else None
+    )
+    if own_card is not None:
+        own_card["artwork"] = "thermostat"
+        if running and (photo := running.photo_preview()):
+            own_card["picture"] = "@thermostat"
+            own_card["area_photo"] = photo
     connection.send_result(
         msg["id"],
         {
             "cards": shown,
             # The Nest's own card, its ring between its limits.
-            "thermostat": (
-                cards.climate(climate, cards.limit_settings(msg[CONF_LIMITS]).get(OWN_LIMITS))
-                if climate is not None and climate.domain == "climate"
-                else None
-            ),
+            "thermostat": own_card,
+            "thermostat_picture": "@thermostat" if running and running.photo_preview() else None,
+            "thermostat_photo": running.photo_preview() if running else None,
             # The Nest's own card's rooms, as the Nest gets them (thermostat_rooms).
             "thermostat_rooms": cards.rooms(
                 cards.room_settings(msg[CONF_ROOMS]).get(OWN_LIMITS), get, hass.config.units.temperature_unit

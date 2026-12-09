@@ -9,8 +9,41 @@ use crate::{locale, tr};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// Shared entity artwork and optional feathered area photograph. Pictures are
+/// referenced by retained MQTT key; decoded pixels are attached in Ui::snapshot.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Visual {
+    #[serde(default)]
+    pub artwork: Option<String>,
+    #[serde(default)]
+    pub picture: Option<String>,
+    #[serde(skip)]
+    pub art: Pic,
+    #[serde(skip)]
+    pub photo: Pic,
+}
+
+impl Visual {
+    pub fn catalog_key(&self) -> Option<String> {
+        let slug = self.artwork.as_deref()?.trim();
+        (!slug.is_empty()
+            && slug.len() <= 80
+            && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+        .then(|| format!("@artwork/{slug}"))
+    }
+
+    /// Area photos win over catalog artwork; missing data keeps the normal fallback.
+    pub fn shown(&self) -> Option<&Arc<Art>> {
+        self.photo.0.as_ref().or(self.art.0.as_ref())
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Cards {
+    #[serde(default)]
+    pub thermostat_picture: Option<String>,
+    #[serde(skip)]
+    pub thermostat_art: Pic,
     #[serde(default)]
     pub cards: Vec<Card>,
     /// What the thermostat wakes to: "chooser" (the default), "thermostat",
@@ -111,6 +144,8 @@ pub enum Near {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Glance {
+    #[serde(flatten)]
+    pub visual: Visual,
     /// Home Assistant's time zone, seconds east of UTC.
     #[serde(default)]
     pub offset: i64,
@@ -527,8 +562,29 @@ pub enum Card {
     Unknown,
 }
 
+impl Card {
+    pub fn visual_mut(&mut self) -> Option<&mut Visual> {
+        Some(match self {
+            Self::Lights(c) => &mut c.visual,
+            Self::Climate(c) => &mut c.visual,
+            Self::Media(c) => &mut c.visual,
+            Self::Action(c) => &mut c.visual,
+            Self::Camera(c) => &mut c.visual,
+            Self::Options(c) => &mut c.visual,
+            Self::Cover(c) => &mut c.visual,
+            Self::Alarm(c) => &mut c.visual,
+            Self::Face(c) => &mut c.visual,
+            Self::Focus(c) => &mut c.visual,
+            Self::Fan(c) => &mut c.visual,
+            Self::Unknown => return None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ActionCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -542,6 +598,8 @@ pub struct ActionCard {
 /// a long press does while it's open.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct FaceCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -562,6 +620,8 @@ pub struct FaceCard {
 /// ("three", "one" or "off").
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct FocusCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -652,6 +712,8 @@ impl FaceAction {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct OptionsCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -665,6 +727,8 @@ pub struct OptionsCard {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct CoverCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -702,6 +766,8 @@ impl CoverCard {
 /// `speeds` set: each click jumps one stop. Not speedable: on or off only.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct FanCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -851,6 +917,8 @@ pub fn past<T: PartialOrd>(value: T, [low, high]: [T; 2]) -> i8 {
 /// adds its delay's length, the sensors that set it off, and arming anyway.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct AlarmCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -984,6 +1052,8 @@ impl std::fmt::Debug for Code {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct CameraCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -1002,6 +1072,8 @@ pub struct CameraCard {
 /// over whatever shows, until pressed, dismissed or `timeout` seconds pass.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Alert {
+    #[serde(flatten)]
+    pub visual: Visual,
     /// Its tag, in what the thermostat says back of it.
     pub id: String,
     #[serde(default)]
@@ -1084,6 +1156,8 @@ impl Alert {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct LightsCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -1097,6 +1171,8 @@ pub struct LightsCard {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Light {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,
@@ -1137,6 +1213,8 @@ pub struct Light {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct ClimateCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     /// Home Assistant's display unit; values remain in the entity's scale.
     #[serde(default)]
@@ -1636,6 +1714,8 @@ fn temp_step() -> f64 {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct MediaCard {
+    #[serde(flatten)]
+    pub visual: Visual,
     pub id: String,
     #[serde(default)]
     pub name: String,

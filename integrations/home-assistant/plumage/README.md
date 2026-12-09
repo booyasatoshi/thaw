@@ -1,7 +1,7 @@
 # Plumage for Home Assistant
 
 This optional companion puts Home Assistant controls on a Nest running Thaw's
-panel extension. It includes Porcelain and Aurora previews, device artwork,
+panel extension. It includes Porcelain, Aurora, Cobalt, Juniper and Ember previews, shared device artwork,
 media power controls, door lock actions, light colour controls, and sensor,
 weather and status cards.
 
@@ -21,12 +21,35 @@ has panel support enabled. Connect both to the same MQTT broker.
    the Nest, or accept its MQTT discovery entry.
 4. Open **Plumage** in the sidebar to select and arrange cards.
 
-This bundled directory is installed manually. Adding the Thaw repository to HACS does not install a
-component nested inside this directory.
+Add `booyasatoshi/plumage` as an Integration custom repository in HACS to install
+Plumage, or copy the component manually as described above.
 
 A theme button controls the physical Nest only when its MQTT **Display theme**
 selector is available. Otherwise, it changes the preview and says so. The
 confirmed device state determines which theme is active.
+
+## Artwork and room photos
+
+All Plumage themes share a dimensional artwork catalogue. The integration
+chooses an image from the entity's domain, device class, icon, name and device
+metadata. Doors, gates, garage doors and curtains use open or closed images
+that follow their state. Solar measurements, appliances, networking devices,
+weather warnings and notifications have specific artwork where recognized.
+Unrecognized entities keep a generic image or their Home Assistant icon.
+
+The thermostat's own card uses its Home Assistant area's photo when available.
+Entity area assignments take priority over device assignments. An unassigned
+Nest, or an assigned area without a usable image, keeps the Nest artwork.
+The photo is cropped square and feathered into a
+transparent circular edge, so it blends into every theme. Removing or replacing
+the area photo updates the card automatically. Room photos remain on the local
+HA/MQTT connection and are never included in this repository.
+
+Read-only cards also support vacuums, people and trackers, water heaters,
+remotes, calendars, shopping lists, valves, humidifiers, sirens and other
+status entities. Displaying these cards does not add device control actions.
+Thaw protocol 22 adds the new device themes and artwork/photo references;
+older firmware continues using its existing screens and embedded images.
 
 ## Replace an existing Fledge installation
 
@@ -91,7 +114,7 @@ to the entities selected for the Nest and the services supported by their cards.
 
 ## Development
 
-From this directory:
+From the repository root:
 
 ```sh
 python3.14 -m venv .venv
@@ -99,6 +122,7 @@ python3.14 -m venv .venv
 .venv/bin/pytest -q
 node --check custom_components/plumage/frontend/plumage-panel.js
 node --check custom_components/plumage/frontend/plumage-schedule-card.js
+node tests/frontend_artwork_test.cjs
 ```
 
 The JavaScript modules have no build step. The tests exercise the integration
@@ -109,5 +133,5 @@ against Home Assistant with a mocked MQTT transport.
 Based on [Fledge Home Assistant](https://github.com/sysmoon14/fledge-homeassistant)
 at commit `2fc3bbda351d78e743b9a9156d4b2adb55b9ef7d`, with the project's panel,
 controls and theme changes. Fledge was created by sysmoon14. The original
-GPL-3.0 [licence](LICENSE) is retained. Font and Meteocons notices remain beside
+GPL-3.0 [licence](../LICENSE) is retained. Font and Meteocons notices remain beside
 the corresponding assets in `custom_components/plumage/frontend`.

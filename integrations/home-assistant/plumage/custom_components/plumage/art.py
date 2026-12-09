@@ -9,6 +9,40 @@ from io import BytesIO
 # display; nestlocal takes up to 480).
 SIZE = 168
 SCREEN = 480
+AREA_SIZE = 256
+
+
+def area_photo(data: bytes, size: int = AREA_SIZE) -> bytes | None:
+    """A room photograph with a soft circular alpha edge, without a plate.
+
+    Keep the centre opaque and blend the outer 24% smoothly into any theme.
+    EXIF orientation is applied before cropping; existing alpha is retained.
+    """
+    try:
+        from PIL import Image, ImageChops, ImageOps
+    except ImportError:
+        return None
+    try:
+        with Image.open(BytesIO(data)) as image:
+            image.draft("RGB", (size, size))
+            fitted = ImageOps.fit(
+                ImageOps.exif_transpose(image).convert("RGBA"), (size, size), Image.Resampling.LANCZOS
+            )
+        radius = (size - 1) / 2
+        values = []
+        for y in range(size):
+            for x in range(size):
+                distance = ((x - radius) ** 2 + (y - radius) ** 2) ** 0.5 / radius
+                t = max(0.0, min(1.0, (distance - 0.76) / 0.24))
+                values.append(round(255 * (1 - t * t * (3 - 2 * t))))
+        mask = Image.new("L", (size, size))
+        mask.putdata(values)
+        fitted.putalpha(ImageChops.multiply(fitted.getchannel("A"), mask))
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+    out = BytesIO()
+    fitted.save(out, "PNG", optimize=True)
+    return out.getvalue()
 
 
 def thumbnail(data: bytes, size: int = SIZE) -> bytes | None:

@@ -264,9 +264,14 @@ fn ui_film() {
         }
         cards
     };
-    let scene =
-        model::ActionCard { id: "scene.goodnight".into(), name: "Goodnight".into(), icon: "mdi:weather-night".into() };
+    let scene = model::ActionCard {
+        visual: Default::default(),
+        id: "scene.goodnight".into(),
+        name: "Goodnight".into(),
+        icon: "mdi:weather-night".into(),
+    };
     let blind = model::CoverCard {
+        visual: Default::default(),
         id: "cover.blind".into(),
         name: "Bedroom blind".into(),
         icon: String::new(),
@@ -423,9 +428,9 @@ fn ui_film() {
             film.turn(&fonts, &heating, 0, 6, 8);
             film.hold(16);
             film.zoom(&fonts, &heating, 6, zoom::zoomed(), 1.0);
-            film.fade(&device::frame(screens::draw(&fonts, &Screen::ThemePick { fledge: true, aurora: false }, None)));
+            film.fade(&device::frame(screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Fledge }, None)));
             film.hold(40);
-            film.show(&device::frame(screens::draw(&fonts, &Screen::ThemePick { fledge: false, aurora: false }, None)));
+            film.show(&device::frame(screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Nest }, None)));
             film.hold(40);
         } else {
             let heating = deck(&fonts, 85, 23.0, 52, 22.5);

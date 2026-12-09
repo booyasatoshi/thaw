@@ -568,7 +568,7 @@ pub mod tests {
             assert_eq!((header.manufacturer, header.image_type, header.version), (0x10D6, product(device), version));
             assert_eq!(header.total as usize, image.len());
             assert_eq!(read_zigbee(image, 65).unwrap(), bundle, "{device} over Zigbee");
-            let url = format!("https://github.com/unfr0zen/unfr0zen/releases/download/v0.6.0-rc2/{name}");
+            let url = format!("https://github.com/booyasatoshi/thaw/releases/download/v0.6.0-rc2/{name}");
             assert_eq!(package_url(&image[..ZIGBEE_HEAD.min(image.len())]), Some(Some(url.clone())));
             // Zigbee2MQTT's index entry for it.
             assert_eq!(entry["url"], url);

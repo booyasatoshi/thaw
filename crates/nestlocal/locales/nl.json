@@ -79,6 +79,7 @@
   "common.done": "Klaar",
   "cover.hold_close": "Houd ingedrukt om te sluiten",
   "cover.hold_open": "Houd ingedrukt om te openen",
+  "cover.position": "Openstand",
   "cover_state.closed": "Dicht",
   "cover_state.closing": "Gaat dicht",
   "cover_state.open": "Open",
