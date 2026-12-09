@@ -21,12 +21,14 @@
 
 pub(crate) mod fetch;
 pub(crate) mod package;
+mod progress;
 pub(crate) mod scratch;
+pub use progress::Progress;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -78,6 +80,8 @@ pub struct Updates {
     installing: AtomicBool,
     offline_said: AtomicBool,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    progress: Mutex<(Progress, Instant)>,
+    progress_store: PathBuf,
 }
 
 /// The version in VERSION_FILE's "unfr0zen VERSION".
@@ -231,9 +235,15 @@ impl Updates {
     pub fn new(device: &'static str, releases: &str, store: &Path) -> Arc<Updates> {
         // A download a restart cut short.
         let _ = std::fs::remove_file(DOWNLOAD);
+        let installed = std::fs::read_to_string(VERSION_FILE).ok().as_deref().and_then(installed);
+        let progress_store = store.with_extension("progress.json");
+        let progress = Progress::load(&progress_store, installed.as_deref());
+        if progress.phase != "idle" {
+            progress.save(&progress_store);
+        }
         Arc::new(Updates {
             device,
-            installed: std::fs::read_to_string(VERSION_FILE).ok().as_deref().and_then(installed),
+            installed,
             can_install: Path::new(engine()).is_file(),
             releases: releases.to_string(),
             store: store.to_path_buf(),
@@ -241,6 +251,8 @@ impl Updates {
             installing: AtomicBool::new(false),
             offline_said: AtomicBool::new(false),
             on_change: OnceLock::new(),
+            progress: Mutex::new((progress, Instant::now())),
+            progress_store,
         })
     }
 
@@ -273,13 +285,65 @@ impl Updates {
     /// The update entity's state.
     pub fn state(&self) -> Value {
         let latest = self.latest.lock().unwrap().clone();
+        let progress = self.progress();
         json!({
             "installed_version": self.installed,
             // Unknown until a check answers.
             "latest_version": latest.as_ref().map(|r| latest_version(self.installed.as_deref(), &r.version)),
             "release_url": latest.and_then(|r| r.url),
             "in_progress": self.installing.load(Ordering::Relaxed),
+            "update_percentage": if progress.phase == "downloading" { progress.download_percent } else { None },
         })
+    }
+
+    /// Rich telemetry stays separate from HA's strict MQTT update schema.
+    pub fn progress(&self) -> Progress {
+        let mut progress = self.progress.lock().unwrap().0.clone();
+        progress.reported_at = progress::now();
+        progress
+    }
+
+    fn phase(&self, phase: &str, detail: &str, target: Option<&str>) {
+        {
+            let mut held = self.progress.lock().unwrap();
+            let progress = &mut held.0;
+            progress.phase = phase.into();
+            progress.detail = Some(detail.chars().take(160).collect());
+            progress.updated_at = progress::now();
+            if let Some(target) = target {
+                progress.target_version = Some(target.chars().take(64).collect());
+            }
+            progress.save(&self.progress_store);
+            held.1 = Instant::now();
+        }
+        self.changed();
+    }
+
+    fn received(&self, received: usize, total: Option<usize>) {
+        let announce = {
+            let mut held = self.progress.lock().unwrap();
+            let progress = &mut held.0;
+            if progress.bytes_received != received as u64 || progress.total_bytes != total.map(|n| n as u64) {
+                progress.updated_at = progress::now();
+            }
+            progress.bytes_received = received as u64;
+            progress.total_bytes = total.map(|n| n as u64);
+            progress.download_percent =
+                total.filter(|&n| n > 0).map(|n| (received as f64 * 100.0 / n as f64).clamp(0.0, 100.0));
+            let announce = received == 0 || total == Some(received) || held.1.elapsed() >= Duration::from_secs(1);
+            if announce {
+                held.1 = Instant::now();
+            }
+            announce
+        };
+        if announce {
+            self.changed();
+        }
+    }
+
+    fn failed(&self, detail: &str) {
+        self.phase("error", detail, None);
+        self.release();
     }
 
     /// Asks for the latest release a minute after start, then every 6 hours,
@@ -335,10 +399,10 @@ impl Updates {
     /// unit's engine checks its bundle either way.
     pub fn install(self: &Arc<Self>, request: Request) {
         if !self.can_install {
-            return logf!("update: this unit has no update engine ({}): set it up with unfr0zen", engine());
+            return logf!("update: this unit has no update engine ({}): set it up with Thaw", engine());
         }
-        let (bundle, what, version) = match request {
-            Request::Url(url) => (url.clone(), format!("the package at {url}"), None),
+        let (bundle, what, version, target) = match request {
+            Request::Url(url) => (url.clone(), format!("the package at {url}"), None, None),
             Request::Latest => {
                 let Some(release) = self.latest.lock().unwrap().clone() else {
                     return logf!("update: no release known to install");
@@ -347,14 +411,26 @@ impl Updates {
                     return logf!("update: release {} has no package for this unit", release.version);
                 };
                 let version = Some(matter_version(&release.version)).filter(|&v| v != 0);
-                (bundle, release.version, version)
+                (bundle, release.version.clone(), version, Some(release.version))
             }
         };
         if !self.claim() {
             return logf!("update: already installing");
         }
+        self.phase("downloading", "Connecting to the package server", target.as_deref());
         let updates = self.clone();
         tokio::spawn(async move {
+            let live = updates.clone();
+            let heartbeat = tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    if !live.installing() {
+                        break;
+                    }
+                    // Liveness is reported separately from actual progress.
+                    live.changed();
+                }
+            });
             logf!("update: downloading {bundle}");
             match updates.download(&bundle, version).await {
                 Ok(()) => {
@@ -362,9 +438,10 @@ impl Updates {
                 }
                 Err(e) => {
                     logf!("update: {e}");
-                    updates.release();
+                    updates.failed("Download failed; check the network and retry. The installed version is unchanged.");
                 }
             }
+            heartbeat.abort();
         });
     }
 
@@ -375,13 +452,19 @@ impl Updates {
         let expected = package::Expected { product: package::product(self.device), version, bare: true };
         let mut unwrap = package::Unwrap::new(expected, std::io::BufWriter::new(&file));
         let result =
-            crate::update::fetch::stream(url, BUNDLE_LIMIT, Duration::from_secs(600), |data| unwrap.feed(data))
-                .await
-                .and_then(|()| unwrap.finish())
-                .and_then(|()| file.sync_all().map_err(|e| format!("{DOWNLOAD}: {e}")))
-                .map_err(|e| format!("{url}: {e}"));
+            crate::update::fetch::stream(url, BUNDLE_LIMIT, Duration::from_secs(600), |data, received, total| {
+                unwrap.feed(data)?;
+                self.received(received, total);
+                Ok(())
+            })
+            .await
+            .and_then(|()| unwrap.finish())
+            .and_then(|()| file.sync_all().map_err(|e| format!("{DOWNLOAD}: {e}")))
+            .map_err(|e| format!("{url}: {e}"));
         if result.is_err() {
             let _ = std::fs::remove_file(DOWNLOAD);
+        } else {
+            self.phase("verifying", "Download complete; checking the signed package", None);
         }
         result
     }
@@ -392,6 +475,17 @@ impl Updates {
         if self.installing.swap(true, Ordering::Relaxed) {
             return false;
         }
+        {
+            let mut held = self.progress.lock().unwrap();
+            held.0 = Progress {
+                phase: "downloading".into(),
+                started_at: progress::now(),
+                updated_at: progress::now(),
+                ..Progress::default()
+            };
+            held.0.save(&self.progress_store);
+            held.1 = Instant::now();
+        }
         self.changed();
         true
     }
@@ -400,14 +494,19 @@ impl Updates {
     pub fn release(&self) {
         let _ = std::fs::remove_file(DOWNLOAD);
         self.installing.store(false, Ordering::Relaxed);
+        if self.progress().active() {
+            self.phase("interrupted", "The update stopped before restart was confirmed", None);
+        }
         self.changed();
     }
 
     /// Runs the engine on the bundle at DOWNLOAD, under a claim, and
     /// restarts the unit into it: Ok once the restart is under way. Blocks.
     pub fn apply(&self, what: &str) -> Result<(), String> {
-        let result = run_engine().and_then(|()| {
+        self.phase("verifying", "Checking the package signature and device compatibility", None);
+        let result = run_engine(self).and_then(|()| {
             logf!("update: {what} installed; restarting");
+            self.phase("restarting", "Installation verified; restarting Thaw", None);
             std::thread::sleep(Duration::from_secs(2));
             match std::process::Command::new("reboot").status() {
                 Ok(status) if status.success() => Ok(()),
@@ -420,22 +519,90 @@ impl Updates {
         });
         if let Err(e) = &result {
             logf!("update: {e}");
-            self.release();
+            self.failed(
+                "Installation or restart failed; check the installed version and device connection before retrying.",
+            );
         }
         result
     }
 }
 
 /// The engine run on the bundle at DOWNLOAD, which it leaves removed.
-fn run_engine() -> Result<(), String> {
-    let output = std::process::Command::new(engine()).args(["update", DOWNLOAD]).output();
+fn run_engine(updates: &Updates) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+
+    let mut child = std::process::Command::new(engine())
+        .args(["update", DOWNLOAD])
+        .env("THAW_UPDATE_PROGRESS", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", engine()))?;
+    let (send, receive) = mpsc::sync_channel::<String>(32);
+    // Drain both pipes while the engine runs. Waiting for output() until the
+    // process exits hides every installation milestone from the display.
+    let status = std::thread::scope(|scope| {
+        for pipe in [
+            child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+            child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let send = send.clone();
+            scope.spawn(move || {
+                let mut reader = BufReader::new(pipe);
+                loop {
+                    let mut line = Vec::new();
+                    match Read::take(&mut reader, 4096).read_until(b'\n', &mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            if send.send(String::from_utf8_lossy(&line).trim().to_string()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        drop(send);
+        let mut heartbeat = Instant::now();
+        loop {
+            match receive.recv_timeout(Duration::from_secs(15).saturating_sub(heartbeat.elapsed())) {
+                Ok(line) => {
+                    let milestone = line
+                        .strip_prefix("THAW_UPDATE_PROGRESS ")
+                        .and_then(|data| serde_json::from_str::<Value>(data).ok());
+                    if let Some(milestone) = milestone {
+                        let phase = milestone["phase"].as_str().unwrap_or("");
+                        if matches!(phase, "verifying" | "installing") {
+                            let target = milestone["target_version"].as_str().filter(|v| order(v).is_some());
+                            updates.phase(
+                                phase,
+                                milestone["detail"].as_str().unwrap_or("Applying Thaw update"),
+                                target,
+                            );
+                        }
+                    } else {
+                        logf!("update: {line}");
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if heartbeat.elapsed() >= Duration::from_secs(15) {
+                updates.changed();
+                heartbeat = Instant::now();
+            }
+        }
+        child.wait()
+    });
     let _ = std::fs::remove_file(DOWNLOAD);
-    let output = output.map_err(|e| format!("{}: {e}", engine()))?;
-    for line in String::from_utf8_lossy(&output.stderr).lines().chain(String::from_utf8_lossy(&output.stdout).lines()) {
-        logf!("update: {line}");
-    }
-    if !output.status.success() {
-        return Err(format!("the update was not installed ({})", output.status));
+    let status = status.map_err(|e| format!("{}: {e}", engine()))?;
+    if !status.success() {
+        return Err(format!("the update was not installed ({status})"));
     }
     Ok(())
 }

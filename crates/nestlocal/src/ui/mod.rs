@@ -36,6 +36,7 @@ mod preview;
 mod prof;
 mod screens;
 mod stand;
+mod updatefeedback;
 mod visual_install;
 mod visual_pack;
 mod zoom;
@@ -382,6 +383,10 @@ pub trait Sender: Send + Sync + 'static {
     fn power(&self) -> crate::system::power::Reading {
         crate::system::power::Reading::default()
     }
+    /// Actual local firmware update progress, independent of HA availability.
+    fn firmware_update(&self) -> Option<crate::update::Progress> {
+        None
+    }
     /// Holds the device awake while an interaction or timer needs it.
     fn keep_awake(&self, _seconds: u64) {}
     /// This thermostat's state, as Home Assistant's entities read it, with
@@ -522,6 +527,14 @@ pub fn start(ui: Arc<Ui>, sender: Arc<dyn Sender>) {
 struct Runtime {
     /// Supply edges and the short, dismissible confirmation on redocking.
     power_feedback: powerfeedback::Feedback,
+    update_feedback: updatefeedback::Feedback,
+    update_visible: bool,
+    update_saved: Option<device::Frame>,
+    update_button: bool,
+    update_nest_alerts: u64,
+    update_frame_key: String,
+    update_frame_at: Instant,
+    update_kept: Instant,
     battery: Option<u8>,
     badge_key: Option<Option<u8>>,
     /// A native screen borrowed just for the charging confirmation.
@@ -857,6 +870,14 @@ impl Runtime {
         let now = Instant::now();
         Runtime {
             power_feedback: Default::default(),
+            update_feedback: Default::default(),
+            update_visible: false,
+            update_saved: None,
+            update_button: false,
+            update_nest_alerts: NEST_ALERTS.load(std::sync::atomic::Ordering::Relaxed),
+            update_frame_key: String::new(),
+            update_frame_at: now - Duration::from_secs(10),
+            update_kept: now - Duration::from_secs(10),
             battery: None,
             badge_key: None,
             charge_saved: None,
@@ -988,7 +1009,7 @@ impl Runtime {
             // to show (no cards, or asleep on nlclient's dial), to wake the
             // unit less, as input still ends the wait at once.
             let idle = matches!(self.machine.mode, Mode::Idle) || (self.machine.mode == Mode::Home && !device::lit());
-            let wait = if self.power_feedback.showing() {
+            let wait = if self.power_feedback.showing() || self.update_visible {
                 50
             } else if self.moving() && std::mem::take(&mut self.showed) {
                 // The cards on the move: the display's flip paces the frames.
@@ -1010,6 +1031,7 @@ impl Runtime {
             if self.portable_power(now, dismissing_charge) {
                 continue;
             }
+            self.prepare_update_feedback(&mut events, now);
             let mut effects = Vec::new();
             // Not while the cards move: looking through /proc costs a frame.
             if now.duration_since(self.last_check) >= Duration::from_secs(2) && !self.moving() {
@@ -1055,6 +1077,7 @@ impl Runtime {
                 self.art_static = None;
                 self.badge_key = None;
                 self.display.set_overlay(None);
+                self.update_frame_key.clear();
                 if self.machine.own_thermostat() && self.home.is_some() {
                     self.draw_home();
                 }
@@ -1340,7 +1363,7 @@ impl Runtime {
             if self.machine.mode != Mode::Home || !self.machine.owns() || self.machine.position().is_some() {
                 self.black = false;
             }
-            let rest = self.machine.owns() && self.machine.resting();
+            let rest = !self.update_visible && self.machine.owns() && self.machine.resting();
             if rest != self.rest {
                 self.rest = rest;
                 device::rest(rest);
@@ -1350,6 +1373,12 @@ impl Runtime {
                 self.last_beat = now;
                 self.beat = self.beat.wrapping_add(1) % 1_000_000;
                 device::beat(self.beat);
+            }
+            if self.show_update_feedback(now) {
+                // Timers, alerts, state refreshes and effects above still run.
+                // Only ordinary screen drawing yields to this runtime layer.
+                self.last_frame = now;
+                continue;
             }
             let elapsed = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
             self.last_frame = now;
@@ -1691,6 +1720,153 @@ impl Runtime {
             || self.count.is_some()
     }
 
+    /// Native prompts, security interaction and other display owners take
+    /// precedence over an informational update layer.
+    fn update_feedback_allowed(&self) -> bool {
+        self.nlclient
+            && !self.elsewhere
+            && !device::owned_elsewhere()
+            && !device::doom_playing()
+            && NEST_ALERTS.load(std::sync::atomic::Ordering::Relaxed) == self.nest_alerts
+            && !matches!(
+                self.machine.mode,
+                Mode::Native
+                    | Mode::Alert { .. }
+                    | Mode::AlarmView { .. }
+                    | Mode::AlarmPad { .. }
+                    | Mode::AlarmOpen { .. }
+                    | Mode::SettingsPad { .. }
+                    | Mode::Prompt { .. }
+            )
+            && (self.machine.owns() || nlstate::read().is_some_and(|report| report.shows() == Shows::Dial))
+    }
+
+    fn prepare_update_feedback(&mut self, events: &mut Vec<device::Event>, now: Instant) {
+        self.update_feedback.observe(self.sender.firmware_update(), now);
+        let modal = self.update_feedback.showing(now) && self.update_feedback_allowed();
+        if modal {
+            if !self.update_visible {
+                self.update_button |= self.pressed.is_some();
+                self.unlight_press();
+                self.pressed = None;
+                self.press_lit = false;
+            }
+            if !events.is_empty() {
+                self.update_feedback.dismiss();
+            }
+        }
+        powerfeedback::consume_input(events, modal, &mut self.update_button);
+        if self.update_visible && !(self.update_feedback.showing(now) && self.update_feedback_allowed()) {
+            self.end_update_feedback(now);
+        }
+        if let Some(held) = self.input_grab.update(modal && self.update_feedback.showing(now), self.update_button) {
+            self.input.grab(held);
+            hold_state(held);
+        }
+        if modal && now.duration_since(self.update_kept) >= Duration::from_secs(4) {
+            self.machine.resume_after_charge(now);
+        }
+    }
+
+    fn show_update_feedback(&mut self, now: Instant) -> bool {
+        if !self.update_feedback.showing(now) || !self.update_feedback_allowed() {
+            if self.update_visible {
+                self.end_update_feedback(now);
+            }
+            return false;
+        }
+        if !self.update_visible {
+            self.update_visible = true;
+            self.update_nest_alerts = self.nest_alerts;
+            self.update_button |= self.pressed.is_some();
+            self.unlight_press();
+            self.pressed = None;
+            self.press_lit = false;
+            if let Some(held) = self.input_grab.update(true, self.update_button) {
+                self.input.grab(held);
+                hold_state(held);
+            }
+            self.update_frame_key.clear();
+            if !self.machine.owns() {
+                self.update_saved = Some(self.display.save());
+                device::own(true);
+                self.display.begin();
+            }
+            device::wake_display();
+            device::backlight(true);
+            self.badge_key = None;
+        }
+        if now.duration_since(self.update_kept) >= Duration::from_secs(4) {
+            self.update_kept = now;
+            self.sender.keep_awake(6);
+            device::wake_display();
+            device::backlight(true);
+        }
+        device::rest(false);
+        self.rest = false;
+        if now.duration_since(self.last_beat) >= Duration::from_secs(1) {
+            self.last_beat = now;
+            self.beat = self.beat.wrapping_add(1) % 1_000_000;
+            device::beat(self.beat);
+        }
+        let wall = unix_now().max(0.0) as u64;
+        let key = self.update_feedback.render_key(wall);
+        if key != self.update_frame_key
+            && (self.update_frame_key.is_empty()
+                || now.duration_since(self.update_frame_at) >= Duration::from_millis(250))
+        {
+            if let Some(canvas) = self.update_feedback.render(&self.fonts, wall) {
+                self.update_frame_key = key;
+                self.update_frame_at = now;
+                self.display.set_overlay(Some(device::frame(canvas)));
+                let underlying = self.display.current();
+                self.display.show(&underlying);
+            }
+        }
+        true
+    }
+
+    fn end_update_feedback(&mut self, now: Instant) {
+        self.update_visible = false;
+        self.update_frame_key.clear();
+        self.display.set_overlay(None);
+        self.badge_key = None;
+        let foreign = device::owned_elsewhere() || device::doom_playing();
+        if let Some(saved) = self.update_saved.take() {
+            // With a newly arrived native alert, restore display ownership and
+            // let nlclient present its current prompt rather than an old dial.
+            if foreign
+                || self.machine.mode == Mode::Native
+                || NEST_ALERTS.load(std::sync::atomic::Ordering::Relaxed) != self.update_nest_alerts
+            {
+                self.display.yield_native();
+            } else {
+                self.display.end(&saved);
+            }
+            if !foreign {
+                device::own(false);
+                device::wake_display();
+            }
+        }
+        if let Some(held) = self.input_grab.update(false, self.update_button) {
+            self.input.grab(held);
+            hold_state(held);
+        }
+        if !foreign {
+            device::rest(self.machine.owns() && self.machine.resting());
+            device::backlight(!self.backlight_off);
+        }
+        self.machine.resume_after_charge(now);
+        self.force_draw = true;
+        self.black = false;
+        self.transition = Transition::Cut;
+        self.live = None;
+        self.glide = None;
+        self.ticker = None;
+        self.art_frame = None;
+        self.art_static = None;
+    }
+
     /// The power confirmation borrows the display briefly without changing
     /// the underlying card, settings, PIN, or thermostat control state.
     fn portable_power(&mut self, now: Instant, touched: bool) -> bool {
@@ -1706,6 +1882,11 @@ impl Runtime {
             // Charger contact is an acknowledgement, independent of the
             // preference that silences ordinary ring clicks.
             self.beeper.chime();
+            if self.update_visible {
+                self.power_feedback.dismiss();
+                self.refresh_nest();
+                return false;
+            }
             if device::owned_elsewhere() || device::doom_playing() {
                 self.power_feedback.dismiss();
                 return false;
@@ -1779,6 +1960,9 @@ impl Runtime {
     /// The badge is an independent display layer. Rebuild only when the
     /// supply, percentage, theme, or visibility changes, never per frame.
     fn update_battery_badge(&mut self) {
+        if self.update_visible {
+            return;
+        }
         let resting = self.machine.mode == Mode::Home && self.machine.resting();
         let key = (self.power_feedback.on_battery() && !resting).then_some(self.battery);
         if self.badge_key != key {
@@ -2451,7 +2635,7 @@ impl Runtime {
                 // nlclient draws its dial, and after its menu's Back it is
                 // the menu closing: wait for the dial (as the display lights,
                 // or the menu goes), else use the dial as it last showed.
-                let mut page = self.display.save();
+                let mut page = self.update_saved.take().unwrap_or_else(|| self.display.save());
                 let waiting = Instant::now();
                 while !dial_page(&page)
                     && (blank(&page) || dial_coming())

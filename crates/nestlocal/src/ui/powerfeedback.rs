@@ -84,23 +84,30 @@ pub(super) fn consume_input(events: &mut Vec<super::device::Event>, dismiss: boo
 pub(super) struct Grab {
     normal: bool,
     charge: bool,
+    update: bool,
 }
 
 impl Grab {
     pub fn normal(&mut self, held: bool) -> Option<bool> {
-        let before = self.normal || self.charge;
+        let before = self.normal || self.charge || self.update;
         self.normal = held;
         self.changed(before)
     }
 
     pub fn charge(&mut self, showing: bool, button_held: bool) -> Option<bool> {
-        let before = self.normal || self.charge;
+        let before = self.normal || self.charge || self.update;
         self.charge = showing || self.charge && button_held;
         self.changed(before)
     }
 
+    pub fn update(&mut self, showing: bool, button_held: bool) -> Option<bool> {
+        let before = self.normal || self.charge || self.update;
+        self.update = showing || self.update && button_held;
+        self.changed(before)
+    }
+
     fn changed(&self, before: bool) -> Option<bool> {
-        let after = self.normal || self.charge;
+        let after = self.normal || self.charge || self.update;
         (before != after).then_some(after)
     }
 }

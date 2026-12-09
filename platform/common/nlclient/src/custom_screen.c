@@ -1,6 +1,6 @@
-/* unfr0zen's settings screens, linked into the unit's stock nlclient: the
- * Zigbee, Matter, Themes, Schedule, Doom and UNFR0ZEN entries of the
- * settings menu, one screen each (custom_root). UNFR0ZEN's takes Legal
+/* Thaw's settings screens, linked into the unit's stock nlclient: the
+ * Zigbee, Matter, Themes, Schedule, Doom and THAW entries of the
+ * settings menu, one screen each (custom_root). Thaw's takes Legal
  * Info's factory, which also builds and adds the others. It draws through
  * stock text layout, selection and image APIs, no framebuffer drawing of its
  * own. Native API addresses and object layouts are discovered from the input
@@ -1384,8 +1384,9 @@ static void show(void *raw, int opening) {
                                                                 : "");
     native_string_copy(&s->text[2], "");
     if (s->flow.page == CUSTOM_HOME) {
-        char name[LINE_SIZE];
-        read_text("/etc/unfr0zen/version", name, sizeof(name), "unfr0zen");
+        char stored[LINE_SIZE], name[LINE_SIZE];
+        read_text("/etc/unfr0zen/version", stored, sizeof(stored), "");
+        custom_product_version(stored, name, sizeof(name));
         native_string_copy(&s->text[1], name);
         localized_copy(s, &s->choices[0], "DONE");
         clear_choices(s, 1);
@@ -1782,7 +1783,7 @@ static void title(void *screen) {
     s->locale = read_locale();
     /* Local volatile stores prevent an absolute-pointer lookup table: the
      * injected PIE payload has no loader-relocated data section. */
-    const char *volatile heading = "\nUNFR0ZEN";
+    const char *volatile heading = "\nTHAW";
     if (root == CUSTOM_ZIGBEE)
         heading = "\nZIGBEE";
     if (root == CUSTOM_MATTER)
@@ -2080,7 +2081,7 @@ static void add_screen(void *globals, void *handler, const char *name) {
     if (screen)
         native_screen_add(globals, screen);
 }
-/* Replaces Legal Info's factory: builds UNFR0ZEN's screen, and with it the
+/* Replaces Legal Info's factory: builds Thaw's screen, and with it the
  * menu's own screens. */
 void *custom_factory(void *globals, void *handler, const char *name) {
 #ifndef CUSTOM_LEGACY_ABI

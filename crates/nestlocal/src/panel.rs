@@ -136,6 +136,10 @@ impl Bridge {
 }
 
 impl ui::Sender for Bridge {
+    fn firmware_update(&self) -> Option<crate::update::Progress> {
+        self.updates().map(|updates| updates.progress())
+    }
+
     fn power(&self) -> crate::system::power::Reading {
         self.power.reading()
     }

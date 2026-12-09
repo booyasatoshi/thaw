@@ -125,6 +125,11 @@ impl Bridge {
     pub(crate) fn publish_update(&self) {
         if let Some(updates) = self.updates() {
             self.publish(&format!("{}/update", self.mqtt.base), true, updates.state().to_string().as_bytes());
+            self.publish(
+                &format!("{}/update/progress", self.mqtt.base),
+                true,
+                serde_json::to_string(&updates.progress()).expect("update progress serializes").as_bytes(),
+            );
         }
     }
 
