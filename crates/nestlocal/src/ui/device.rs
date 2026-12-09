@@ -288,9 +288,12 @@ pub struct Display {
     /// While the UI owns the display, it draws into the page that isn't
     /// shown and then pans to it, so no frame shows half drawn.
     flip: Option<Flip>,
-    /// The UI's last frame, as it went to the display: a transition starts
-    /// from it, as reading the display back is slow (its memory isn't cached).
+    /// The UI's last underlying frame, without overlays: transitions and
+    /// partial redraws must never accumulate an overlay's alpha.
     shown: Frame,
+    overlay: Option<Overlay>,
+    overlay_dirty: Option<(usize, usize)>,
+    drawing: bool,
     /// When the gen 2's nlclient was last seen drawing aside (recheck).
     checked: std::time::Instant,
     /// Pans in a row that didn't land, on the gen 2 (check_pan).
@@ -307,6 +310,72 @@ struct Flip {
     front: usize,
     home: usize,
     stale: [Option<(usize, usize)>; 2],
+}
+
+impl Flip {
+    fn invalidate(&mut self, rows: Option<(usize, usize)>) {
+        for stale in &mut self.stale {
+            *stale = union(*stale, rows);
+        }
+    }
+
+    fn next_page(&mut self, changed: Option<(usize, usize)>, side: usize) -> (usize, usize, usize) {
+        let back = 1 - self.front;
+        let (first, last) = union(changed, self.stale[back]).unwrap_or((0, side - 1));
+        self.stale[back] = None;
+        self.stale[self.front] = union(self.stale[self.front], changed);
+        self.front = back;
+        (self.pages[back], first, last)
+    }
+}
+
+/// Only the nontransparent runs survive caching, in framebuffer row order.
+/// Text and paths are rasterized once, when the overlay changes.
+struct Overlay {
+    rows: Vec<OverlayRow>,
+}
+
+struct OverlayRow {
+    y: usize,
+    start: usize,
+    pixels: Vec<u8>,
+}
+
+impl Overlay {
+    fn new(frame: &[u8], side: usize) -> Option<Self> {
+        let mut rows = Vec::new();
+        for (y, line) in frame.chunks_exact(side * 4).enumerate().take(side) {
+            let pixels = line.as_chunks::<4>().0;
+            let Some(first) = pixels.iter().position(|pixel| pixel[3] != 0) else { continue };
+            let last = pixels.iter().rposition(|pixel| pixel[3] != 0).unwrap();
+            rows.push(OverlayRow { y, start: first, pixels: line[first * 4..(last + 1) * 4].to_vec() });
+        }
+        (!rows.is_empty()).then_some(Self { rows })
+    }
+
+    fn range(&self) -> Option<(usize, usize)> {
+        Some((self.rows.first()?.y, self.rows.last()?.y))
+    }
+
+    /// Source-over for a premultiplied BGRA run starting at frame column x.
+    fn over(&self, y: usize, x: usize, target: &mut [u8]) {
+        let Ok(at) = self.rows.binary_search_by_key(&y, |row| row.y) else { return };
+        let row = &self.rows[at];
+        let first = x.max(row.start);
+        let last = (x + target.len() / 4).min(row.start + row.pixels.len() / 4);
+        if first >= last {
+            return;
+        }
+        let source = &row.pixels[(first - row.start) * 4..(last - row.start) * 4];
+        let target = &mut target[(first - x) * 4..(last - x) * 4];
+        for (source, target) in source.as_chunks::<4>().0.iter().zip(target.as_chunks_mut::<4>().0) {
+            let inverse = 255 - u16::from(source[3]);
+            for channel in 0..4 {
+                target[channel] =
+                    (u16::from(source[channel]) + (u16::from(target[channel]) * inverse + 127) / 255).min(255) as u8;
+            }
+        }
+    }
 }
 
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
@@ -368,6 +437,9 @@ impl Display {
             turned: side == SIDE,
             flip: None,
             shown: vec![0; side * side * 4],
+            overlay: None,
+            overlay_dirty: None,
+            drawing: false,
             checked: std::time::Instant::now(),
             missed_pans: 0,
             captured: None,
@@ -377,6 +449,22 @@ impl Display {
     /// The panel's side in pixels.
     pub fn side(&self) -> usize {
         self.side
+    }
+
+    /// Caches a transparent premultiplied BGRA canvas for every presentation.
+    /// A later partial redraw also repairs the old/new overlay rows on both pages.
+    pub fn set_overlay(&mut self, layer: Option<Frame>) {
+        if layer.as_ref().is_some_and(|frame| frame.len() != self.side * self.side * 4) {
+            crate::logf!("ui: overlay does not match the display size");
+            return;
+        }
+        let next = layer.as_deref().and_then(|frame| Overlay::new(frame, self.side));
+        let changed = union(self.overlay.as_ref().and_then(Overlay::range), next.as_ref().and_then(Overlay::range));
+        self.overlay = next;
+        self.overlay_dirty = union(self.overlay_dirty, changed);
+        if let Some(flip) = &mut self.flip {
+            flip.invalidate(changed);
+        }
     }
 
     /// Writes the frame's rows `first` to `last` into a page: as they are,
@@ -391,6 +479,54 @@ impl Display {
             return;
         }
         thaw_pixels::turn::back(page, stride, side, frame, first, last);
+    }
+
+    /// Paints an overlay on cached row copies, never into the underlying frame.
+    /// The unturned panel keeps its banded, contiguous framebuffer writes.
+    #[allow(clippy::too_many_arguments)]
+    fn put_with_overlay(
+        page: &mut [u8],
+        stride: usize,
+        side: usize,
+        turned: bool,
+        frame: &[u8],
+        overlay: Option<&Overlay>,
+        first: usize,
+        last: usize,
+    ) {
+        let Some(overlay) = overlay else { return Self::put(page, stride, side, turned, frame, first, last) };
+        let row = side * 4;
+        let last = last.min(side - 1);
+        if turned {
+            let mut line = vec![0; row];
+            for y in first..=last {
+                line.copy_from_slice(&frame[y * row..(y + 1) * row]);
+                overlay.over(y, 0, &mut line);
+                page[y * stride..y * stride + row].copy_from_slice(&line);
+            }
+            return;
+        }
+        const BAND: usize = 16;
+        let mut band = vec![0; BAND * row];
+        let mut run = [0; BAND * 4];
+        for top in (0..side).step_by(BAND) {
+            let rows = BAND.min(side - top);
+            let column = side - top - rows;
+            for x in first..=last {
+                let start = x * row + column * 4;
+                let run = &mut run[..rows * 4];
+                run.copy_from_slice(&frame[start..start + rows * 4]);
+                overlay.over(x, column, run);
+                for (n, pixel) in run.as_chunks::<4>().0.iter().rev().enumerate() {
+                    band[n * row + x * 4..n * row + x * 4 + 4].copy_from_slice(pixel);
+                }
+            }
+            for n in 0..rows {
+                let y = top + n;
+                page[y * stride + first * 4..y * stride + (last + 1) * 4]
+                    .copy_from_slice(&band[n * row + first * 4..n * row + (last + 1) * 4]);
+            }
+        }
     }
 
     /// A page as a Frame, from a copy read in whole rows (its memory is slow
@@ -489,6 +625,10 @@ impl Display {
     /// flipped to. Without two pages it draws straight on the shown one.
     pub fn begin(&mut self) {
         self.grow();
+        if !self.drawing {
+            self.shown = self.save();
+        }
+        self.drawing = true;
         let rows = self.len / self.stride;
         if rows < 2 * self.side {
             return;
@@ -537,12 +677,17 @@ impl Display {
     /// Gives the display back showing `frame` (nlclient's) on nlclient's
     /// own page, as its EGL left it.
     pub fn end(&mut self, frame: &[u8]) {
-        let Some(flip) = self.flip.take() else { return self.show(frame) };
-        let start = flip.pages[flip.home] * self.stride;
+        self.drawing = false;
+        self.shown.copy_from_slice(frame);
+        let flip = self.flip.take();
+        let home = flip.as_ref().map(|flip| flip.pages[flip.home]);
+        let start = home.map_or_else(|| self.page(), |y| y * self.stride);
         let (stride, side, turned) = (self.stride, self.side, self.turned);
         Self::put(&mut self.bytes()[start..], stride, side, turned, frame, 0, side - 1);
-        if let Err(e) = self.pan_to(flip.pages[flip.home]) {
-            crate::logf!("ui: pan: {e}");
+        if let Some(home) = home {
+            if let Err(e) = self.pan_to(home) {
+                crate::logf!("ui: pan: {e}");
+            }
         }
     }
 
@@ -552,55 +697,35 @@ impl Display {
         self.recheck();
         let (stride, side, turned) = (self.stride, self.side, self.turned);
         let row = side * 4;
-        let Some(flip) = self.flip.as_mut() else {
-            let start = self.page();
-            let (first, last) = rows.unwrap_or((0, side - 1));
-            if !turned {
-                for y in first..=last.min(side - 1) {
-                    each(y, &mut self.shown[y * row..(y + 1) * row]);
-                }
-                // SAFETY: map is len bytes, mapped for this Display's life; shown is a separate field.
-                let page = unsafe { std::slice::from_raw_parts_mut(self.map.add(start), self.len - start) };
-                return Self::put(page, stride, side, turned, &self.shown, first, last);
+        let changed = rows.unwrap_or((0, side - 1));
+        for y in changed.0..=changed.1.min(side - 1) {
+            each(y, &mut self.shown[y * row..(y + 1) * row]);
+        }
+        let changed = union(Some(changed), self.overlay_dirty.take());
+        let (start, first, last, pan) = match self.flip.as_mut() {
+            Some(flip) => {
+                let (y, first, last) = flip.next_page(changed, side);
+                (y * stride, first, last, Some(y))
             }
-            let page = &mut self.bytes()[start..];
-            for y in first..=last.min(side - 1) {
-                each(y, &mut page[y * stride..y * stride + row]);
+            None => {
+                let (first, last) = changed.unwrap_or((0, side - 1));
+                (self.page(), first, last, None)
             }
-            return;
         };
-        let back = 1 - flip.front;
-        let all = Some((0, side - 1));
-        let changed = if rows.is_none() { all } else { rows };
-        let (first, last) = union(changed, flip.stale[back]).unwrap_or((0, side - 1));
-        flip.stale[back] = None;
-        flip.stale[flip.front] = union(flip.stale[flip.front], changed);
-        flip.front = back;
-        let y = flip.pages[back];
-        let start = y * stride;
         // SAFETY: map is len bytes, mapped for this Display's life; shown is a separate field.
         let page = unsafe { std::slice::from_raw_parts_mut(self.map.add(start), self.len - start) };
-        let shown = &mut self.shown;
         prof::time(prof::Part::Copy, || {
-            for r in first..=last.min(side - 1) {
-                let line = &mut shown[r * row..(r + 1) * row];
-                each(r, line);
-                if turned {
-                    page[r * stride..r * stride + row].copy_from_slice(line);
-                }
-            }
-            if !turned {
-                Self::put(page, stride, side, turned, shown, first, last);
-            }
+            Self::put_with_overlay(page, stride, side, turned, &self.shown, self.overlay.as_ref(), first, last);
         });
         // For tools (utils/nest-screen.py): the frame about to show, whole,
         // where reading the framebuffer could catch the next one being drawn.
         if std::fs::remove_file(CAPTURE_REQUEST).is_ok() {
-            let frame = if turned {
-                (0..side).flat_map(|r| page[r * stride..r * stride + row].to_vec()).collect()
-            } else {
-                shown.clone()
-            };
+            let mut frame = self.shown.clone();
+            if let Some(overlay) = &self.overlay {
+                for row in &overlay.rows {
+                    overlay.over(row.y, 0, &mut frame[row.y * side * 4..(row.y + 1) * side * 4]);
+                }
+            }
             let _ = crate::nlclient::settings_ui::publish("capture.raw", &frame);
             self.captured = Some(std::time::Instant::now());
         }
@@ -610,11 +735,13 @@ impl Display {
             self.captured = None;
             let _ = std::fs::remove_file(CAPTURE);
         }
-        if let Err(e) = prof::time(prof::Part::Pan, || self.pan_to(y)) {
-            crate::logf!("ui: pan: {e}");
-        }
-        if !turned {
-            self.check_pan(y);
+        if let Some(y) = pan {
+            if let Err(e) = prof::time(prof::Part::Pan, || self.pan_to(y)) {
+                crate::logf!("ui: pan: {e}");
+            }
+            if !turned {
+                self.check_pan(y);
+            }
         }
     }
 
@@ -653,7 +780,7 @@ impl Display {
     /// What shows: the UI's own last frame while it has the display (and
     /// it wasn't panned away), else the display read back.
     pub fn current(&mut self) -> Frame {
-        if self.flip.is_some() && !self.lost() {
+        if self.drawing && !self.lost() {
             return self.shown.clone();
         }
         self.save()
@@ -964,6 +1091,93 @@ mod tests {
         Display::put(&mut page, row, side, true, &frame, 0, side - 1);
         assert_eq!(page, frame);
         assert_eq!(Display::take(&page, row, side, true), frame);
+    }
+
+    #[test]
+    fn overlay_uses_premultiplied_alpha_and_only_its_visible_row_runs() {
+        let side = 4;
+        let mut layer = vec![0; side * side * 4];
+        layer[20..24].copy_from_slice(&[50, 20, 0, 128]);
+        layer[28..32].copy_from_slice(&[10, 30, 70, 255]);
+        let overlay = Overlay::new(&layer, side).unwrap();
+        assert_eq!(overlay.range(), Some((1, 1)));
+        assert_eq!(overlay.rows.len(), 1);
+        assert_eq!(overlay.rows[0].start, 1);
+        assert_eq!(overlay.rows[0].pixels.len(), 12);
+        let base = [30, 60, 90, 255].repeat(side);
+        let mut line = base.clone();
+        overlay.over(1, 0, &mut line);
+        assert_eq!(&line[4..8], &[65, 50, 45, 255]);
+        assert_eq!(&line[8..12], &base[8..12], "transparent gap");
+        assert_eq!(&line[12..16], &[10, 30, 70, 255]);
+        let mut partial = base[8..].to_vec();
+        overlay.over(1, 2, &mut partial);
+        assert_eq!(&partial, &line[8..], "a band starting inside the cached row");
+        let mut untouched = base.clone();
+        overlay.over(0, 0, &mut untouched);
+        assert_eq!(untouched, base);
+    }
+
+    #[test]
+    fn partial_overlay_writes_preserve_the_base_and_panel_orientation() {
+        for (side, turned) in [(SMALL, false), (SIDE, true)] {
+            let row = side * 4;
+            let stride = row + 16;
+            let base = [30, 60, 90, 255].repeat(side * side);
+            let mut layer = vec![0; base.len()];
+            for (y, x, color) in [(37, 4, [50, 20, 0, 128]), (38, 20, [20, 40, 60, 255])] {
+                let at = y * row + x * 4;
+                layer[at..at + 4].copy_from_slice(&color);
+            }
+            let overlay = Overlay::new(&layer, side).unwrap();
+            let mut page = vec![7; stride * side];
+            Display::put(&mut page, stride, side, turned, &base, 0, side - 1);
+            Display::put_with_overlay(&mut page, stride, side, turned, &base, Some(&overlay), 37, 37);
+            let mut wanted = base.clone();
+            wanted[37 * row + 16..37 * row + 20].copy_from_slice(&[65, 50, 45, 255]);
+            assert_eq!(Display::take(&page, stride, side, turned), wanted);
+            let first = page.clone();
+            Display::put_with_overlay(&mut page, stride, side, turned, &base, Some(&overlay), 37, 37);
+            assert_eq!(page, first, "presenting again must not accumulate alpha");
+            assert_eq!(base, [30, 60, 90, 255].repeat(side * side), "cached transition base stays clean");
+            assert!((0..side).all(|y| page[y * stride + row..(y + 1) * stride].iter().all(|&byte| byte == 7)));
+            Display::put_with_overlay(&mut page, stride, side, turned, &base, None, 37, 37);
+            assert_eq!(Display::take(&page, stride, side, turned), base, "clearing in a single-page presentation");
+        }
+    }
+
+    #[test]
+    fn clearing_the_overlay_repairs_both_pages_during_later_partial_redraws() {
+        for (side, turned) in [(SMALL, false), (SIDE, true)] {
+            let row = side * 4;
+            let base = [10, 20, 30, 255].repeat(side * side);
+            let mut layer = vec![0; base.len()];
+            layer[20 * row + 8..20 * row + 12].copy_from_slice(&[100, 80, 60, 255]);
+            let overlay = Overlay::new(&layer, side).unwrap();
+            let mut pages = [vec![0; base.len()], vec![0; base.len()]];
+            let mut flip = Flip { pages: [0, side], front: 0, home: 0, stale: [Some((0, side - 1)); 2] };
+            for _ in 0..2 {
+                let (page, first, last) = flip.next_page(Some((0, side - 1)), side);
+                Display::put_with_overlay(
+                    &mut pages[page / side],
+                    row,
+                    side,
+                    turned,
+                    &base,
+                    Some(&overlay),
+                    first,
+                    last,
+                );
+            }
+            assert!(pages.iter().all(|page| Display::take(page, row, side, turned) != base));
+            flip.invalidate(overlay.range());
+            assert!(flip.stale.iter().all(|rows| rows.is_some_and(|(first, last)| first <= 20 && last >= 20)));
+            for _ in 0..2 {
+                let (page, first, last) = flip.next_page(Some((100, 100)), side);
+                Display::put_with_overlay(&mut pages[page / side], row, side, turned, &base, None, first, last);
+            }
+            assert!(pages.iter().all(|page| Display::take(page, row, side, turned) == base));
+        }
     }
 }
 

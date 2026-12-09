@@ -351,6 +351,9 @@ async fn run(config: flags::Config) {
         )
     });
     let integration = bridge.clone().filter(|_| integrated);
+    if let Some(bridge) = &bridge {
+        power::watch(bridge.power.clone());
+    }
     if config.panel {
         if let Some(bridge) = &bridge {
             bridge.panel.enable();
@@ -380,7 +383,6 @@ async fn run(config: flags::Config) {
             let _ = bridge.motion.set(Arc::new(motion::Motion::new(uart)));
         }
         brightness::watch(bridge.brightness.clone());
-        power::watch(bridge.power.clone());
         bridge.wake_for_boost();
     }
     let mut broker_port = None;

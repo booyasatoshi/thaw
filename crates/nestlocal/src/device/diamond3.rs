@@ -1,6 +1,6 @@
 //! The gen3 (diamond3, i.MX6SoloX).
 
-use super::{Ble, Da14580, Device, Power, Radio};
+use super::{Ble, Da14580, Device, Power, Radio, IMX_USB_WAKE};
 
 pub static DEVICE: Device = Device {
     name: "diamond3",
@@ -22,6 +22,7 @@ pub static DEVICE: Device = Device {
     power: Power {
         backplate: "/sys/bus/platform/devices/0.sensor-mcu-gpios/detect#/value",
         usb: "/sys/class/power_supply/imx_usb_charger/online",
+        usb_wake: IMX_USB_WAKE,
     },
     // The sensor MCU's UART, raw at 115200 Bd.
     backplate_uart: Some("/dev/ttymxc5"),

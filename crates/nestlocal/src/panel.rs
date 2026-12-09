@@ -104,6 +104,10 @@ impl Bridge {
 }
 
 impl ui::Sender for Bridge {
+    fn power(&self) -> crate::system::power::Reading {
+        self.power.reading()
+    }
+
     fn send(&self, command: &ui::Command) {
         logf!("panel: {}", command.logged());
         self.publish(&format!("{}/ui/command", self.mqtt.base), false, command.payload().to_string().as_bytes());

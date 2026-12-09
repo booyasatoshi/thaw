@@ -180,6 +180,7 @@ pub enum Screen<'a> {
         rows: Vec<Setting>,
         nest: Option<&'a Nest>,
         nest_dial: bool,
+        time_format: u8,
         selected: usize,
     },
     /// A setting's temperature, on its own dial.
@@ -191,6 +192,9 @@ pub enum Screen<'a> {
     /// Settings' Theme: stock Nest, Porcelain and Aurora.
     ThemePick {
         theme: paint::Theme,
+    },
+    TimeFormatPick {
+        hours: u8,
     },
     BrightnessPick {
         automatic: bool,
@@ -292,9 +296,10 @@ pub fn draw(fonts: &Fonts, screen: &Screen, sweep: Option<f32>) -> Canvas {
         Screen::NestCard { nest, .. } if nest.asked.is_some() => nest_status(fonts, nest),
         Screen::NestCard { nest, now } => nest_card(fonts, nest, *now),
         Screen::ThemePick { theme } => theme_pick(fonts, *theme),
+        Screen::TimeFormatPick { hours } => time_format_pick(fonts, *hours),
         Screen::BrightnessPick { automatic, percent } => brightness_pick(fonts, *automatic, *percent),
-        Screen::Settings { rows, nest, nest_dial, selected } => {
-            settings_list(fonts, rows, *nest, *nest_dial, *selected, Layer::Whole)
+        Screen::Settings { rows, nest, nest_dial, time_format, selected } => {
+            settings_list(fonts, rows, *nest, *nest_dial, *time_format, *selected, Layer::Whole)
         }
         Screen::ModePrompt { nest, selected } => mode_prompt(fonts, nest, *selected, Layer::Whole),
         _ => {
@@ -1756,6 +1761,40 @@ fn theme_pick(fonts: &Fonts, selected: paint::Theme) -> Canvas {
     p
 }
 
+fn time_format_name(hours: u8) -> &'static str {
+    if hours == 12 {
+        tr!("settings.time_12")
+    } else {
+        tr!("settings.time_24")
+    }
+}
+
+/// The clock format is chosen locally and survives new Home Assistant cards.
+fn time_format_pick(fonts: &Fonts, hours: u8) -> Canvas {
+    let mut p = paint::face(BLACK);
+    label(&mut p, fonts, 96.0, tr!("settings.time_format"), WHITE);
+    for (i, choice) in [12, 24].into_iter().enumerate() {
+        let y = 152.0 + i as f32 * 94.0;
+        let chosen = hours == choice;
+        paint::rounded(
+            &mut p,
+            74.0,
+            y,
+            332.0,
+            78.0,
+            28.0,
+            if chosen { colour(paint::select()) } else { alpha(GREY, 0.08) },
+        );
+        paint::text_at(&mut p, fonts.medium(), 32.0, 104.0, y + 49.0, time_format_name(choice), 0.0, WHITE, 1.0);
+        if chosen {
+            icon(&mut p, "mdi:check", "", 377.0, y + 39.0, 24.0, WHITE);
+        }
+    }
+    let hint = paint::fit(fonts.regular(), 24.0, tr!("settings.theme_hint"), 0.0, 300.0);
+    paint::text(&mut p, fonts.regular(), 24.0, HALF, 398.0, &hint, 0.0, GREY);
+    p
+}
+
 /// Automatic brightness or a manual dial, keeping the last manual level.
 fn brightness_pick(fonts: &Fonts, automatic: bool, percent: u8) -> Canvas {
     let mut p = paint::face(BLACK);
@@ -1944,7 +1983,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
         } else if let Some(current) = card.current {
             format!("{}  ·  {}", degrees(current), climate_label(&card.mode))
         } else {
-            nest.next_change.clone().unwrap_or_default()
+            nest.next_change.as_deref().map(|time| model::Clock::default().schedule_time(time)).unwrap_or_default()
         };
         aurora_footer(&mut p, fonts, &foot);
         return p;
@@ -2033,7 +2072,9 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
         // the schedule keeps it there.
         let under: Vec<String> = [
             card.active_preset().map(climate_label),
-            nest.next_change.as_ref().map(|until| tr!("nest.until", until = until)),
+            nest.next_change
+                .as_deref()
+                .map(|until| tr!("nest.until", until = model::Clock::default().schedule_time(until))),
         ]
         .into_iter()
         .flatten()
@@ -2084,8 +2125,8 @@ fn nest_status(fonts: &Fonts, nest: &Nest) -> Canvas {
         let why = match (nest.hot_water_boost, &nest.hot_water_next) {
             (Some(_), _) => tr!("nest.hot_water_boosting").to_owned(),
             (None, _) if !nest.hot_water_schedule => tr!("nest.hot_water_schedule_off").to_owned(),
-            (None, Some(at)) if on => tr!("nest.until", until = at),
-            (None, Some(at)) => tr!("nest.next_at", at = at),
+            (None, Some(at)) if on => tr!("nest.until", until = model::Clock::default().schedule_time(at)),
+            (None, Some(at)) => tr!("nest.next_at", at = model::Clock::default().schedule_time(at)),
             (None, None) => String::new(),
         };
         status_row(
@@ -2159,7 +2200,12 @@ fn unix_now() -> f64 {
 }
 
 /// A row of Settings: its icon, its name, and what it's set to.
-fn setting_row(setting: Setting, nest: Option<&Nest>, nest_dial: bool) -> (&'static str, &'static str, String) {
+fn setting_row(
+    setting: Setting,
+    nest: Option<&Nest>,
+    nest_dial: bool,
+    time_format: u8,
+) -> (&'static str, &'static str, String) {
     let switch = |on: bool| if on { tr!("state.on") } else { tr!("state.off") }.to_owned();
     let get = |f: fn(&Nest) -> bool| nest.map(f).map(switch).unwrap_or_default();
     let temperature = |t: Option<f64>| t.map(degrees).unwrap_or_default();
@@ -2183,6 +2229,9 @@ fn setting_row(setting: Setting, nest: Option<&Nest>, nest_dial: bool) -> (&'sta
             tr!("settings.units"),
             nest.map(|n| if n.fahrenheit { "°F" } else { "°C" }.to_owned()).unwrap_or_default(),
         ),
+        Setting::TimeFormat => {
+            ("mdi:clock-outline", tr!("settings.time_format"), time_format_name(time_format).to_owned())
+        }
         Setting::NestDial => ("mdi:thermometer", tr!("settings.nest_dial"), switch(nest_dial)),
         Setting::Theme => ("mdi:palette", tr!("settings.theme"), paint::theme().name().to_owned()),
         Setting::Brightness => (
@@ -2220,6 +2269,7 @@ fn settings_list(
     rows: &[Setting],
     nest: Option<&Nest>,
     nest_dial: bool,
+    time_format: u8,
     selected: usize,
     layer: Layer,
 ) -> Canvas {
@@ -2230,7 +2280,7 @@ fn settings_list(
         let y = LIST_TOP + slot as f32 * ROW_PITCH;
         let (x, w, h) = PILL;
         let chosen = layer.chosen(row == selected);
-        let (icon_name, name, value) = setting_row(rows[row], nest, nest_dial);
+        let (icon_name, name, value) = setting_row(rows[row], nest, nest_dial, time_format);
         let update = rows[row] == Setting::Software && nest.is_some_and(|n| n.update.is_some());
         let value_tint = if chosen {
             WHITE
@@ -2264,7 +2314,7 @@ fn setting_still(fonts: &Fonts, setting: Setting) -> Canvas {
     if paint::fledge() {
         let accent = paint::ACCENT_FAN;
         let mut p = paint::face(accent);
-        let (_, name, _) = setting_row(setting, None, false);
+        let (_, name, _) = setting_row(setting, None, false, 24);
         aurora_header(&mut p, fonts, "PREFERENCES", name, "mdi:leaf", "eco", accent, None);
         aurora_chip(&mut p, fonts, tr!("nest.set_to"), accent);
         aurora_value_surface(&mut p, accent);
@@ -2273,7 +2323,7 @@ fn setting_still(fonts: &Fonts, setting: Setting) -> Canvas {
     }
     let mut p = paint::face(BLACK);
     icon(&mut p, "mdi:leaf", "eco", HALF, 98.0, 40.0, ECO);
-    let (_, name, _) = setting_row(setting, None, false);
+    let (_, name, _) = setting_row(setting, None, false, 24);
     label(&mut p, fonts, 150.0, name, ECO);
     line(&mut p, fonts, 366.0, tr!("hint.press_when_done"), GREY);
     p
@@ -2387,8 +2437,8 @@ pub fn list_layer(fonts: &Fonts, screen: &Screen, layer: Layer) -> Option<Canvas
         Screen::LightList { card, selected } => lights_listed(fonts, &card.name, &card.lights, *selected, layer),
         Screen::Members { card, selected } => lights_listed(fonts, &card.name, &card.members, *selected, layer),
         Screen::OptionList { card, selected } => option_list(fonts, card, *selected, layer),
-        Screen::Settings { rows, nest, nest_dial, selected } => {
-            settings_list(fonts, rows, *nest, *nest_dial, *selected, layer)
+        Screen::Settings { rows, nest, nest_dial, time_format, selected } => {
+            settings_list(fonts, rows, *nest, *nest_dial, *time_format, *selected, layer)
         }
         Screen::ModePrompt { nest, selected } => mode_prompt(fonts, nest, *selected, layer),
         _ => return None,
@@ -2417,9 +2467,13 @@ fn list_with<'a>(screen: &Screen<'a>, selected: usize) -> Option<Screen<'a>> {
         Screen::LightList { card, .. } => Screen::LightList { card, selected },
         Screen::Members { card, .. } => Screen::Members { card, selected },
         Screen::OptionList { card, .. } => Screen::OptionList { card: card.clone(), selected },
-        Screen::Settings { rows, nest, nest_dial, .. } => {
-            Screen::Settings { rows: rows.clone(), nest: *nest, nest_dial: *nest_dial, selected }
-        }
+        Screen::Settings { rows, nest, nest_dial, time_format, .. } => Screen::Settings {
+            rows: rows.clone(),
+            nest: *nest,
+            nest_dial: *nest_dial,
+            time_format: *time_format,
+            selected,
+        },
         _ => return None,
     })
 }
@@ -2430,7 +2484,9 @@ pub fn list_key(screen: &Screen) -> Option<String> {
         Screen::LightList { card, .. } => format!("lights {first} {card:?}"),
         Screen::Members { card, .. } => format!("members {first} {card:?}"),
         Screen::OptionList { card, .. } => format!("options {first} {card:?}"),
-        Screen::Settings { rows, nest, nest_dial, .. } => format!("settings {first} {rows:?} {nest:?} {nest_dial}"),
+        Screen::Settings { rows, nest, nest_dial, time_format, .. } => {
+            format!("settings {first} {rows:?} {nest:?} {nest_dial} {time_format}")
+        }
         Screen::ModePrompt { nest, .. } => format!("prompt {first} {}", nest.on_mode()),
         _ => return None,
     })
@@ -3454,8 +3510,7 @@ fn glance_line(p: &mut Canvas, fonts: &Fonts, slot: Slot, said: &Said, coloured:
 /// The time large, centred on `baseline`, a small AM / PM beside a
 /// 12-hour time; smaller where it would be wider than `room`.
 fn big_time(p: &mut Canvas, fonts: &Fonts, clock: &model::Clock, minutes: i64, size: f32, baseline: f32, room: f32) {
-    let time = clock.time(minutes, false);
-    let half = (clock.twelve() && clock.ampm).then(|| model::Clock::half(minutes.rem_euclid(1440) / 60));
+    let (time, half) = big_time_parts(clock, minutes);
     let measure = |size: f32| {
         let words = paint::measure(fonts.clock(), size, &time, -3.0);
         let small = half.map_or(0.0, |h| 10.0 + paint::measure(fonts.medium(), size * 0.2, h, 1.0));
@@ -3469,6 +3524,10 @@ fn big_time(p: &mut Canvas, fonts: &Fonts, clock: &model::Clock, minutes: i64, s
     if let Some(h) = half {
         paint::text_at(p, fonts.medium(), size * 0.2, left + words + 10.0, baseline, h, 1.0, glance_quiet(), 1.0);
     }
+}
+
+fn big_time_parts(clock: &model::Clock, minutes: i64) -> (String, Option<&'static str>) {
+    (clock.time(minutes, false), clock.show_ampm().then(|| model::Clock::half(minutes.rem_euclid(1440) / 60)))
 }
 
 /// A large value centred on the display, smaller where it would be wider
@@ -4743,6 +4802,29 @@ mod tests {
 
     fn says(line: Line, glance: &Glance, nest: Option<&Nest>) -> Option<String> {
         line_said(&line, &GlanceIn { glance, cards: &[], nest, now: NOW }).map(|Said { text, .. }| text)
+    }
+
+    #[test]
+    fn the_local_format_controls_lines_events_and_the_big_clock() {
+        use super::super::{clockformat, model::Clock};
+        let event = Event { title: "Doorbell".into(), start: NOW + 25 * 60, all_day: false };
+        let reported = [Clock { hours: 12, ampm: true }, Clock { hours: 24, ampm: false }];
+        for (hours, time, when) in [(24, "21:13", "21:38 · in 25 min"), (12, "9:13 PM", "9:38 PM · in 25 min")] {
+            clockformat::apply(Some(hours));
+            let mut big = Vec::new();
+            for clock in reported {
+                let glance = Glance { clock, ..Default::default() };
+                assert_eq!(says(Line::kind("time"), &glance, None).as_deref(), Some(time));
+                assert_eq!(event_when(&event, &GlanceIn { glance: &glance, cards: &[], nest: None, now: NOW }), when);
+                let focus = Focus::default();
+                let at = FocusAt { focus: &focus, plan: Plan::default(), now: NOW as f64, offset: 0, clock };
+                assert_eq!(at.time_of(NOW as f64), time, "Focus uses the same time-of-day preference");
+                big.push(big_time_parts(&clock, 21 * 60 + 13));
+            }
+            assert_eq!(big[0], big[1], "retained HA settings cannot change the large clock's local format");
+            assert_eq!(big[0].1, (hours == 12).then_some("PM"));
+        }
+        clockformat::apply(None);
     }
 
     #[test]

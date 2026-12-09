@@ -14,7 +14,19 @@ use std::sync::OnceLock;
 const OMAP_POWER: Power = Power {
     backplate: "/sys/devices/platform/diamond-backplate/detect#/value",
     usb: "/sys/devices/platform/omap/omap_i2c.1/i2c-1/1-0048/twl4030_usb/vbus",
+    usb_wake: &[
+        "/sys/bus/platform/devices/twl4030_usb/power/wakeup",
+        "/sys/bus/platform/devices/musb-omap2430.0/power/wakeup",
+        "/sys/bus/platform/devices/musb-hdrc.0/power/wakeup",
+        "/sys/bus/platform/devices/musb-hdrc/power/wakeup",
+    ],
 };
+
+/// The i.MX USB charger and controller, shared by the gen 3 and Thermostat E.
+const IMX_USB_WAKE: &[&str] = &[
+    "/sys/class/power_supply/imx_usb_charger/device/power/wakeup",
+    "/sys/bus/platform/devices/ci_hdrc.0/power/wakeup",
+];
 
 /// The 802.15.4 radio: its wiring, and the firmware nestlocal gives it.
 pub struct Radio {
@@ -47,6 +59,9 @@ pub struct Power {
     pub backplate: &'static str,
     /// Power on the USB port.
     pub usb: &'static str,
+    /// USB PHY/charger and controller wake switches. Missing nodes are fine
+    /// across stock kernel versions; all existing capable nodes are enabled.
+    pub usb_wake: &'static [&'static str],
 }
 
 /// The GPIO that can drive the radio's nSSEL in place of the SPI controller:
@@ -171,6 +186,16 @@ pub fn radio() -> Result<&'static Radio, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_supported_device_enables_its_usb_wake_sources_by_default() {
+        for device in [&diamond::DEVICE, &j49::DEVICE, &diamond3::DEVICE, &onyx::DEVICE] {
+            assert!(!device.power.usb_wake.is_empty(), "{} has no USB wake policy", device.name);
+            assert!(device.power.usb_wake.iter().all(|path| path.ends_with("/power/wakeup")));
+            let controller = if device.omap() { "musb-omap2430" } else { "ci_hdrc" };
+            assert!(device.power.usb_wake.iter().any(|path| path.contains(controller)), "{}", device.name);
+        }
+    }
 
     /// With an image embedded (NESTLOCAL_RADIO, NESTLOCAL_RADIO_EM357), its
     /// version is platform/common/radio/Makefile's VERSION, which getXncpInfo reports from the
