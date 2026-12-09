@@ -4,14 +4,14 @@
     "step": {
       "user": {
         "title": "Plumage",
-        "description": "Choose the Nest thermostat running Plumage. It has to be connected to Home Assistant over MQTT first. New to Plumage? Read [the documentation]({docs}).",
+        "description": "Choose the Nest thermostat running Thaw. It has to be connected to Home Assistant over MQTT first. New to Plumage? Read [the documentation]({docs}).",
         "data": {
           "serial": "Thermostat"
         }
       },
       "confirm": {
         "title": "Plumage",
-        "description": "A Nest thermostat running Plumage was found (serial {serial}). Put Home Assistant on its screen?"
+        "description": "A Nest thermostat running Thaw was found (serial {serial}). Put Home Assistant on its screen?"
       },
       "cards": {
         "title": "What the thermostat shows",
@@ -46,8 +46,8 @@
     },
     "abort": {
       "already_configured": "This thermostat is already set up.",
-      "no_thermostats": "No Nest running Plumage was found. Connect it to Home Assistant over MQTT first.",
-      "not_plumage": "This isn't a thermostat running Plumage."
+      "no_thermostats": "No Nest running Thaw was found. Connect it to Home Assistant over MQTT first.",
+      "not_plumage": "This isn't a thermostat running Thaw."
     }
   },
   "options": {
@@ -359,7 +359,7 @@
   },
   "exceptions": {
     "not_a_nest": {
-      "message": "{entity_id} doesn't belong to a Nest thermostat running Plumage."
+      "message": "{entity_id} doesn't belong to a Nest thermostat running Thaw."
     },
     "no_hot_water": {
       "message": "The Nest {serial} has no hot water schedule."

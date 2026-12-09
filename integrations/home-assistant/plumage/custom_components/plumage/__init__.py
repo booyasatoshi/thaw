@@ -45,7 +45,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from . import art, artwork, cards, faces, focus, glance, panel, schedule
+from . import art, artwork, cards, faces, focus, glance, ids, panel, schedule
 from .config_flow import thermostats
 from .const import (
     ALARM_RESULT_TOPIC,
@@ -139,7 +139,7 @@ def _pictured(shown: dict[str, Any], key: str) -> None:
     the key the Nest is sent it on."""
     cell = shown.get("battery") or {}
     if cell.get("image"):
-        cell["picture"] = key
+        cell["picture"] = ids.picture_id(key)
 
 
 type PlumageConfigEntry = ConfigEntry["Thermostat"]
@@ -216,6 +216,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     hass.services.async_register(DOMAIN, "focus", focus_command, schema=FOCUS_SCHEMA)
     panel.async_setup(hass)
+    await panel.async_static(hass)
     schedule.async_setup(hass)
     return True
 
@@ -225,6 +226,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PlumageConfigEntry) -> b
         raise ConfigEntryNotReady("MQTT is not ready")
     if CONF_ENTITIES not in entry.options:
         _migrate(hass, entry)
+    canonical = ids.options(entry.options)
+    if canonical != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=canonical)
     thermostat = Thermostat(hass, entry)
     await thermostat.async_start()
     entry.runtime_data = thermostat
@@ -710,7 +714,7 @@ class Thermostat:
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="thermostat_outdated",
-                learn_more_url=f"{DOCS}updates.html",
+                learn_more_url=f"{DOCS}updates",
                 translation_placeholders={"serial": self.serial},
             )
 

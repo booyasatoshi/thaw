@@ -77,5 +77,5 @@ ssh root@<unit> grep current_locale /media/user-config/settings.config
 ssh root@<unit> grep -h "\"screen's language\"" /media/log/messages
 ```
 
-The page Fledge adds to the Nest's settings (`platform/common/nlclient`) is
+The page Thaw adds to the Nest's settings (`platform/common/nlclient`) is
 not part of these catalogs and remains in English.

@@ -20,6 +20,7 @@ from homeassistant.helpers import config_validation as cv
 
 from . import glance
 from .const import FACE_DOMAIN, FOCUS_DOMAIN, RUN, SWITCHED
+from .ids import card_id, id_map
 
 # What a face's action can be: something run, or switched on and off.
 ACTION_DOMAINS = (*SWITCHED, *RUN)
@@ -73,13 +74,13 @@ SCHEMA = vol.Schema(
 
 def is_face(entity_id: Any) -> bool:
     """Whether an id in the cards' order is a face card's."""
-    return isinstance(entity_id, str) and entity_id.startswith(f"{FACE_DOMAIN}.")
+    return isinstance(entity_id, str) and card_id(entity_id).startswith(f"{FACE_DOMAIN}.")
 
 
 def is_ours(entity_id: Any) -> bool:
     """Whether an id in the cards' order is a card of Plumage's own (a glance
     face, the Focus card) rather than an entity's."""
-    return is_face(entity_id) or (isinstance(entity_id, str) and entity_id.startswith(f"{FOCUS_DOMAIN}."))
+    return is_face(entity_id) or (isinstance(entity_id, str) and card_id(entity_id).startswith(f"{FOCUS_DOMAIN}."))
 
 
 def new_id() -> str:
@@ -102,7 +103,8 @@ def settings(raw: dict[str, Any] | None) -> dict[str, Any]:
 
 def kept(faces: dict[str, Any] | None, entities: list[str]) -> dict[str, dict[str, Any]]:
     """The faces among `entities` (the cards' order), their settings filled in."""
-    return {face_id: settings((faces or {}).get(face_id)) for face_id in entities if is_face(face_id)}
+    saved = id_map(faces or {})
+    return {card_id(face_id): settings(saved.get(card_id(face_id))) for face_id in entities if is_face(face_id)}
 
 
 def glance_raw(face: dict[str, Any], shared: dict[str, Any] | None) -> dict[str, Any]:
@@ -146,7 +148,7 @@ def card(
     actions = [action(state) for state in map(get, face["actions"]) if state is not None]
     out: dict[str, Any] = {
         "kind": "face",
-        "id": face_id,
+        "id": card_id(face_id),
         "name": name(face, given),
         "icon": LAYOUT_ICONS.get(face["layout"], "mdi:clock-outline"),
         "glance": shown,

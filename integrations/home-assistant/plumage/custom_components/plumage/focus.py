@@ -27,6 +27,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 
 from .const import FOCUS_DOMAIN, FOCUS_EVENT_TOPIC, FOCUS_SET_TOPIC, FOCUS_STATE_TOPIC, TOPIC_PREFIX
+from .ids import card_id
 
 FOCUS_ID = f"{FOCUS_DOMAIN}.focus"
 SOUNDS = ("three", "one", "off")
@@ -56,7 +57,7 @@ SCHEMA = vol.Schema(
 
 def is_focus(entity_id: Any) -> bool:
     """Whether an id in the cards' order is the Focus card's."""
-    return entity_id == FOCUS_ID
+    return card_id(entity_id) == FOCUS_ID
 
 
 def settings(raw: dict[str, Any] | None) -> dict[str, Any]:

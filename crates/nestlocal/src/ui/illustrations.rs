@@ -44,7 +44,7 @@ impl Asset {
                 let directory = std::env::var_os("THAW_ARTWORK_DIR")
                     .or_else(|| std::env::var_os("FLEDGE_ARTWORK_DIR"))
                     .map(std::path::PathBuf::from)
-                    .unwrap_or_else(|| "/media/data/fledge-artwork".into());
+                    .unwrap_or_else(|| crate::system::state::ARTWORK.path().into());
                 let replacement =
                     std::fs::read(directory.join(format!("{name}.png"))).ok().filter(|bytes| bytes.len() <= 1_048_576);
                 replacement.as_deref().and_then(decode).or_else(|| decode(self.png))

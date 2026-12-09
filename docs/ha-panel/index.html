@@ -7,9 +7,8 @@
 </head>
 <body>
 <h1>Home Assistant control panel</h1>
-<p>Thaw adds Fledge's Home Assistant controls and the Nest, Porcelain, Aurora,
-Cobalt, Juniper and Ember
-appearances to current unfr0zen. The panel is optional and currently targets
+<p>Thaw provides Home Assistant controls with Nest, Porcelain, Aurora,
+Cobalt, Juniper and Ember appearances. The panel is optional and currently targets
 the second and third generation Nest Learning Thermostat.</p>
 <h2>Enable the panel</h2>
 <p>The service takes <code>-panel</code> with its MQTT broker settings. A setup
@@ -60,6 +59,17 @@ from the selected master with
 <code>python3 utils/prepare_boot_artwork.py assets/boot/dont-be-evil-master.png</code>.
 The signed bundle carries boot artwork separately from display themes, so
 future updates retain the release's selected design.</p>
+<h2>Saved settings and upgrades</h2>
+<p>Thaw stores controller preferences, the Focus timer, restart history and
+local artwork under <code>thaw-*</code> names in <code>/media/data</code>.
+Startup migrates older files without overwriting existing Thaw settings. If
+both names exist, the older data is archived separately. A migration failure
+keeps the older state available. Porcelain is saved as <code>porcelain</code>;
+older theme values remain readable.</p>
+<p>The bundled Plumage companion also migrates its synthetic face and Focus
+card identifiers. Existing Home Assistant entity IDs, device identities, card
+order and user settings remain intact. Compatibility names are accepted only
+at migration boundaries; new state uses Thaw and Plumage names.</p>
 <h2>Sensors and updates</h2>
 <p>The panel reads the current thermostat bridge state, including its selected
 paired or external temperature sensor. The existing paired-sensor manager,
@@ -74,9 +84,9 @@ verifies setup bundles with the Thaw release key enrolled during installation.
 The packaging tools produce matching MQTT, Matter and Zigbee update images
 from the signed bundle.</p>
 <h2>Compatibility</h2>
-<p>The controller uses Fledge card protocol 22. It advertises its capabilities
-separately. The Fledge heating-demand engine and Act as a thermostat override
-are not part of this port; the companion suppresses those controls for Thaw.
+<p>Thaw and Plumage use card protocol 22 and advertise supported capabilities
+separately. Home Assistant heating-demand automation and the Act as a thermostat
+override are unavailable; Plumage hides these controls.
 The thermostat's existing operating modes and safety controls remain available.</p>
 <p>Host rendering and protocol checks do not establish hardware validation.
 Display handoff, ring response, sleep and wake, and a signed update on a spare

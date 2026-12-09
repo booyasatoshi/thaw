@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 
-from . import cards, faces
+from . import cards, faces, ids
 from .const import (
     CONF_ALARMS,
     CONF_ALERT_SOUND,
@@ -147,6 +147,10 @@ def options_from(
     """The entry's options from the form's (or the panel's) answers, and
     the cards' names on the Nest, alarms' settings and rings' limits: only
     for cards still shown. The thermostat's place is kept within the cards."""
+    user_input = ids.options(user_input)
+    names = ids.id_map(names)
+    alarms = ids.id_map(alarms)
+    limits = ids.id_map(limits, own=True)
     options = {
         CONF_ENTITIES: list(user_input.get(CONF_ENTITIES) or []),
         CONF_WAKE: user_input.get(CONF_WAKE, WAKE_CHOOSER),

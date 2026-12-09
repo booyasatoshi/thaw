@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plumage help</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
+    h2 { margin-top: 2rem; } a { color: light-dark(#245bb2, #95bdff); }
+    code, pre { font-family: ui-monospace, monospace; } pre { overflow: auto; padding: 1rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+  </style>
+</head>
+<body>
+<h1>Plumage help</h1>
+<p>Plumage connects Home Assistant to the control screens provided by Thaw on your Nest.</p>
+<nav aria-label="Help topics"><a href="#cards">Cards</a><a href="#wake">Wake and presence</a>
+<a href="#glance">Glance</a><a href="#notify">Notifications</a><a href="#thermostat">Thermostat</a>
+<a href="#updates">Updates</a></nav>
+<h2 id="cards">Cards</h2>
+<p>Open Plumage in Home Assistant's sidebar and select your Nest. Add the devices you want to control,
+arrange their cards in ring order, and save. Card names, limits, room readings and glance faces are
+configured in the panel. Camera cards show still pictures supplied by Home Assistant.</p>
+<p>A glance face and the Focus timer are Plumage cards; they do not create Home Assistant entities.
+The thermostat's own card can be positioned among the others or hidden.</p>
+<h2 id="wake">Wake and presence</h2>
+<p>Use <b>Wake &amp; presence</b> to choose what happens when someone approaches from across the room
+or gets close. Choose a glance, wake to a card or chooser, or leave the display dark. Set how long
+an untouched card stays open. These settings rely on the Nest receiving its physical sensor reports.</p>
+<p>Third-generation Thaw builds support receiving real sensor reports and configuring sensor wake
+with the head attached or detached. Installation must use a build compatible with its native firmware.</p>
+<h2 id="glance">Glance</h2>
+<p>Choose the layout, clock and readings on the Glance tab. Day and night can use different layouts.
+The preview's <b>Try on the Nest</b> action shows an unsaved glance temporarily. Glance faces among
+the cards can have their own layouts, readings and actions.</p>
+<p>A battery face can use Home Assistant entities for its level, charging state and power, plus an
+uploaded picture. Renaming an internal face ID keeps its settings and updates its battery picture reference.</p>
+<h2 id="notify">Notifications</h2>
+<p>Use the panel's notification example with the <code>plumage.notify</code> action. A tag lets
+<code>plumage.dismiss</code> remove the notification later. The integration can send a picture from
+a camera or image entity when Home Assistant provides one. Stream-only cameras may have no still image.</p>
+<p>Sound choices use the Nest's available tones. They do not turn it into a general audio player.</p>
+<h2 id="thermostat">Thermostat</h2>
+<p>The Nest's thermostat controls remain available alongside the cards. Choose its Display theme
+entity to change the interface. Firmware capabilities determine which extra controls Plumage presents.</p>
+<h3 id="room-thermometer">Room thermometer</h3>
+<p>The room thermometer option requires Thaw's external temperature sensor support. Selecting an
+entity in Plumage alone does not enable that firmware option. Use the Nest's corresponding option switch
+when the installed build offers one, then select the room sensor.</p>
+<h2 id="updates">Updates and compatibility</h2>
+<p>Update Thaw using its signed firmware update mechanism. The panel reports when the installed
+firmware cannot support a chosen card or setting. The vendored companion is maintained with Thaw;
+installing these source files requires restarting Home Assistant and reloading the browser.</p>
+<p>Older saved synthetic card IDs migrate when the integration loads. The order of cards, actual
+Home Assistant entity IDs, user labels and settings are retained. Where both old and canonical map
+keys exist, disjoint settings are merged and the canonical key wins conflicting values.</p>
+<p>Source and installation details:
+<a href="https://github.com/booyasatoshi/thaw/tree/main/integrations/home-assistant/plumage">vendored Plumage</a>
+and <a href="https://github.com/booyasatoshi/thaw">Thaw</a>.</p>
+<h2 id="source">Source and licences</h2>
+<p>Plumage derives from <a href="https://github.com/sysmoon14/fledge-homeassistant">Fledge Home Assistant</a>
+by sysmoon14. Thaw also incorporates <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a> and
+<a href="https://github.com/sysmoon14/fledge">Fledge</a>. Their licences and attribution are retained.</p>
+</body>
+</html>

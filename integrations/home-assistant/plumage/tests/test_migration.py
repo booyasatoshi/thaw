@@ -61,7 +61,11 @@ def test_registry_migration_keeps_ids_options_and_user_names():
     assert entries == ["entry-one"]
     before = original["core.config_entries"]["data"]["entries"][0]
     after = migrated["core.config_entries"]["data"]["entries"][0]
-    assert after == {**before, "domain": "plumage"}
+    assert after == {
+        **before,
+        "domain": "plumage",
+        "options": {**before["options"], "entities": ["light.kitchen", "plumage_face.weather"]},
+    }
     entity = migrated["core.entity_registry"]["data"]["entities"][0]
     assert entity == {**original["core.entity_registry"]["data"]["entities"][0], "platform": "plumage"}
     device = migrated["core.device_registry"]["data"]["devices"][0]

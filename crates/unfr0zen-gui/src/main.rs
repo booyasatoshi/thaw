@@ -1081,7 +1081,7 @@ pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(0x9a, 0xa3, 0xb2
 const MAP_ROOT0: egui::Color32 = egui::Color32::from_rgb(0x3f, 0x7f, 0xc4);
 const MAP_ROOT1: egui::Color32 = egui::Color32::from_rgb(0x3f, 0xb5, 0x9f);
 const MAP_SYSTEM_CONFIG: egui::Color32 = egui::Color32::from_rgb(0xb5, 0x8c, 0xf0);
-/// U-Boot in Fledge's orange, as its NAND map draws it.
+/// U-Boot uses the NAND map's orange.
 const MAP_UBOOT: egui::Color32 = egui::Color32::from_rgb(0xf2, 0x6a, 0x12);
 const MAP_ENV: egui::Color32 = egui::Color32::from_rgb(0xf3, 0xc5, 0x65);
 const MAP_OTHER: egui::Color32 = egui::Color32::from_rgb(0x6b, 0x74, 0x86);

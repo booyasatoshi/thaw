@@ -220,8 +220,8 @@ const UNDER_BASELINE: f32 = 343.0;
 
 /// Words above or under a dial's number, in the Nest's capitals.
 fn dial_words(pixmap: &mut Canvas, fonts: &Fonts, y: f32, text: &str, c: [u8; 3], icon_name: Option<&str>) {
-    if paint::fledge() {
-        // Fledge's: what it's doing in a pill above the number, plain words
+    if paint::custom() {
+        // Thaw's: what it's doing in a pill above the number, plain words
         // under it.
         if y < NUMBER_BASELINE {
             pill_words(pixmap, fonts, y - 9.0, text, c, icon_name);
@@ -443,8 +443,8 @@ fn still_part_key(screen: &Screen) -> Option<String> {
 }
 
 fn label(pixmap: &mut Canvas, fonts: &Fonts, y: f32, text: &str, c: [u8; 3]) {
-    if paint::fledge() {
-        // Fledge names things as they're written.
+    if paint::custom() {
+        // Thaw names things as they're written.
         let text = paint::fit(fonts.medium(), 24.0, text, 0.0, 310.0);
         paint::text(pixmap, fonts.medium(), 24.0, HALF, y, &text, 0.0, c);
         return;
@@ -458,7 +458,7 @@ fn line(pixmap: &mut Canvas, fonts: &Fonts, y: f32, text: &str, c: [u8; 3]) {
     paint::text(pixmap, fonts.regular(), 24.0, HALF, y, &text, 0.0, c);
 }
 
-// The Fledge control cards share a calm header, a value surface and a
+// The Thaw control cards share a calm header, a value surface and a
 // short progress rail. The rail lives outside the number's dirty rectangle,
 // so the existing incremental rendering can animate both independently.
 #[allow(clippy::too_many_arguments)]
@@ -678,7 +678,7 @@ const OVER_ARROW: [u8; 3] = [239, 159, 39];
 fn past_arrows(p: &mut Canvas, side: i8, lit: u8, tint: [u8; 3], faint: bool) {
     let way = side as f32;
     let end = way * paint::tick_angle(paint::TICKS - 1, paint::TICKS);
-    let radius = if paint::fledge() { 212.0 } else { 206.0 };
+    let radius = if paint::custom() { 212.0 } else { 206.0 };
     let at = |degrees: f32, r: f32| {
         let a = degrees.to_radians();
         (HALF + r * a.sin(), HALF - r * a.cos())
@@ -774,7 +774,7 @@ fn big_number_on(
     unit: &str,
     c: [u8; 3],
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         let digits = if half && value.fract() >= 0.25 { format!("{:.1}", value) } else { format!("{:.0}", value) };
         aurora_number(pixmap, live, fonts, &digits, unit, 120.0, c);
         return;
@@ -784,8 +784,8 @@ fn big_number_on(
     let size = 170.0;
     let whole = if half { value.floor() as i64 } else { value.round() as i64 };
     let digits = whole.to_string();
-    // The half: a raised 5 on the Nest's dial, a smaller .5 on Fledge's.
-    let half_mark = if paint::fledge() { ".5" } else { "5" };
+    // The half: a raised 5 on the Nest's dial, a smaller .5 on Thaw's.
+    let half_mark = if paint::custom() { ".5" } else { "5" };
     let small = if half && value.fract() >= 0.25 { half_mark } else { unit };
     let digits_font = fonts.digits();
     let width = paint::measure(digits_font, size, &digits, -4.0);
@@ -816,7 +816,7 @@ fn ring_on(p: &mut Canvas, live: Option<&mut paint::Live>, of: impl Fn(usize) ->
 }
 
 fn icon(pixmap: &mut Canvas, name: &str, entity: &str, cx: f32, cy: f32, size: f32, c: [u8; 3]) {
-    if paint::fledge()
+    if paint::custom()
         && entity == "weather"
         && super::illustrations::weather(pixmap, name.trim_start_matches("mdi:weather-"), cx, cy, size)
     {
@@ -843,7 +843,7 @@ pub fn room(lights: &[Light]) -> Option<(u8, [u8; 3])> {
 }
 
 fn lights_card(fonts: &Fonts, card: &LightsCard) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         if let [light] = &card.lights[..] {
             return light_card(fonts, card, light);
         }
@@ -909,7 +909,7 @@ fn light_card(fonts: &Fonts, card: &LightsCard, light: &Light) -> Canvas {
     let mut p = light_dim_still(fonts, &light, light.on, false, None);
     if light.dimmable {
         light_dim_moving(&mut p, None, fonts, &light, light.on, value, None);
-    } else if paint::fledge() {
+    } else if paint::custom() {
         aurora_rail(&mut p, None, if light.on { 1.0 } else { 0.0 }, aurora_light_accent(&light), light.on);
     } else {
         // On or off: the ring full in its colour, or dim.
@@ -942,8 +942,8 @@ fn now_place(card: &ClimateCard, target: Option<f64>) -> Option<((f32, f32), std
     let centre = tick as f32 + away * 4.5;
     let (low, high) =
         ((centre - 5.0).max(0.0).round() as usize, (centre + 5.0).round().min((paint::TICKS - 1) as f32) as usize);
-    // In the Nest's ticks; just inside Fledge's arc.
-    let radius = if paint::fledge() { 178.0 } else { 212.0 };
+    // In the Nest's ticks; just inside Thaw's arc.
+    let radius = if paint::custom() { 178.0 } else { 212.0 };
     Some(((HALF + radius * angle.sin(), HALF - radius * angle.cos()), low..=high))
 }
 
@@ -951,11 +951,11 @@ fn now_place(card: &ClimateCard, target: Option<f64>) -> Option<((f32, f32), std
 const NOW_INSIDE: f32 = 150.0;
 
 /// now_place's point, further in on the Nest's look where another room's
-/// tick would run through the number. (Fledge's is inside its arc already.)
+/// tick would run through the number. (Thaw's is inside its arc already.)
 fn now_clear_place(card: &ClimateCard, target: Option<f64>) -> Option<(f32, f32)> {
     let ((x, y), under) = now_place(card, target)?;
     let tick = |t: f64| paint::tick_at(((t - card.min) / (card.max - card.min).max(0.5)) as f32);
-    let hit = !paint::fledge()
+    let hit = !paint::custom()
         && room_places(card, target.map(tick), card.current.map(tick))
             .iter()
             .any(|(at, _)| matches!(at, RoomAt::Tick(t) if under.contains(t)));
@@ -1020,8 +1020,8 @@ const AMBER: [u8; 3] = [246, 136, 0];
 /// A climate dial's plain ticks: amber on heating orange, light blue on
 /// cooling blue, dim on black.
 fn tick_base(card: &ClimateCard) -> [u8; 3] {
-    if paint::fledge() {
-        return DIM; // Fledge's track
+    if paint::custom() {
+        return DIM; // Thaw's track
     }
     match climate_colours(card) {
         (_, false) => DIM,
@@ -1091,8 +1091,8 @@ fn room_places(card: &ClimateCard, mark: Option<usize>, now: Option<usize>) -> V
                 RoomAt::Above
             } else {
                 let want = tick(room.current) as i64;
-                // Fledge's target is a wide knob: rooms keep further from it.
-                let clear = |kind: Kind| if kind == Kind::Target && paint::fledge() { 3 } else { 2 };
+                // Thaw's target is a wide knob: rooms keep further from it.
+                let clear = |kind: Kind| if kind == Kind::Target && paint::custom() { 3 } else { 2 };
                 let blocked = |t: i64, taken: &[(usize, f64, Kind)]| {
                     t < 0 || t > last || taken.iter().any(|(m, _, kind)| (*m as i64 - t).abs() < clear(*kind))
                 };
@@ -1122,9 +1122,9 @@ fn room_places(card: &ClimateCard, mark: Option<usize>, now: Option<usize>) -> V
 }
 
 /// A room tick's ends, from the centre: longer than the ring's own, short
-/// of the target's; on Fledge's arc, a notch across it.
+/// of the target's; on Thaw's arc, a notch across it.
 fn room_radii() -> (f32, f32) {
-    if paint::fledge() {
+    if paint::custom() {
         (197.0, 227.0)
     } else {
         (171.0, 233.0)
@@ -1272,7 +1272,7 @@ fn climate_moving(
     pulse: Option<f32>,
     shown: Option<(f32, f64)>,
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = aurora_climate_accent(card);
         let value = target.filter(|_| card.mode != "off").or(card.current).unwrap_or(card.min);
         let fraction = sweep.unwrap_or(((value - card.min) / (card.max - card.min).max(0.5)) as f32);
@@ -1303,7 +1303,7 @@ fn climate_moving(
             for side in [now - 1.0, now + 1.0] {
                 if let Some(((cx, cy), under)) = now_place(card, Some(side)) {
                     live.clear(p, (cx as i32 - 34, cy as i32 - 24, 68, 42), under.clone());
-                    if !card.rooms.is_empty() && !paint::fledge() {
+                    if !card.rooms.is_empty() && !paint::custom() {
                         let (cx, cy) = now_inside((cx, cy));
                         live.clear(p, (cx as i32 - 34, cy as i32 - 24, 68, 42), under);
                     }
@@ -1334,8 +1334,8 @@ fn climate_moving(
                 Some((low, high, from)) if (low..=high).contains(&i) => {
                     let along = (i as f32 - from as f32).abs() / (high - low) as f32;
                     let lit = pulse.map_or(0.0, |phase| pulse_light(phase, along));
-                    if paint::fledge() {
-                        // Fledge's arc glows from the temperature now to the
+                    if paint::custom() {
+                        // Thaw's arc glows from the temperature now to the
                         // target, amber (blue cooling), the pulse brightening it.
                         let (from, to) = if card.action == "cooling" {
                             ([60, 140, 240], [150, 205, 255])
@@ -1379,7 +1379,7 @@ fn climate_moving(
 pub const PROGRESS_WIDTH: f32 = 180.0;
 
 fn media_card(fonts: &Fonts, card: &MediaCard, volume: Option<u8>, progress: Option<f32>) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_MEDIA;
         let mut p = paint::face(accent);
         let playing = card.state == "playing";
@@ -1462,8 +1462,8 @@ fn media_card(fonts: &Fonts, card: &MediaCard, volume: Option<u8>, progress: Opt
     let accent = if playing { MEDIA } else { GREY };
     // With album art, the art in place of the name and icon.
     let top = match &card.art {
-        Some(art) if paint::fledge() => {
-            // Fledge's: smaller, rounder, inside the arc.
+        Some(art) if paint::custom() => {
+            // Thaw's: smaller, rounder, inside the arc.
             let side = (art.size as f32).min(176.0);
             paint::picture_scaled(&mut p, &art.rgb, art.size, side as u32, HALF, 186.0, 24.0);
             186.0 + side / 2.0
@@ -1501,7 +1501,7 @@ const ACTION: [u8; 3] = [255, 196, 87];
 /// No ring: there's nothing to turn. Done, its icon and words turn gold.
 /// Among the cards it only says what it is; opened, how to run it.
 fn action_card(fonts: &Fonts, card: &ActionCard, done: bool, opened: bool) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_SCENE;
         let mut p = paint::face(accent);
         aurora_header(
@@ -1544,7 +1544,7 @@ fn action_card(fonts: &Fonts, card: &ActionCard, done: bool, opened: bool) -> Ca
 /// A camera's latest still, the whole display; before the first, its icon
 /// and name.
 fn camera_card(fonts: &Fonts, card: &CameraCard) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_COVER;
         let mut p = paint::face(accent);
         aurora_header(
@@ -1588,7 +1588,7 @@ fn camera_card(fonts: &Fonts, card: &CameraCard) -> Canvas {
 /// A camera opened: its picture, or its card until the first comes, with
 /// its name over it.
 fn camera_view(fonts: &Fonts, card: &CameraCard) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let mut p = paint::face(paint::ACCENT_COVER);
         if let Some(art) = &card.art {
             paint::picture_scaled(&mut p, &art.rgb, art.size, 448, HALF, HALF, 30.0);
@@ -1682,7 +1682,7 @@ fn alert_screen(fonts: &Fonts, alert: &Alert) -> Canvas {
 
 /// No ring: there's nothing to turn.
 fn settings_card(fonts: &Fonts) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_SECURITY;
         let mut p = paint::face(accent);
         aurora_header(&mut p, fonts, "THAW", tr!("settings.title"), "mdi:cog", "settings", accent, None);
@@ -1720,7 +1720,7 @@ fn theme_preview(fonts: &Fonts, theme: paint::Theme) -> (Vec<u8>, u32) {
         step: 0.5,
         ..ClimateCard::default()
     };
-    let mut p = if paint::fledge() {
+    let mut p = if paint::custom() {
         nest_still(fonts, &Nest::of_card(&card), card.target, false, 0.0, None)
     } else {
         paint::face(climate_colours(&card).0)
@@ -1829,7 +1829,7 @@ fn brightness_pick(fonts: &Fonts, automatic: bool, percent: u8) -> Canvas {
 }
 
 fn brightness_still(fonts: &Fonts) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_LIGHT;
         let mut p = paint::face(accent);
         aurora_header(
@@ -1856,7 +1856,7 @@ fn brightness_still(fonts: &Fonts) -> Canvas {
 
 fn brightness_moving(p: &mut Canvas, mut live: Option<&mut paint::Live>, fonts: &Fonts, value: u8, sweep: Option<f32>) {
     let fraction = sweep.unwrap_or((f32::from(value) - 1.0) / 99.0);
-    if paint::fledge() {
+    if paint::custom() {
         aurora_rail(p, live.as_deref_mut(), fraction, paint::ACCENT_LIGHT, true);
     } else {
         let top = paint::tick_at(fraction);
@@ -1947,7 +1947,7 @@ pub fn predicted(nest: &Nest, target: f64) -> Nest {
 /// until when the schedule keeps it there, and the temperature now by its
 /// tick.
 fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, now: f64, parked: Parked) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let card = &nest.card;
         let accent = aurora_climate_accent(card);
         let mut p = paint::face(accent);
@@ -2036,10 +2036,10 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
         icon(&mut p, "mdi:leaf", "eco", HALF, 148.0, 40.0, if active { WHITE } else { ECO });
     } else {
         // As the Nest's dial: heating (or cooling) towards it, when it'll
-        // get there, else Heating; short of it, what it's set to. Fledge's
+        // get there, else Heating; short of it, what it's set to. Thaw's
         // pill says both, a flame (snowflake) before them.
         let above = match card.action.as_str() {
-            "heating" | "cooling" if paint::fledge() => Some(match nest_eta_span(nest, now) {
+            "heating" | "cooling" if paint::custom() => Some(match nest_eta_span(nest, now) {
                 Some(eta) => format!("{} · {eta}", nest_doing(nest)),
                 None => nest_doing(nest).to_owned(),
             }),
@@ -2060,7 +2060,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
             _ => None,
         };
         if let Some(above) = above {
-            let tint = match (active, paint::fledge()) {
+            let tint = match (active, paint::custom()) {
                 (true, true) if card.action == "cooling" => [170, 205, 255],
                 (true, true) => [255, 201, 166],
                 (true, false) => WHITE,
@@ -2155,7 +2155,7 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
     // Off: the ring without a target on it.
     let target = card.target.filter(|_| card.mode != "off");
     let mut p = nest_still(fonts, nest, target, false, now, None);
-    if nest.eco && card.mode != "off" && paint::fledge() {
+    if nest.eco && card.mode != "off" && paint::custom() {
         aurora_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
         let value = card.current.unwrap_or(card.min);
         aurora_rail(
@@ -2184,7 +2184,7 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
             120.0,
             HALF,
             NUMBER_BASELINE - 8.0,
-            &if paint::fledge() { tr!("nest.eco").to_owned() } else { tr!("nest.eco").to_uppercase() },
+            &if paint::custom() { tr!("nest.eco").to_owned() } else { tr!("nest.eco").to_uppercase() },
             0.0,
             WHITE,
         );
@@ -2311,7 +2311,7 @@ fn settings_list(
 
 /// A setting's temperature dial, without its ring and number.
 fn setting_still(fonts: &Fonts, setting: Setting) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_FAN;
         let mut p = paint::face(accent);
         let (_, name, _) = setting_row(setting, None, false, 24);
@@ -2340,7 +2340,7 @@ fn setting_moving(
     sweep: Option<f32>,
 ) {
     let Some((low, high, step)) = setting.range(nest.fahrenheit) else { return };
-    if paint::fledge() {
+    if paint::custom() {
         aurora_rail(
             p,
             live.as_deref_mut(),
@@ -2550,7 +2550,7 @@ fn lights_listed(fonts: &Fonts, name: &str, lights: &[Light], selected: usize, l
 /// and name, Off, and what holding (a press, for one that only switches)
 /// does.
 fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked: Parked) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = aurora_light_accent(light);
         let mut p = paint::face(accent);
         aurora_header_state(
@@ -2614,7 +2614,7 @@ fn light_dim_moving(
     value: u8,
     sweep: Option<f32>,
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = aurora_light_accent(light);
         let amount = if light.dimmable {
             sweep.unwrap_or(along(value as f32, light.brightness_ends().map(f32::from)))
@@ -2652,7 +2652,7 @@ fn light_dim_moving(
 /// A light's warmth or colour dial without its ring and value: its name and
 /// what the dial sets.
 fn light_dial_still(fonts: &Fonts, light: &Light, what: &str, parked: Parked) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = aurora_light_accent(light);
         let mut p = paint::face(accent);
         aurora_header_state(
@@ -2721,7 +2721,7 @@ fn warmth_moving(
     value: u16,
     sweep: Option<f32>,
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         let [low, high] = light.kelvin_ends();
         let amount = sweep.unwrap_or(along(value as f32, [low as f32, high as f32]));
         let accent = kelvin_rgb(value as f32).map(|c| ((c as u16 * 3 + 28) / 4) as u8);
@@ -2742,7 +2742,7 @@ fn warmth_moving(
 /// The colour dial: the ring round the colour wheel, the mark at the
 /// light's hue, a swatch of it in the middle.
 fn hue_moving(p: &mut Canvas, live: Option<&mut paint::Live>, _fonts: &Fonts, value: u16, sweep: Option<f32>) {
-    if paint::fledge() {
+    if paint::custom() {
         aurora_rail(p, live, sweep.unwrap_or(value as f32 / 360.0), hue_rgb(value as f32), true);
         paint::circle(p, HALF, 357.0, 44.0, colour(hue_rgb(value as f32)));
         return;
@@ -2768,7 +2768,7 @@ fn big_text_on(
     size: f32,
     c: [u8; 3],
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         aurora_number(pixmap, live, fonts, digits, unit, size.min(120.0), c);
         return;
     }
@@ -2793,7 +2793,7 @@ fn big_text_on(
 }
 
 fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_MEDIA;
         let mut p = paint::face(accent);
         aurora_header_state(
@@ -2848,7 +2848,7 @@ fn volume_moving(
     value: u8,
     sweep: Option<f32>,
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         aurora_rail(
             p,
             live.as_deref_mut(),
@@ -2896,13 +2896,13 @@ fn glance_screen(fonts: &Fonts, at: &GlanceIn) -> Canvas {
     p
 }
 
-/// The colour of Fledge's line of what's on.
-const FLEDGE_ON: [u8; 3] = [255, 211, 154];
+/// The colour of Thaw's line of what's on.
+const CUSTOM_ON: [u8; 3] = [255, 211, 154];
 /// The glance's quieter words (the date).
 const GLANCE_QUIET: [u8; 3] = [196, 203, 211];
 
 fn glance_quiet() -> [u8; 3] {
-    if paint::fledge() {
+    if paint::custom() {
         paint::MUTED
     } else {
         GLANCE_QUIET
@@ -2910,10 +2910,10 @@ fn glance_quiet() -> [u8; 3] {
 }
 
 fn glance_on() -> [u8; 3] {
-    if paint::fledge() {
+    if paint::custom() {
         paint::ACCENT_LIGHT
     } else {
-        FLEDGE_ON
+        CUSTOM_ON
     }
 }
 
@@ -2952,7 +2952,7 @@ const BATTERY_SLOTS: [Slot; 1] = [slot(398.0, Style::Quiet, 280.0)];
 fn slots(layout: Layout) -> &'static [Slot] {
     match layout {
         Layout::Clock | Layout::Unknown => &CLOCK_SLOTS,
-        Layout::Weather if paint::fledge() => &[],
+        Layout::Weather if paint::custom() => &[],
         Layout::Temp | Layout::Weather => &LARGE_SLOTS,
         Layout::Analog => &ANALOG_SLOTS,
         Layout::Number => &NUMBER_SLOTS,
@@ -3076,7 +3076,7 @@ struct GlanceLine {
 
 impl GlanceLine {
     fn new(fonts: &Fonts, on: &str, room: f32) -> GlanceLine {
-        let (size, room) = if paint::fledge() { (23.0, room) } else { (24.0, room + 10.0) };
+        let (size, room) = if paint::custom() { (23.0, room) } else { (24.0, room + 10.0) };
         GlanceLine { size, room, words: paint::measure(fonts.medium(), size, on, 0.0) }
     }
 
@@ -3114,7 +3114,7 @@ pub fn glance_key(at: &GlanceIn) -> String {
         at.glance,
         (at.now + at.glance.offset).div_euclid(60),
         lines.join("|"),
-        paint::fledge()
+        paint::custom()
     )
 }
 
@@ -3136,7 +3136,7 @@ pub fn glance_words(p: &mut Canvas, still: &Canvas, fonts: &Fonts, at: &GlanceIn
     if !line.scrolls() {
         return None;
     }
-    let (baseline, colour) = if paint::fledge() {
+    let (baseline, colour) = if paint::custom() {
         (slot.y + line.size * 0.36, said.colour.unwrap_or(glance_on()))
     } else {
         (slot.y - 2.0, said.colour.unwrap_or(ACTION))
@@ -3166,15 +3166,15 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
         },
         // Charging fills the Nest's face, as heating does.
         (Layout::Battery, _)
-            if !paint::fledge() && glance.battery.as_ref().is_some_and(|b| b.mood() == model::Mood::Charging) =>
+            if !paint::custom() && glance.battery.as_ref().is_some_and(|b| b.mood() == model::Mood::Charging) =>
         {
             BATTERY_CHARGING
         }
         _ => BLACK,
     };
-    let coloured = background != BLACK && !paint::fledge();
+    let coloured = background != BLACK && !paint::custom();
     let mut p = paint::face(background);
-    if paint::fledge() && glance.layout == Layout::Number && glance.visual.artwork.is_some() {
+    if paint::custom() && glance.layout == Layout::Number && glance.visual.artwork.is_some() {
         let big = glance.big.clone().unwrap_or_default();
         let accent = paint::ACCENT_FAN;
         aurora_header(&mut p, fonts, "READING", &big.label, "mdi:gauge", "sensor", accent, Some(&glance.visual));
@@ -3199,11 +3199,11 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
         Layout::Clock | Layout::Unknown => {
             // Big enough to read across a room: the time across most of the
             // face, the rest under it filling the round display's width.
-            let size = if paint::fledge() { 196.0 } else { 160.0 };
+            let size = if paint::custom() { 196.0 } else { 160.0 };
             big_time(&mut p, fonts, &glance.clock, at.minutes(), size, 236.0, 430.0);
         }
         Layout::Temp => {
-            let label = if paint::fledge() {
+            let label = if paint::custom() {
                 tr!("glance.inside_label").to_owned()
             } else {
                 tr!("glance.inside_label").to_uppercase()
@@ -3215,13 +3215,13 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                 HALF,
                 150.0,
                 &label,
-                if paint::fledge() { 1.0 } else { 2.0 },
+                if paint::custom() { 1.0 } else { 2.0 },
                 if coloured { [255, 232, 218] } else { glance_quiet() },
             );
             match at.nest.and_then(|n| n.card.current.map(|t| (t, n.fahrenheit))) {
                 Some((t, fahrenheit)) => {
                     let value = if fahrenheit { t.round() } else { (t * 2.0).round() / 2.0 };
-                    if paint::fledge() {
+                    if paint::custom() {
                         hero(&mut p, fonts, &degrees(value), 144.0, 300.0, 390.0, WHITE);
                     } else {
                         big_number_on(&mut p, None, fonts, value, !fahrenheit, "", WHITE);
@@ -3236,12 +3236,12 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                     &mut p,
                     &glance.visual,
                     HALF,
-                    if paint::fledge() { 145.0 } else { 112.0 },
-                    if paint::fledge() { 192.0 } else { 64.0 },
+                    if paint::custom() { 145.0 } else { 112.0 },
+                    if paint::custom() { 192.0 } else { 64.0 },
                     1.0,
                 );
                 if !supplied
-                    && (!paint::fledge()
+                    && (!paint::custom()
                         || !super::illustrations::weather(&mut p, &weather.condition, HALF, 145.0, 192.0))
                 {
                     icon(
@@ -3249,19 +3249,19 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                         &format!("mdi:{}", weather_icon(&weather.condition)),
                         "weather",
                         HALF,
-                        if paint::fledge() { 145.0 } else { 112.0 },
-                        if paint::fledge() { 192.0 } else { 64.0 },
+                        if paint::custom() { 145.0 } else { 112.0 },
+                        if paint::custom() { 192.0 } else { 64.0 },
                         WHITE,
                     );
                 }
-                let size = if paint::fledge() { 34.0 } else { 26.0 };
+                let size = if paint::custom() { 34.0 } else { 26.0 };
                 let words = paint::fit(fonts.medium(), size, &condition_name(&weather.condition), 0.0, 340.0);
                 paint::text(
                     &mut p,
                     fonts.medium(),
                     size,
                     HALF,
-                    if paint::fledge() { 294.0 } else { 202.0 },
+                    if paint::custom() { 294.0 } else { 202.0 },
                     &words,
                     0.0,
                     glance_quiet(),
@@ -3271,8 +3271,8 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                     &mut p,
                     fonts,
                     &t,
-                    if paint::fledge() { 144.0 } else { 128.0 },
-                    if paint::fledge() { 420.0 } else { 300.0 },
+                    if paint::custom() { 144.0 } else { 128.0 },
+                    if paint::custom() { 420.0 } else { 300.0 },
                     400.0,
                     WHITE,
                 );
@@ -3281,9 +3281,9 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                 paint::text(
                     &mut p,
                     fonts.regular(),
-                    if paint::fledge() { 34.0 } else { 26.0 },
+                    if paint::custom() { 34.0 } else { 26.0 },
                     HALF,
-                    if paint::fledge() { 294.0 } else { 178.0 },
+                    if paint::custom() { 294.0 } else { 178.0 },
                     tr!("glance.no_weather"),
                     0.0,
                     glance_quiet(),
@@ -3292,8 +3292,8 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                     &mut p,
                     fonts,
                     "–",
-                    if paint::fledge() { 144.0 } else { 128.0 },
-                    if paint::fledge() { 420.0 } else { 300.0 },
+                    if paint::custom() { 144.0 } else { 128.0 },
+                    if paint::custom() { 420.0 } else { 300.0 },
                     400.0,
                     WHITE,
                 );
@@ -3304,7 +3304,7 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
             let big = glance.big.clone().unwrap_or_default();
             glance_label(&mut p, fonts, 132.0, &big.label);
             let value = if big.value.trim().is_empty() { "–" } else { big.value.trim() };
-            hero(&mut p, fonts, value, if paint::fledge() { 170.0 } else { 140.0 }, 270.0, 400.0, WHITE);
+            hero(&mut p, fonts, value, if paint::custom() { 170.0 } else { 140.0 }, 270.0, 400.0, WHITE);
             let unit = paint::fit(fonts.regular(), 28.0, &big.unit, 0.0, 280.0);
             paint::text(&mut p, fonts.regular(), 28.0, HALF, 316.0, &unit, 0.0, glance_on());
         }
@@ -3337,7 +3337,7 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
             let size = 30.0;
             let words = paint::measure(fonts.regular(), size, &said.text, 0.0).min(slot.room);
             let (width, height) = (words + 36.0, 46.0);
-            let face = if paint::fledge() { paint::face_colour() } else { BLACK };
+            let face = if paint::custom() { paint::face_colour() } else { BLACK };
             paint::pill(
                 &mut p,
                 HALF - width / 2.0,
@@ -3380,10 +3380,10 @@ fn battery_face(p: &mut Canvas, fonts: &Fonts, battery: Option<&model::Battery>,
         model::Mood::Low => Some(2),
         model::Mood::Calm => None,
     };
-    let calm = if paint::fledge() { glance_quiet() } else { WHITE };
+    let calm = if paint::custom() { glance_quiet() } else { WHITE };
     let ring = if filled { WHITE } else { tone.map_or(calm, |i| BATTERY_RING[i]) };
     let words = if filled { WHITE } else { tone.map_or(WHITE, |i| BATTERY_WORDS[i]) };
-    if paint::fledge() {
+    if paint::custom() {
         match mood {
             model::Mood::Charging => paint::glow(p, BATTERY_RING[0], HALF, 298.0, 280.0, 0.42),
             model::Mood::Critical => paint::glow(p, BATTERY_RING[1], HALF, 298.0, 280.0, 0.26),
@@ -3394,10 +3394,10 @@ fn battery_face(p: &mut Canvas, fonts: &Fonts, battery: Option<&model::Battery>,
     let top = level.filter(|l| *l > 0.0).map(|l| paint::tick_at(l / 100.0));
     let limit = battery.limit.filter(|l| *l > 0.0 && *l < 100.0).map(|l| paint::tick_at(l / 100.0));
     let unlit = if filled { alpha(WHITE, 0.38) } else { colour(DIM) };
-    // The Nest's look marks the limit with a long tick; Fledge's with a notch across its arc.
-    let marks: Vec<usize> = limit.filter(|_| !paint::fledge()).into_iter().collect();
+    // The Nest's look marks the limit with a long tick; Thaw's with a notch across its arc.
+    let marks: Vec<usize> = limit.filter(|_| !paint::custom()).into_iter().collect();
     ring_on(p, None, |i| if top.is_some_and(|t| i <= t) { colour(ring) } else { unlit }, &marks);
-    if let Some(tick) = limit.filter(|_| paint::fledge()) {
+    if let Some(tick) = limit.filter(|_| paint::custom()) {
         let a = paint::tick_angle(tick, paint::TICKS).to_radians();
         let at = |r: f32| (HALF + r * a.sin(), HALF - r * a.cos());
         let (inner, outer) = (at(199.0), at(225.0));
@@ -3415,7 +3415,7 @@ fn battery_face(p: &mut Canvas, fonts: &Fonts, battery: Option<&model::Battery>,
     }
     glance_label(p, fonts, 156.0, &battery.label);
     match level {
-        Some(level) if paint::fledge() => hero(p, fonts, &format!("{level:.0}%"), 144.0, 300.0, 380.0, WHITE),
+        Some(level) if paint::custom() => hero(p, fonts, &format!("{level:.0}%"), 144.0, 300.0, 380.0, WHITE),
         Some(level) => big_number_on(p, None, fonts, level.round() as f64, false, "%", WHITE),
         None => paint::text(p, fonts.digits(), 170.0, HALF, NUMBER_BASELINE, "–", 0.0, WHITE),
     }
@@ -3431,9 +3431,9 @@ fn battery_face(p: &mut Canvas, fonts: &Fonts, battery: Option<&model::Battery>,
 }
 
 /// A small label over something large: the Nest's capitals, or as written
-/// in Fledge's look.
+/// in Thaw's look.
 fn glance_label(p: &mut Canvas, fonts: &Fonts, y: f32, text: &str) {
-    if paint::fledge() {
+    if paint::custom() {
         let text = paint::fit(fonts.medium(), 22.0, text, 1.0, 300.0);
         paint::text(p, fonts.medium(), 22.0, HALF, y, &text, 1.0, glance_quiet());
     } else {
@@ -3468,7 +3468,7 @@ fn glance_line(p: &mut Canvas, fonts: &Fonts, slot: Slot, said: &Said, coloured:
         }
         Style::Pill => {
             let line = GlanceLine::new(fonts, &said.text, slot.room);
-            match (line.scrolls(), paint::fledge()) {
+            match (line.scrolls(), paint::custom()) {
                 (false, true) => pill_words_at(
                     p,
                     fonts,
@@ -3738,7 +3738,7 @@ pub fn preset_icon(preset: &str) -> &'static str {
 const COVER: [u8; 3] = [120, 170, 255];
 
 fn options_card(fonts: &Fonts, card: &OptionsCard) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_SECURITY;
         let mut p = paint::face(accent);
         let lock = card.id.starts_with("lock.");
@@ -3861,7 +3861,7 @@ fn cover_card(fonts: &Fonts, card: &CoverCard) -> Canvas {
 /// `opened`: its own screen, which says what a hold does; among the cards,
 /// no hint.
 fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_COVER;
         let mut p = paint::face(accent);
         let open = matches!(card.state.as_str(), "open" | "opening");
@@ -3929,7 +3929,7 @@ fn cover_moving(
     value: u8,
     sweep: Option<f32>,
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         aurora_rail(
             p,
             live.as_deref_mut(),
@@ -3989,7 +3989,7 @@ fn fan_card(fonts: &Fonts, card: &FanCard) -> Canvas {
 
 /// `opened`: its own screen, which says what a hold does.
 fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, parked: Parked) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let accent = paint::ACCENT_FAN;
         let mut p = paint::face(accent);
         aurora_header_state(
@@ -4054,7 +4054,7 @@ fn fan_moving(
     value: u8,
     sweep: Option<f32>,
 ) {
-    if paint::fledge() {
+    if paint::custom() {
         let speed = on && card.speedable && value > 0;
         let amount = if speed {
             sweep.unwrap_or(along(value as f32, card.percentage_ends().map(f32::from)))
@@ -4088,7 +4088,7 @@ pub fn capitalise(text: &str) -> String {
     chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
 }
 
-/// An alarm's colours: disarmed, Fledge's eco green; a delay running,
+/// An alarm's colours: disarmed, Thaw's eco green; a delay running,
 /// amber; armed, a violet clear of cooling's blue; going off, red.
 const ALARM_ARMED: [u8; 3] = [154, 134, 255];
 const ALARM_RED: [u8; 3] = [255, 59, 59];
@@ -4104,10 +4104,10 @@ pub fn alarm_mode_icon(mode: &str) -> &'static str {
     }
 }
 
-/// An alarm screen's face: Fledge's glowing with `c`; the Nest's black,
+/// An alarm screen's face: Thaw's glowing with `c`; the Nest's black,
 /// but solid red for an alarm going off, its ring and words white on it.
 fn alarm_face(c: [u8; 3]) -> Canvas {
-    paint::face(if paint::fledge() || c == ALARM_RED { c } else { BLACK })
+    paint::face(if paint::custom() || c == ALARM_RED { c } else { BLACK })
 }
 
 /// How bright something going off is at `now` (0..1), pulsing.
@@ -4153,7 +4153,7 @@ fn alarm_note(p: &mut Canvas, fonts: &Fonts, note: Option<&str>, y: f32) -> bool
 }
 
 /// An alarm's state at a glance: its colour (the whole ring lit in it, and
-/// Fledge's face glowing with it), its icon, the word for it, and what's
+/// Thaw's face glowing with it), its icon, the word for it, and what's
 /// under the word.
 fn alarm_state(card: &AlarmCard) -> ([u8; 3], &'static str, &'static str, String) {
     match (card.state.as_str(), card.armed()) {
@@ -4179,7 +4179,7 @@ fn alarm_state(card: &AlarmCard) -> ([u8; 3], &'static str, &'static str, String
 /// whole ring lit in the same; the alarm's name small above it. Opened
 /// while a delay runs, the seconds left take the word's place.
 fn alarm_screen(fonts: &Fonts, card: &AlarmCard, now: Option<f64>, note: Option<&str>) -> Canvas {
-    if paint::fledge() {
+    if paint::custom() {
         let name = if card.name.is_empty() { tr!("alarm.alarm") } else { card.name.as_str() };
         let (state_accent, icon_name, word, under) = alarm_state(card);
         let accent = if card.state == "triggered" {
@@ -4227,13 +4227,13 @@ fn alarm_screen(fonts: &Fonts, card: &AlarmCard, now: Option<f64>, note: Option<
         alarm_delay_ring(&mut p, card, now, None);
     } else if triggered {
         let glow = now.map_or(1.0, alarm_pulse);
-        let c = if paint::fledge() { ALARM_RED } else { WHITE };
+        let c = if paint::custom() { ALARM_RED } else { WHITE };
         paint::ring(&mut p, |_| alpha(c, 0.45 + 0.55 * glow), &[]);
     } else {
         paint::ring(&mut p, |_| colour(accent), &[]);
     }
     // On the Nest's solid red, everything white.
-    let (accent, words) = if triggered && !paint::fledge() { (WHITE, WHITE) } else { (accent, GREY) };
+    let (accent, words) = if triggered && !paint::custom() { (WHITE, WHITE) } else { (accent, GREY) };
     let hint = match card.state.as_str() {
         "arming" => tr!("alarm.press_to_cancel"),
         "pending" | "triggered" if card.wants_digits() => tr!("alarm.press_to_enter_code"),
@@ -4276,8 +4276,8 @@ fn pad_place(k: usize, n: usize) -> (usize, f32, f32) {
     let (first, last) = (8.0, (TICKS - 9) as f32);
     let tick = (first + (last - first) * k as f32 / (n - 1).max(1) as f32).round() as usize;
     let angle = paint::tick_angle(tick, TICKS).to_radians();
-    // Inside Fledge's arc, or the Nest's ticks.
-    let radius = if paint::fledge() { 172.0 } else { 150.0 };
+    // Inside Thaw's arc, or the Nest's ticks.
+    let radius = if paint::custom() { 172.0 } else { 150.0 };
     (tick, HALF + radius * angle.sin(), HALF - radius * angle.cos())
 }
 
@@ -4405,7 +4405,7 @@ fn code_pad(
         Some(_) => {}
         None => icon(&mut p, "mdi:check", "check", HALF, 250.0, 86.0, accent),
     }
-    // The digits entered: as many dots as the code has, if Fledge knows,
+    // The digits entered: as many dots as the code has, if Thaw knows,
     // else one more than entered.
     let shown = match card.code_length {
         Some(length) => (length as usize).max(entered),
@@ -4446,7 +4446,7 @@ fn mode_place(k: usize, n: usize) -> (usize, f32, f32) {
     let middle = (TICKS - 1) as f32 / 2.0;
     let tick = (middle + (k as f32 - (n - 1) as f32 / 2.0) * 20.0).round().clamp(4.0, (TICKS - 5) as f32) as usize;
     let angle = paint::tick_angle(tick, TICKS).to_radians();
-    let radius = if paint::fledge() { 172.0 } else { 150.0 };
+    let radius = if paint::custom() { 172.0 } else { 150.0 };
     (tick, HALF + radius * angle.sin(), HALF - radius * angle.cos())
 }
 
@@ -4760,7 +4760,7 @@ mod tests {
         // One room in the way of the temperature now's number.
         let beside = rooms_card(r##"{"name":"Nest","current":18.0,"colour":"#F0E442"}"##, 20.0, 18.6);
         for (theme, card) in
-            [paint::Theme::Nest, paint::Theme::Fledge].into_iter().flat_map(|t| [(t, &card), (t, &beside)])
+            [paint::Theme::Nest, paint::Theme::Porcelain].into_iter().flat_map(|t| [(t, &card), (t, &beside)])
         {
             paint::set_theme(theme);
             let nest = Nest::of_card(card);
@@ -4914,7 +4914,7 @@ mod tests {
         assert_eq!(lines, ["date", "weather", "whats_on"].map(Line::kind).to_vec());
         let analog = glance(r#"{"layout":"analog","lines":[{"kind":"date"},{"kind":"time"}]}"#);
         assert_eq!(analog.lines().len(), 1, "as many as its layout has room for");
-        assert_eq!(glance(r#"{"layout":"hologram"}"#).layout.slots(), 3, "a layout from a newer Fledge: the clock");
+        assert_eq!(glance(r#"{"layout":"hologram"}"#).layout.slots(), 3, "a layout from a newer Thaw: the clock");
     }
 
     #[test]
@@ -5115,7 +5115,7 @@ fn focus_dots(p: &mut Canvas, focus: &Focus, every: u32, y: f32, c: [u8; 3]) {
 fn focus_screen(fonts: &Fonts, card: &FocusCard, at: &FocusAt, opened: bool, far: bool) -> Canvas {
     let f = at.focus;
     let (c, glows) = focus_colour(f);
-    let mut p = paint::face(if glows && paint::fledge() { c } else { BLACK });
+    let mut p = paint::face(if glows && paint::custom() { c } else { BLACK });
     let fraction = match f.phase {
         Phase::Ready => f.focus_minutes(&at.plan) as f32 / super::focus::LENGTH_MAX as f32,
         Phase::Busy => 1.0,
@@ -5123,7 +5123,7 @@ fn focus_screen(fonts: &Fonts, card: &FocusCard, at: &FocusAt, opened: bool, far
         _ => f.fraction(at.now),
     };
     let lit = fraction * TICKS as f32;
-    let track = if paint::fledge() { alpha(WHITE, 0.10) } else { alpha(DIM, 0.45) };
+    let track = if paint::custom() { alpha(WHITE, 0.10) } else { alpha(DIM, 0.45) };
     paint::ring(&mut p, |i| if (i as f32) < lit { colour(c) } else { track }, &[]);
     let since = || f.since.map_or(0.0, |since| at.now - since);
     if far {
