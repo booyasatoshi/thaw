@@ -65,7 +65,10 @@ fn state_field(field: &str) -> Option<Vec<Path>> {
     match field {
         "current_temperature" => Some(vec![local_temperature()]),
         "backplate_temperature" => Some(vec![Path::Cluster(BACKPLATE, Backplate::CLUSTER.id)]),
-        "current_humidity" | "battery_level" | "battery" => Some(vec![]),
+        "battery" | "battery_last_estimate" | "battery_full" | "battery_charging" => {
+            Some(vec![Path::Cluster(BATTERY, Battery::CLUSTER.id)])
+        }
+        "current_humidity" | "battery_level" => Some(vec![]),
         _ => None,
     }
 }

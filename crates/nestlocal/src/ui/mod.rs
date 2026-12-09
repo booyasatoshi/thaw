@@ -1645,7 +1645,13 @@ impl Runtime {
     /// the underlying card, settings, PIN, or thermostat control state.
     fn portable_power(&mut self, now: Instant, touched: bool) -> bool {
         let was_showing = self.power_feedback.showing();
-        let connected = self.power_feedback.observe(self.sender.power(), now);
+        let power = self.sender.power();
+        let connected = self.power_feedback.observe(power, now);
+        if self.power_feedback.disconnected() {
+            self.beeper.disconnect_chime();
+            self.refresh_nest();
+            logf!("ui: USB power disconnected");
+        }
         if connected {
             // Charger contact is an acknowledgement, independent of the
             // preference that silences ordinary ring clicks.
@@ -1687,9 +1693,13 @@ impl Runtime {
                 self.beat = self.beat.wrapping_add(1) % 1_000_000;
                 device::beat(self.beat);
             }
-            // The reported percentage is derived from voltage; there is no
-            // charger-full measurement with which to claim a full battery.
-            let frame = device::frame(stand::charging(&self.fonts, self.battery, false, elapsed));
+            let frame = device::frame(stand::charging_estimate(
+                &self.fonts,
+                power.battery.level,
+                power.battery.full == Some(true),
+                power.battery.last_estimate,
+                elapsed,
+            ));
             self.display.show(&frame);
             return true;
         }

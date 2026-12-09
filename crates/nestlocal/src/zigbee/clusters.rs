@@ -1236,8 +1236,8 @@ impl Clusters for Nest {
             }
             // Percent, in halves.
             (POWER, 0x0021) => {
-                let volts = number(self.view().dev.get("battery_level"));
-                Some(Value::U8(volts.map_or(0xFF, |v| crate::system::power::percent(v) * 2)))
+                let level = self.bridge.power.battery().level;
+                Some(Value::U8(level.map_or(0xFF, |level| level * 2)))
             }
             (IDENTIFY, 0x0000) => Some(Value::U16(0)),
             (THERMOSTAT, a) => self.thermostat(a),

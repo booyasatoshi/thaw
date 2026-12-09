@@ -292,6 +292,8 @@
   "power.connected": "USB power connected",
   "power.charged": "Charged",
   "power.battery_unknown": "Battery level unavailable",
+  "power.last_estimate": "Last battery estimate",
+  "power.battery_estimate": "Battery charge",
   "settings.title": "Settings",
   "settings.units": "Units",
   "settings.wifi_ip": "Wi-Fi IP",

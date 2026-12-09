@@ -364,27 +364,28 @@ impl power_source::ClusterHandler for Battery {
 
     /// Percent, in halves.
     fn bat_percent_remaining(&self, _ctx: impl ReadContext) -> Result<Nullable<u8>, Error> {
-        let volts = self.nest.view().device_number("battery_level");
-        Ok(Nullable::new(volts.map(|v| crate::system::power::percent(v) * 2)))
+        Ok(Nullable::new(self.nest.bridge.power.battery().level.map(|level| level * 2)))
     }
 
     fn bat_charge_level(&self, _ctx: impl ReadContext) -> Result<power_source::BatChargeLevelEnum, Error> {
-        Ok(match self.nest.view().device_number("battery_level") {
-            Some(v) if v < crate::system::power::EMPTY => power_source::BatChargeLevelEnum::Critical,
-            Some(v) if v < crate::system::power::LOW => power_source::BatChargeLevelEnum::Warning,
+        Ok(match self.nest.bridge.power.battery().level {
+            Some(0) => power_source::BatChargeLevelEnum::Critical,
+            Some(level) if level <= crate::system::power::percent(crate::system::power::LOW) => {
+                power_source::BatChargeLevelEnum::Warning
+            }
             _ => power_source::BatChargeLevelEnum::OK,
         })
     }
 
-    /// Charging while outside power is on, until full.
+    /// Charge status is known only when the hardware reports it.
     fn bat_charge_state(&self, _ctx: impl ReadContext) -> Result<power_source::BatChargeStateEnum, Error> {
-        let full =
-            self.nest.view().device_number("battery_level").is_some_and(|v| crate::system::power::percent(v) == 100);
-        Ok(match self.nest.bridge.power.external() {
-            Some(true) if full => power_source::BatChargeStateEnum::IsAtFullCharge,
-            Some(true) => power_source::BatChargeStateEnum::IsCharging,
+        let reading = self.nest.bridge.power.reading();
+        Ok(match reading.external {
+            Some(true) if reading.battery.full == Some(true) => power_source::BatChargeStateEnum::IsAtFullCharge,
+            Some(true) if reading.battery.charging == Some(true) => power_source::BatChargeStateEnum::IsCharging,
+            Some(true) if reading.battery.charging == Some(false) => power_source::BatChargeStateEnum::IsNotCharging,
             Some(false) => power_source::BatChargeStateEnum::IsNotCharging,
-            None => power_source::BatChargeStateEnum::Unknown,
+            _ => power_source::BatChargeStateEnum::Unknown,
         })
     }
 

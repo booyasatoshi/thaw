@@ -49,23 +49,33 @@ fn badge(fonts: &paint::Fonts, canvas: &mut paint::Canvas, level: Option<u8>) {
 
 /// External power has just connected. A genuine charger-full indication
 /// may say Charged; a voltage-derived percentage alone must never do so.
+#[cfg(test)]
 pub fn charging(fonts: &paint::Fonts, level: Option<u8>, full: bool, elapsed: Duration) -> paint::Canvas {
+    charging_estimate(fonts, level, full, false, elapsed)
+}
+
+pub fn charging_estimate(
+    fonts: &paint::Fonts,
+    level: Option<u8>,
+    full: bool,
+    last_estimate: bool,
+    elapsed: Duration,
+) -> paint::Canvas {
     let mut canvas = paint::face(paint::BLACK);
     let seconds = elapsed.as_secs_f32();
-    let reveal = 1.0 - (1.0 - (seconds / 0.8).clamp(0.0, 1.0)).powi(3);
     let pulse = if full { 1.0 } else { 0.78 + 0.22 * (seconds * 2.5).sin().mul_add(0.5, 0.5) };
-    let title = if full {
-        tr!("power.charged")
-    } else if level.is_some_and(|level| level < 100) {
-        tr!("power.charging")
-    } else {
-        tr!("power.connected")
-    };
+    let title = if full { tr!("power.charged") } else { tr!("power.connected") };
 
     paint::text(&mut canvas, fonts.medium(), 30.0, 240.0, 103.0, title, 0.0, paint::WHITE);
-    battery(&mut canvas, 160.0, 145.0, 150.0, 86.0, level, reveal, pulse);
+    battery(&mut canvas, 160.0, 145.0, 150.0, 86.0, level, 1.0, pulse);
     paint::text(&mut canvas, fonts.digits(), 78.0, 240.0, 330.0, &percentage(level), -0.8, paint::WHITE);
-    let note = if level.is_none() { tr!("power.battery_unknown") } else { tr!("power.connected") };
+    let note = if level.is_none() {
+        tr!("power.battery_unknown")
+    } else if last_estimate {
+        tr!("power.last_estimate")
+    } else {
+        tr!("power.battery_estimate")
+    };
     if title != note {
         let note = paint::fit(fonts.regular(), 20.0, note, 0.0, 310.0);
         paint::text(&mut canvas, fonts.regular(), 20.0, 240.0, 378.0, &note, 0.0, paint::GREY);

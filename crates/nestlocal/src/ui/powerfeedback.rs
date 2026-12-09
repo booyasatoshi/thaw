@@ -12,15 +12,17 @@ pub(super) struct Feedback {
     initialized: bool,
     reading: Reading,
     since: Option<Instant>,
+    disconnected: bool,
 }
 
 impl Feedback {
     /// True once for each confirmed USB connection, independently of the
     /// previous screen, battery percentage, or ordinary click preference.
     pub fn observe(&mut self, reading: Reading, now: Instant) -> bool {
-        let connected = std::mem::replace(&mut self.initialized, true)
-            && reading.usb == Some(true)
-            && reading.usb_connections != self.reading.usb_connections;
+        let initialized = std::mem::replace(&mut self.initialized, true);
+        self.disconnected = initialized && self.reading.usb == Some(true) && reading.usb == Some(false);
+        let connected =
+            initialized && reading.usb == Some(true) && reading.usb_connections != self.reading.usb_connections;
         self.reading = reading;
         if connected {
             self.since = Some(now);
@@ -28,6 +30,11 @@ impl Feedback {
             self.since = None;
         }
         connected
+    }
+
+    /// One confirmed USB removal; startup and unknown supplies are silent.
+    pub fn disconnected(&self) -> bool {
+        self.disconnected
     }
 
     pub fn showing(&self) -> bool {
@@ -103,7 +110,7 @@ mod tests {
     use super::*;
 
     fn supply(usb: Option<bool>, connections: u64) -> Reading {
-        Reading { external: usb, usb, usb_connections: connections }
+        Reading { external: usb, usb, usb_connections: connections, ..Reading::default() }
     }
 
     #[test]
