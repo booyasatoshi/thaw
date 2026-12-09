@@ -36,6 +36,8 @@ mod preview;
 mod prof;
 mod screens;
 mod stand;
+mod visual_install;
+mod visual_pack;
 mod zoom;
 
 use std::collections::HashMap;
@@ -45,7 +47,7 @@ use std::time::{Duration, Instant};
 use machine::{Action, Dial, Effect, Input, Machine, Mode, Slot};
 pub use model::Command;
 use model::{AlarmResult, Alert, Art, Card, Cards, ClimateChoice, Nest, OptionsCard};
-pub use preview::render_preview;
+pub use preview::{render_preview, validate_visual_pack};
 use screens::Screen;
 use std::borrow::Cow;
 
@@ -104,7 +106,8 @@ use crate::tr;
 ///      successfully persisted active name on <base>/ui/theme (retained)
 ///  21  media power commands and supported turn-on/turn-off menu actions
 ///  22  shared catalog artwork, area photos, and six complete theme presets
-pub const PROTOCOL: u32 = 22;
+///  23  bounded, persistent controller visual packs (renderer API 1)
+pub const PROTOCOL: u32 = 23;
 
 /// Presence events used by the native controller interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,9 +168,27 @@ pub struct Ui {
     theme_order: Mutex<Option<UiTheme>>,
     /// Zero until startup has read the persisted theme; then UiTheme's tag.
     actual_theme: std::sync::atomic::AtomicU8,
+    visual_installer: std::sync::OnceLock<Mutex<visual_install::Installer>>,
 }
 
 impl Ui {
+    /// Load the last durable activation before publishing status or drawing.
+    fn visual_installer(&self) -> &Mutex<visual_install::Installer> {
+        self.visual_installer.get_or_init(|| Mutex::new(visual_install::Installer::default()))
+    }
+
+    pub fn visual_pack_status(&self) -> serde_json::Value {
+        self.visual_installer().lock().unwrap().status()
+    }
+
+    pub fn visual_pack_request(&self, payload: &[u8]) -> serde_json::Value {
+        self.visual_installer().lock().unwrap().request(payload)
+    }
+
+    fn reset_visual_pack(&self) -> Result<(), String> {
+        self.visual_installer().lock().unwrap().reset()
+    }
+
     /// Takes Home Assistant's cards (<base>/set/ui).
     pub fn configure(&self, payload: &[u8]) -> Result<(), String> {
         let mut cards = Cards::parse(payload)?;
@@ -383,6 +404,8 @@ pub trait Sender: Send + Sync + 'static {
     fn focus_event(&self, _event: &str) {}
     /// The successfully persisted native theme (<base>/ui/theme, retained).
     fn theme_changed(&self, _name: &str) {}
+    /// Durable controller-pack inventory and actual active hash.
+    fn visual_pack_changed(&self, _status: &serde_json::Value) {}
 }
 
 const CLOCK_FORMAT: &str = "/media/data/thaw-clock-format";
@@ -956,6 +979,8 @@ impl Runtime {
         paint::set_theme(kept_theme);
         self.ui.actual_theme.store(kept_theme as u8, std::sync::atomic::Ordering::Release);
         self.sender.theme_changed(kept_theme.name());
+        self.sender.visual_pack_changed(&self.ui.visual_pack_status());
+        let mut visual_revision = visual_pack::revision();
         loop {
             // A frame each 8 ms while anything moves (the cards as fast as the
             // display takes them); otherwise input or time.
@@ -1015,6 +1040,25 @@ impl Runtime {
                     logf!("ui: {}", if rests { "holds the display at rest" } else { "hands the display back at rest" });
                     self.machine.set_rests(rests, &mut effects);
                 }
+            }
+            let revision = visual_pack::revision();
+            if visual_revision != revision {
+                visual_revision = revision;
+                paint::visual_revision(revision);
+                self.forget_all();
+                self.stills.clear();
+                self.live = None;
+                self.glide = None;
+                self.ticker = None;
+                self.recolour = None;
+                self.art_frame = None;
+                self.art_static = None;
+                self.badge_key = None;
+                self.display.set_overlay(None);
+                if self.machine.own_thermostat() && self.home.is_some() {
+                    self.draw_home();
+                }
+                self.force_draw = true;
             }
             if self.ui.generation() != self.generation {
                 let (generation, cards) = self.ui.snapshot();
@@ -2559,6 +2603,12 @@ impl Runtime {
                 if let Mode::ThemePick { theme: selected } = &mut self.machine.mode {
                     *selected = theme;
                 }
+                if let Err(error) = self.ui.reset_visual_pack() {
+                    logf!("ui: cannot restore built-in renderer: {error}");
+                }
+                let mut pack_status = self.ui.visual_pack_status();
+                pack_status["reason"] = "native_theme".into();
+                self.sender.visual_pack_changed(&pack_status);
                 paint::set_theme(theme);
                 self.badge_key = None;
                 self.display.set_overlay(None);

@@ -38,6 +38,16 @@ unfr0zen. See [the panel guide](docs/ha-panel/index.html) for setup, compatibili
 and validation status. The current unfr0zen sensor and signed update engines
 remain the foundation.
 
+**Controller visuals:** Plumage supplies versioned controller scene definitions,
+palettes, fonts, PNG graphics and vector glyphs over local MQTT. Thaw's renderer
+API 1 validates, caches and draws them while keeping input, thermostat control,
+sleep, sensors and safety native. New content using supported primitives needs
+no firmware rebuild. Built-in themes remain recovery and older-client fallbacks.
+The existing downloadable Lua themes still apply to the native home dial; their
+execution engine stays on the Nest and does not already cover controller cards.
+See [controller visual packs](docs/controller-visual-packs.md) for the boundary,
+authoring link, capability negotiation, transaction protocol and rollout status.
+
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/routes-dark.svg">

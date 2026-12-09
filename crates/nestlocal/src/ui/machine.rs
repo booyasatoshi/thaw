@@ -2544,7 +2544,7 @@ impl Machine {
                 self.choose_setting(setting, out);
             }
             Mode::ThemePick { theme } => {
-                if theme != self.theme {
+                if theme != self.theme || super::visual_pack::active().is_some() {
                     self.theme = theme;
                     out.push(Effect::Theme { theme });
                 }

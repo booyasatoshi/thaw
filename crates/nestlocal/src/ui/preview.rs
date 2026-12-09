@@ -9,11 +9,35 @@ use super::model::{Card, Glance, Layout, Nest, Weather};
 use super::paint::{self, Fonts, Theme};
 use super::screens::{self, Screen};
 
+/// The device parser as an offline authoring check, before any device startup.
+pub fn validate_visual_pack(path: &Path) -> Result<serde_json::Value, String> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let pack = super::visual_pack::Pack::parse(&bytes)?;
+    let mut summary = pack.summary();
+    summary["sha256"] =
+        serde_json::json!(Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>());
+    summary["bytes"] = serde_json::json!(bytes.len());
+    Ok(summary)
+}
+
 /// Produces representative cards, using the same fonts, icons and drawing
 /// path as the device. These are example entities, never live HA controls.
 pub fn render_preview(directory: &Path) -> Result<(), String> {
     crate::locale::start("en", "");
     let fonts = Fonts::embedded()?;
+    if let Some(path) = std::env::var_os("THAW_VISUAL_PACK") {
+        let bytes =
+            std::fs::read(&path).map_err(|e| format!("visual pack {}: {e}", std::path::Path::new(&path).display()))?;
+        let pack = std::sync::Arc::new(super::visual_pack::Pack::parse(&bytes)?);
+        let directory = directory.join(&pack.id);
+        std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+        super::visual_pack::set_active(Some(pack));
+        if std::env::var_os("THAW_VISUAL_VALIDATE_ONLY").is_none() {
+            examples(&directory, &fonts)?;
+        }
+        return Ok(());
+    }
     for (name, theme) in [
         ("nest", Theme::Nest),
         ("porcelain", Theme::Porcelain),
