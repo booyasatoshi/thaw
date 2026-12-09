@@ -276,6 +276,34 @@ impl Bridge {
             binary("dehumidifier_state", "Dehumidifier", "running", Fields::new());
         }
 
+        for (key, name, class, hold) in [("motion", "Motion", "motion", 30), ("near", "Someone close", "presence", 10)]
+        {
+            add(
+                "binary_sensor",
+                key,
+                name,
+                fields! {
+                    "state_topic" => format!("{}/{key}", self.mqtt.base),
+                    "device_class" => class,
+                    "off_delay" => hold,
+                },
+            );
+        }
+        for (key, name, field) in
+            [("light_level", "Light level", "visible"), ("infrared_light", "Infrared light", "infrared")]
+        {
+            let mut config = fields! {
+                "state_topic" => format!("{}/light", self.mqtt.base),
+                "value_template" => tmpl(field),
+                "state_class" => "measurement",
+                "icon" => "mdi:brightness-6",
+            };
+            if key == "infrared_light" {
+                config.insert("entity_category".into(), "diagnostic".into());
+            }
+            add("sensor", key, name, config);
+        }
+
         let sw = |add: &mut dyn FnMut(&str, &str, &str, Fields), key: &str, name: &str, icon: &str| {
             add(
                 "switch",

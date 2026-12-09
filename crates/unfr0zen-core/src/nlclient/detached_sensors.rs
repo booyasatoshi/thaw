@@ -10,6 +10,7 @@ use super::elf::{align, bytes, half, word, Elf};
 use crate::{device, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+mod ambient;
 mod sleep;
 mod startup;
 
@@ -53,6 +54,7 @@ pub struct Sites {
     pub keepalive: Keepalive,
     sleep: sleep::Sites,
     startup: startup::Sites,
+    ambient: ambient::Sites,
     object: u32,
     scratch: u32,
     frame: u32,
@@ -570,6 +572,7 @@ pub fn discover(stock: &[u8]) -> Result<Sites> {
             sleep: sleep::discover(stock)
                 .map_err(|e| crate::Error::Device(format!("detached sleep discovery: {e}")))?,
             startup: startup::discover(&elf, &arm, mapper, &imports, reporter_tick(&elf, &arm, &imports)?)?,
+            ambient: ambient::discover(&elf, &arm, &imports)?,
         });
     }
     require(found.len() == 1, format!("{} verified receive gates, expected one", found.len()))?;
@@ -732,10 +735,16 @@ pub fn patch(stock: &[u8], output: &mut Vec<u8>) -> Result<Sites> {
         require(word(output, at)? == word(stock, at)?, "a native sleep hook site changed")?;
     }
     code.extend(sleep_code);
+    let (ambient_code, (ambient_site, ambient_redirect)) =
+        ambient::append(address + code.len() as u32, &sites.ambient)?;
+    let ambient_offset = elf.offset(ambient_site)?;
+    require(word(output, ambient_offset)? == word(stock, ambient_offset)?, "the native ambient light store changed")?;
+    code.extend(ambient_code);
     let size = u32::try_from(start - offset + code.len())
         .map_err(|_| crate::Error::Device("detached sensor payload size overflow".into()))?;
     let redirect = encoded_branch(sites.gate, address, 0xea00_0000)?;
     let mut edits = vec![(hook, redirect)];
+    edits.push((ambient_offset, ambient_redirect));
     edits.push((elf.offset(sites.queue_gate)?, encoded_branch(sites.queue_gate, dispatch_address, 0xeb00_0000)?));
     for gate in sites.keepalive.gates {
         edits.push((elf.offset(gate)?, encoded_branch(gate, keepalive_address, 0xea00_0000)?));

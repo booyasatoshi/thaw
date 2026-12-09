@@ -3,14 +3,116 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::ui::{self, Sensor};
 
+/// Event windows are distinct from the long-lived Occupancy estimate.
+const MOTION_HOLD_MS: i64 = 30_000;
+const NEAR_HOLD_MS: i64 = 10_000;
+
+type Watcher = Box<dyn Fn() + Send + Sync>;
+
+/// Qualified detections since this process started; light stays unknown until
+/// native hardware supplies an ambient sample. Revisions count real
+/// positive events so MQTT off-delay timers can be refreshed independently.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub motion: bool,
+    pub near: bool,
+    pub visible: Option<u32>,
+    pub infrared: Option<u32>,
+    pub motion_revision: u64,
+    pub near_revision: u64,
+    pub revision: u64,
+}
+
+#[derive(Default)]
+struct State {
+    motion_at: Option<i64>,
+    near_at: Option<i64>,
+    light_at: Option<i64>,
+    snapshot: Snapshot,
+}
+
+impl State {
+    fn snapshot(&mut self, now: i64) -> Snapshot {
+        let held = |at: Option<i64>, hold| at.is_some_and(|at| at <= now && now - at < hold);
+        let motion = held(self.motion_at, MOTION_HOLD_MS);
+        let near = held(self.near_at, NEAR_HOLD_MS);
+        if self.snapshot.motion != motion || self.snapshot.near != near {
+            self.snapshot.motion = motion;
+            self.snapshot.near = near;
+            self.snapshot.revision = self.snapshot.revision.wrapping_add(1);
+        }
+        self.snapshot
+    }
+}
+
+#[derive(Default)]
+pub struct Telemetry {
+    state: Mutex<State>,
+    shown: Mutex<Snapshot>,
+    watchers: Mutex<Vec<Watcher>>,
+}
+
+impl Telemetry {
+    /// Wall time advances while the thermostat suspends, unlike its task timer.
+    pub fn snapshot(&self) -> Snapshot {
+        self.state.lock().unwrap().snapshot(chrono::Utc::now().timestamp_millis())
+    }
+
+    pub fn on_change(&self, watcher: impl Fn() + Send + Sync + 'static) {
+        self.watchers.lock().unwrap().push(Box::new(watcher));
+    }
+
+    fn reading(&self, reading: Reading, at: i64) {
+        let mut state = self.state.lock().unwrap();
+        match reading {
+            Reading::Presence(Sensor::Motion, true) if state.motion_at.is_none_or(|last| at > last) => {
+                state.motion_at = Some(at);
+                state.snapshot.motion_revision = state.snapshot.motion_revision.wrapping_add(1);
+                state.snapshot.revision = state.snapshot.revision.wrapping_add(1);
+            }
+            Reading::Presence(Sensor::Near, true) if state.near_at.is_none_or(|last| at > last) => {
+                state.near_at = Some(at);
+                state.snapshot.near_revision = state.snapshot.near_revision.wrapping_add(1);
+                state.snapshot.revision = state.snapshot.revision.wrapping_add(1);
+            }
+            Reading::Light { visible } if state.light_at.is_none_or(|last| at >= last) => {
+                state.light_at = Some(at);
+                if state.snapshot.visible != Some(visible) {
+                    state.snapshot.visible = Some(visible);
+                    state.snapshot.revision = state.snapshot.revision.wrapping_add(1);
+                }
+            }
+            // Native clear reports do not shorten the documented event holds.
+            _ => {}
+        }
+        drop(state);
+        self.update();
+    }
+
+    fn update(&self) {
+        let next = self.snapshot();
+        let changed = {
+            let mut shown = self.shown.lock().unwrap();
+            let changed = *shown != next;
+            *shown = next;
+            changed
+        };
+        if changed {
+            for watcher in self.watchers.lock().unwrap().iter() {
+                watcher();
+            }
+        }
+    }
+}
+
 /// Follow new diagnostic lines. A bounded initial tail restores only the last
 /// alert's detached status; historical detections must not wake the panel.
-pub fn start(ui: Arc<ui::Ui>) {
+pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
     tokio::spawn(async move {
         let path = PathBuf::from("/media/log/nlclient");
         let mut position = None;
@@ -18,6 +120,7 @@ pub fn start(ui: Arc<ui::Ui>) {
         let mut alert_seen = false;
         loop {
             tokio::time::sleep(Duration::from_millis(300)).await;
+            telemetry.update();
             ui.set_detached_base(detached && ui.has_active_cards() && ui.has_presence());
             let Ok(metadata) = std::fs::metadata(&path) else { continue };
             let initial = position.is_none();
@@ -62,9 +165,25 @@ pub fn start(ui: Arc<ui::Ui>) {
                 }
                 // Startup reads only the last alert's detached status. Old
                 // sensor detections and alerts must not wake or take the panel.
-                if !initial && ui.has_presence() {
-                    if let Some(sensor) = sensed(line) {
-                        ui::sensed(sensor);
+                if !initial {
+                    if let Some(reading) = reading(line) {
+                        let now = chrono::Utc::now().timestamp_millis();
+                        let Some(at) = logged_at(line) else { continue };
+                        if at > now {
+                            continue;
+                        }
+                        telemetry.reading(reading, at);
+                        if ui.has_presence() {
+                            if let Reading::Presence(sensor, true) = reading {
+                                let hold = match sensor {
+                                    Sensor::Motion => MOTION_HOLD_MS,
+                                    Sensor::Near => NEAR_HOLD_MS,
+                                };
+                                if now - at < hold {
+                                    ui::sensed(sensor);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -86,31 +205,64 @@ fn detached_base_alert(line: &str) -> bool {
     ) {
         return true;
     }
-    alert
-        .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.'))
-        .any(|identifier| {
-            matches!(
-                identifier,
-                "backplateconnectionsalert.pleaseattach.aw" | "backplateconnectionsalert.pleasereattach.aw"
-            )
-        })
+    alert.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.')).any(|identifier| {
+        matches!(
+            identifier,
+            "backplateconnectionsalert.pleaseattach.aw" | "backplateconnectionsalert.pleasereattach.aw"
+        )
+    })
 }
 
-fn sensed(line: &str) -> Option<Sensor> {
+#[derive(Clone, Copy)]
+enum Reading {
+    Presence(Sensor, bool),
+    Light { visible: u32 },
+}
+
+/// Native diagnostic timestamps are UTC and include subsecond precision.
+fn logged_at(line: &str) -> Option<i64> {
+    let mut words = line.split_ascii_whitespace();
+    let timestamp = format!("{} {}", words.next()?, words.next()?);
+    chrono::NaiveDateTime::parse_from_str(&timestamp, "%Y-%m-%d %H:%M:%S%.f")
+        .ok()
+        .map(|time| time.and_utc().timestamp_millis())
+}
+
+fn number(line: &str, key: &str) -> Option<u32> {
+    let value = line.split_once(key)?.1.trim_start();
+    let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+fn reading(line: &str) -> Option<Reading> {
     let (_, message) = line.split_once("backplate controller: ")?;
-    if message.starts_with("publishing pir msg true") {
-        return Some(Sensor::Motion);
+    if let Some(value) = message.strip_prefix("publishing pir msg ") {
+        return match value.split_ascii_whitespace().next()?.trim_end_matches(',') {
+            "true" => Some(Reading::Presence(Sensor::Motion, true)),
+            "false" => Some(Reading::Presence(Sensor::Motion, false)),
+            _ => None,
+        };
     }
     if let Some(value) = message.strip_prefix("publishing near pir msg ") {
         let level = value.split_ascii_whitespace().next()?.trim_end_matches(',').parse::<u32>().ok()?;
-        return (level > 0).then_some(Sensor::Near);
+        return Some(Reading::Presence(Sensor::Near, level > 0));
     }
     if message.starts_with("publishing tp - ") {
-        let (_, level) = message.split_once("maxud:")?;
-        level.split_ascii_whitespace().next()?.parse::<u32>().ok()?;
-        return Some(Sensor::Near);
+        number(message, "maxud:")?;
+        return Some(Reading::Presence(Sensor::Near, true));
+    }
+    if message.starts_with("ambient light ") {
+        return Some(Reading::Light { visible: number(message, "ambient light ")? });
     }
     None
+}
+
+#[cfg(test)]
+fn sensed(line: &str) -> Option<Sensor> {
+    match reading(line)? {
+        Reading::Presence(sensor, true) => Some(sensor),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

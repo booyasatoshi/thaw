@@ -354,6 +354,7 @@ async fn run(config: flags::Config) {
     let integration = bridge.clone().filter(|_| integrated);
     if let Some(bridge) = &bridge {
         power::watch(bridge.power.clone());
+        panel::presence::start(bridge.panel.ui.clone(), bridge.hardware_sensors.clone());
     }
     if config.panel {
         if let Some(bridge) = &bridge {
@@ -447,7 +448,6 @@ async fn run(config: flags::Config) {
         logf!("panel: the screen's language is {language} ({from})");
         if let Some(bridge) = &bridge {
             health::start(bridge.clone());
-            panel::presence::start(bridge.panel.ui.clone());
             ui::start(bridge.panel.ui.clone(), bridge.clone());
         }
     }
