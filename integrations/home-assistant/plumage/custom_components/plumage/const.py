@@ -1,11 +1,14 @@
-"""Constants for Plumage, the companion of a Nest thermostat running Plumage."""
+"""Constants for Plumage, the companion of a Nest thermostat running Thaw."""
 
 from typing import Any
 
+from .ids import FACE_DOMAIN, FOCUS_DOMAIN
+from .ids import OWN_LIMITS as OWN_LIMITS
+
 DOMAIN = "plumage"
 
-# Upstream Fledge usage reference: DOCS + "<page>.html".
-DOCS = "https://sysmoon14.github.io/fledge/docs/"
+# Maintained companion help, served by this integration inside Home Assistant.
+DOCS = "/plumage_static/help.html#"
 
 # nestlocal, on the thermostat, publishes and listens under nestlocal/<serial>.
 TOPIC_PREFIX = "nestlocal"
@@ -47,7 +50,6 @@ CONF_NAMES = "names"
 CONF_LIMITS = "limits"
 # The Nest's own card among them: it has no entity of its own that stays
 # put (its heating entities are made again when its role changes).
-OWN_LIMITS = "climate.fledge_own_card"
 # An alarm's settings, by entity: its modes' names on the Nest ("names", by
 # mode), the modes left off the ring ("hidden"), and how many digits its
 # code has ("code_length"; none: a tick sends it).
@@ -73,11 +75,9 @@ CONF_SHOW_SETTINGS = "show_settings"
 # climate (OWN_LIMITS for the Nest's own card): up to 3 of {"entity": a
 # sensor, "name": on the Nest (blank: the sensor's), "colour": 0-2}.
 CONF_ROOMS = "rooms"
-FACE_DOMAIN = "fledge_face"
 # The Focus card (protocol 16): its id in CONF_ENTITIES (FOCUS_DOMAIN.focus,
 # never a real entity) and its settings (focus.SCHEMA).
 CONF_FOCUS = "focus"
-FOCUS_DOMAIN = "fledge_focus"
 # Where the thermostat's own card goes among them: before entities[n] (0, first).
 CONF_THERMOSTAT = "thermostat"
 # Whether the thermostat has its own card at all (protocol 10; shown unless

@@ -6,8 +6,9 @@ media power controls, door lock actions, light colour controls, and sensor,
 weather and status cards.
 
 Plumage uses its own Home Assistant integration domain, services, sidebar and
-frontend modules. It keeps the Nest's existing MQTT card protocol and saved
-card identifiers, so the thermostat does not need reflashing for this rename.
+frontend modules. It keeps the Nest's existing MQTT card protocol and actual
+Home Assistant entity IDs. Saved synthetic card IDs migrate inside Plumage,
+so the thermostat does not need reflashing for this rename.
 
 ## Install
 
@@ -21,8 +22,9 @@ has panel support enabled. Connect both to the same MQTT broker.
    the Nest, or accept its MQTT discovery entry.
 4. Open **Plumage** in the sidebar to select and arrange cards.
 
-Add `booyasatoshi/plumage` as an Integration custom repository in HACS to install
-Plumage, or copy the component manually as described above.
+This directory is the companion vendored with Thaw. Copy it manually to install
+this exact revision. The separately released companion is available through
+the `booyasatoshi/plumage` Integration custom repository in HACS.
 
 A theme button controls the physical Nest only when its MQTT **Display theme**
 selector is available. Otherwise, it changes the preview and says so. The
@@ -54,9 +56,10 @@ older firmware continues using its existing screens and embedded images.
 ## Replace an existing Fledge installation
 
 Stop Home Assistant before modifying its stored configuration. The migration
-keeps configuration-entry IDs, selected cards, options, entity IDs, device IDs
-and restored helper state. It renames the integration domain, registry platform,
-services and dashboard card references.
+keeps configuration-entry IDs, selected cards and their settings, actual entity
+IDs, device IDs and restored helper state. It renames the integration domain,
+registry platform, services and dashboard card references, and canonicalizes
+Plumage's synthetic card references within saved options.
 
 ```sh
 python3 migrate_config.py --config /path/to/home-assistant
@@ -71,6 +74,15 @@ Any HACS record for the old Fledge integration should be removed so it does not
 reinstall the old component on a later update.
 
 ## Firmware compatibility
+
+The panel's help buttons open the companion's bundled guide at
+`/plumage_static/help.html`. The guide is maintained with this vendored copy.
+Saved synthetic IDs migrate to `plumage_face.<key>`, `plumage_focus.focus` and
+`climate.plumage_own_card` when the integration loads. Actual Home Assistant
+entity IDs, card positions, labels, unknown option fields and nested sensor or
+action targets remain intact. Battery picture references follow their face.
+If both spellings of a map key exist, disjoint settings are merged and the
+canonical value wins a conflict. Existing card positions are not deduplicated.
 
 Thaw advertises a retained JSON feature roster on
 `nestlocal/<serial>/ui/capabilities`. The panel uses it to hide or disable
@@ -133,5 +145,5 @@ against Home Assistant with a mocked MQTT transport.
 Based on [Fledge Home Assistant](https://github.com/sysmoon14/fledge-homeassistant)
 at commit `2fc3bbda351d78e743b9a9156d4b2adb55b9ef7d`, with the project's panel,
 controls and theme changes. Fledge was created by sysmoon14. The original
-GPL-3.0 [licence](../LICENSE) is retained. Font and Meteocons notices remain beside
+GPL-3.0 [licence](LICENSE) is retained. Font and Meteocons notices remain beside
 the corresponding assets in `custom_components/plumage/frontend`.

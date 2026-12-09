@@ -15,8 +15,8 @@ from custom_components.plumage.const import DOMAIN, needs
 SERIAL = "09AB01AC36230301"
 CARDS = f"nestlocal/{SERIAL}/set/ui"
 COMMANDS = f"nestlocal/{SERIAL}/ui/command"
-CLOCK = "fledge_face.a1b2c3"
-WEATHER = "fledge_face.d4e5f6"
+CLOCK = "plumage_face.a1b2c3"
+WEATHER = "plumage_face.d4e5f6"
 
 
 class State:
@@ -46,7 +46,8 @@ def test_a_face_s_settings_and_its_glance():
     assert raw["layout"] == "weather" and raw["hours"] == "12" and raw["calendars"] == ["calendar.home"]
     assert raw["night"] == {"mode": "off"}, "a face has no night: someone is standing at it"
     assert raw["colour"] is True, "its own colour, not the glance's"
-    assert faces.is_face(CLOCK) and not faces.is_face("light.hall") and faces.new_id().startswith("fledge_face.")
+    assert faces.is_face(CLOCK) and faces.is_face("fledge_face.a1b2c3")
+    assert not faces.is_face("light.hall") and faces.new_id().startswith("plumage_face.")
 
 
 def test_a_face_s_card_has_its_actions_and_its_hold():

@@ -350,9 +350,9 @@ fn ui_film() {
         film.hold(18);
     }
 
-    for theme in [paint::Theme::Fledge, paint::Theme::Nest] {
+    for theme in [paint::Theme::Porcelain, paint::Theme::Nest] {
         paint::set_theme(theme);
-        let fledge = theme == paint::Theme::Fledge;
+        let porcelain = theme == paint::Theme::Porcelain;
         let lamp_cards = parse(60, 21.5, 35, "Slow Tide");
         let [Card::Lights(lamp), Card::Climate(kitchen), Card::Media(speaker)] = &lamp_cards.cards[..] else {
             panic!()
@@ -388,7 +388,7 @@ fn ui_film() {
                 ((value as f64 - card.min) / (card.max - card.min)) as f32,
             )
         };
-        if fledge {
+        if porcelain {
             film.caption("Across the room: the time, the weather, what's on");
             glanced(&mut film, &fonts, 300, false);
             film.caption("Walk up: your devices, around the thermostat");
@@ -424,11 +424,15 @@ fn ui_film() {
             let heating = deck(&fonts, 85, 23.0, 52, 22.5);
             open(&mut film, &fonts, &louder, &heating, 0, &[(20.0, 0), (22.5, 80)], &set);
             film.hold(20);
-            film.caption("Fledge's look, or the Nest's own");
+            film.caption("Thaw's look, or the Nest's own");
             film.turn(&fonts, &heating, 0, 6, 8);
             film.hold(16);
             film.zoom(&fonts, &heating, 6, zoom::zoomed(), 1.0);
-            film.fade(&device::frame(screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Fledge }, None)));
+            film.fade(&device::frame(screens::draw(
+                &fonts,
+                &Screen::ThemePick { theme: paint::Theme::Porcelain },
+                None,
+            )));
             film.hold(40);
             film.show(&device::frame(screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Nest }, None)));
             film.hold(40);
@@ -468,9 +472,9 @@ fn ui_film() {
             open(&mut film, &fonts, &softer, &settled, 0, &[(22.5, 0), (19.5, 70), (21.5, 55)], &set);
         }
     }
-    // It ends as it began, in Fledge's look.
-    paint::set_theme(paint::Theme::Fledge);
-    film.caption("Fledge: Home Assistant on your Nest's own screen");
+    // It ends as it began, in Thaw's look.
+    paint::set_theme(paint::Theme::Porcelain);
+    film.caption("Thaw: Home Assistant on your Nest's own screen");
     glanced(&mut film, &fonts, 210, true);
     let captions: String = film.captions.iter().map(|(frame, text)| format!("{frame}\t{text}\n")).collect();
     std::fs::write(format!("{}/captions.txt", film.dir), captions).unwrap();

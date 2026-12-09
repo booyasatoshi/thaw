@@ -1,6 +1,6 @@
 //! The Nest's home screen cards: Home Assistant on the thermostat.
 //!
-//! Waking shows the thermostat among a card for each device the Fledge
+//! Waking shows the thermostat among a card for each device the Plumage
 //! integration chose (lights, other thermostats, media players) and
 //! Settings, zoomed out: turning browses, pressing opens. The thermostat is
 //! a card of our own, drawn from nestlocal's buckets: its dial sets the
@@ -52,8 +52,8 @@ use std::borrow::Cow;
 use crate::logf;
 use crate::tr;
 
-/// What of the cards this build understands, for the Fledge integration to
-/// check (<base>/ui/protocol). Raise it with each addition Fledge relies on:
+/// What of the cards this build understands, for the Plumage integration to
+/// check (<base>/ui/protocol). Raise it with each addition Plumage relies on:
 ///   1  device cards (one light each), wake, album art (<base>/set/art/...)
 ///   2  a light's warmth and colour (kelvin, kelvins, hues, hue; the
 ///      color_temp and hue commands), a track's progress (position,
@@ -331,12 +331,12 @@ impl Ui {
     fn applied_theme(&self) -> UiTheme {
         match self.actual_theme.load(std::sync::atomic::Ordering::Acquire) {
             1 => UiTheme::Nest,
-            2 => UiTheme::Fledge,
+            2 => UiTheme::Porcelain,
             3 => UiTheme::Aurora,
             4 => UiTheme::Cobalt,
             5 => UiTheme::Juniper,
             6 => UiTheme::Ember,
-            _ => UiTheme::kept(&std::fs::read_to_string(THEME).unwrap_or_default()),
+            _ => UiTheme::kept(&std::fs::read_to_string(crate::system::state::THEME.path()).unwrap_or_default()),
         }
     }
 
@@ -371,7 +371,7 @@ pub trait Sender: Send + Sync + 'static {
     }
     /// One of this thermostat's own commands, as <base>/set/<name> takes it.
     fn nest_command(&self, _name: &str, _arg: &str) {}
-    /// Has nlclient commit its device bucket (a field of Fledge's own in
+    /// Has nlclient commit its device bucket (a field of Thaw's own in
     /// it changed), which starts the patch's display keeper in it.
     fn nudge_nlclient(&self) {}
     /// The last minute's frames while the UI drew: the slowest, and the
@@ -385,12 +385,6 @@ pub trait Sender: Send + Sync + 'static {
     fn theme_changed(&self, _name: &str) {}
 }
 
-/// Kept while the thermostat shows Nest's own dial rather than its card.
-const NEST_DIAL: &str = "/media/data/fledge-nest-dial";
-/// The theme the screens wear: "nest" for the Nest's own look; Fledge's
-/// otherwise (the default), or if it isn't there.
-const THEME: &str = "/media/data/fledge-theme";
-const THEME_PENDING: &str = "/media/data/fledge-theme.pending";
 const CLOCK_FORMAT: &str = "/media/data/thaw-clock-format";
 
 type UiTheme = paint::Theme;
@@ -399,7 +393,7 @@ impl UiTheme {
     fn parse(arg: &str) -> Option<UiTheme> {
         match arg.trim().to_ascii_lowercase().as_str() {
             "nest" => Some(UiTheme::Nest),
-            "porcelain" | "fledge" => Some(UiTheme::Fledge),
+            "porcelain" | "fledge" => Some(UiTheme::Porcelain),
             "aurora" => Some(UiTheme::Aurora),
             "cobalt" => Some(UiTheme::Cobalt),
             "juniper" => Some(UiTheme::Juniper),
@@ -409,13 +403,13 @@ impl UiTheme {
     }
 
     fn kept(arg: &str) -> UiTheme {
-        Self::parse(arg).unwrap_or(UiTheme::Fledge)
+        Self::parse(arg).unwrap_or(UiTheme::Porcelain)
     }
 
     fn storage(self) -> &'static str {
         match self {
             UiTheme::Nest => "nest",
-            UiTheme::Fledge => "fledge",
+            UiTheme::Porcelain => "porcelain",
             UiTheme::Aurora => "aurora",
             UiTheme::Cobalt => "cobalt",
             UiTheme::Juniper => "juniper",
@@ -426,18 +420,16 @@ impl UiTheme {
 
 /// The legacy theme preference, retained for its compatibility checks.
 #[cfg(test)]
-fn fledge_theme(kept: Option<&str>) -> bool {
+fn custom_theme(kept: Option<&str>) -> bool {
     kept.is_none_or(|kept| kept.trim() != "nest")
 }
 
 /// Kept on a gen 2 for its cards to show only full size, sliding side by
 /// side, with dots for the chooser: where zooming out is too slow or its
 /// memory too tight.
-const NO_ZOOM: &str = "/media/data/fledge-no-zoom";
-
-/// Whether the cards only ever show full size (NO_ZOOM on a gen 2).
+/// Whether the cards only ever show full size on a gen 2.
 fn full_size_only() -> bool {
-    low_memory() && std::path::Path::new(NO_ZOOM).exists()
+    low_memory() && std::path::Path::new(crate::system::state::NO_ZOOM.path()).exists()
 }
 
 /// Whether frames must be counted: the gen 2's 58 MB.
@@ -940,10 +932,23 @@ impl Runtime {
         logf!("ui: ready for home screen cards");
         hold_state(false);
         device::rest(false);
-        self.machine.nest_dial = std::path::Path::new(NEST_DIAL).exists();
+        self.machine.nest_dial = std::path::Path::new(crate::system::state::NEST_DIAL.path()).exists();
         self.machine.time_format = clockformat::load(CLOCK_FORMAT);
         clockformat::apply(self.machine.time_format);
-        let kept_theme = UiTheme::kept(&std::fs::read_to_string(THEME).unwrap_or_default());
+        let theme_path = crate::system::state::THEME.path();
+        let stored_theme = std::fs::read_to_string(theme_path).unwrap_or_default();
+        let kept_theme = UiTheme::kept(&stored_theme);
+        if stored_theme.trim().eq_ignore_ascii_case("fledge") {
+            let mode = std::fs::metadata(theme_path).map_or(0o600, |metadata| {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o777
+            });
+            if let Err(error) =
+                crate::system::durable::replace(std::path::Path::new(theme_path), kept_theme.storage().as_bytes(), mode)
+            {
+                logf!("ui: cannot normalize theme in {theme_path}: {error}");
+            }
+        }
         self.machine.theme = kept_theme;
         self.machine.set_wall(Instant::now(), unix_now());
         self.machine.focus = focus::Focus::load();
@@ -1550,7 +1555,7 @@ impl Runtime {
     }
 
     fn art_allowed(&self) -> bool {
-        paint::fledge()
+        paint::custom()
             && self.machine.owns()
             && device::lit()
             && !self.backlight_off
@@ -2474,10 +2479,11 @@ impl Runtime {
             }
             Effect::KeepAwake => self.sender.keep_awake(30),
             Effect::NestDial(on) => {
-                let kept = if on { std::fs::write(NEST_DIAL, b"1") } else { std::fs::remove_file(NEST_DIAL) };
+                let path = crate::system::state::NEST_DIAL.path();
+                let kept = if on { std::fs::write(path, b"1") } else { std::fs::remove_file(path) };
                 if let Err(e) = kept.or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
                 {
-                    logf!("ui: {NEST_DIAL}: {e}");
+                    logf!("ui: {path}: {e}");
                 }
                 logf!("ui: the thermostat shows {}", if on { "Nest's own dial" } else { "its card" });
                 self.home = None;
@@ -2520,11 +2526,12 @@ impl Runtime {
             }
             Effect::Theme { theme } => {
                 let previous = self.ui.applied_theme();
-                let kept =
-                    std::fs::write(THEME_PENDING, theme.storage()).and_then(|()| std::fs::rename(THEME_PENDING, THEME));
+                let path = crate::system::state::THEME.path();
+                let pending = crate::system::state::THEME_PENDING.path();
+                let kept = std::fs::write(pending, theme.storage()).and_then(|()| std::fs::rename(pending, path));
                 if let Err(e) = kept {
-                    let _ = std::fs::remove_file(THEME_PENDING);
-                    logf!("ui: cannot save {} theme to {THEME}: {e}", theme.name());
+                    let _ = std::fs::remove_file(pending);
+                    logf!("ui: cannot save {} theme to {path}: {e}", theme.name());
                     self.machine.theme = previous;
                     if let Mode::ThemePick { theme } = &mut self.machine.mode {
                         *theme = previous;
@@ -3847,8 +3854,8 @@ mod tests {
             ui.actual_theme.store(theme as u8, std::sync::atomic::Ordering::Release);
             assert_eq!(ui.theme_name(), theme.name());
         }
-        assert_eq!(UiTheme::kept("fledge"), paint::Theme::Fledge);
-        assert_eq!(UiTheme::kept("an unknown preset"), paint::Theme::Fledge);
+        assert_eq!(UiTheme::kept("fledge"), paint::Theme::Porcelain);
+        assert_eq!(UiTheme::kept("an unknown preset"), paint::Theme::Porcelain);
         assert!(ui.set_theme("an unknown preset").is_err());
     }
 
@@ -3856,8 +3863,8 @@ mod tests {
     fn a_battery_face_s_picture_joins_it_see_through() {
         let ui = Ui::default();
         let battery = r#"{"layout":"battery","battery":{"label":"Car","level":64,"picture":"battery:glance"}}"#;
-        ui.configure(format!(r#"{{"cards":[{{"kind":"face","id":"fledge_face.a","name":"Car","glance":{battery}}}],"glance":{battery}}}"#)
-            .replace("battery:glance\"}}}],", "battery:fledge_face.a\"}}}],").as_bytes()).unwrap();
+        ui.configure(format!(r#"{{"cards":[{{"kind":"face","id":"plumage_face.a","name":"Car","glance":{battery}}}],"glance":{battery}}}"#)
+            .replace("battery:glance\"}}}],", "battery:plumage_face.a\"}}}],").as_bytes()).unwrap();
         ui.set_art("battery:glance", &png(4, png::ColorType::Rgba, &[10, 20, 30, 128])).unwrap();
         let (_, cards) = ui.snapshot();
         let own = cards.glance.as_ref().and_then(|g| g.battery.as_ref()).unwrap();
@@ -4301,7 +4308,7 @@ mod shots {
     fn draw_times() {
         const DRAW_SLACK: f64 = 2.5;
         let fonts = paint::Fonts::built_in();
-        paint::set_theme(paint::Theme::Fledge);
+        paint::set_theme(paint::Theme::Porcelain);
         let cards = Cards::parse(br#"{"cards":[
             {"kind":"lights","name":"Bedroom","icon":"mdi:lightbulb-group","lights":[
                 {"id":"light.reading_lamp","name":"Reading Lamp","icon":"m3s:table-lamp","on":true,"dimmable":true,"brightness":60,"rgb":[255,169,87]},
@@ -4364,10 +4371,10 @@ mod shots {
     }
 
     #[test]
-    fn fledge_s_theme_unless_the_nest_s_was_chosen() {
-        assert!(fledge_theme(None), "nothing kept: Fledge's, the default");
-        assert!(fledge_theme(Some("fledge")) && fledge_theme(Some("")), "as before: kept while Fledge's");
-        assert!(!fledge_theme(Some("nest\n")));
+    fn custom_theme_unless_the_nest_s_was_chosen() {
+        assert!(custom_theme(None), "nothing kept: Thaw's, the default");
+        assert!(custom_theme(Some("fledge")) && custom_theme(Some("")), "as before: kept while Thaw's");
+        assert!(!custom_theme(Some("nest\n")));
     }
 
     /// Frames from the middle of each transition, from the screens ui_shots
@@ -4445,9 +4452,9 @@ mod shots {
         let climate = |action: &str, extra: &str| -> model::ClimateCard {
             serde_json::from_str(&format!(r#"{{"id":"climate.hall","name":"Hall","mode":"heat","action":"{action}","target":20,"current":18.6,"min":7,"max":30,"step":0.5,{extra}}}"#)).unwrap()
         };
-        for theme in [paint::Theme::Nest, paint::Theme::Fledge] {
+        for theme in [paint::Theme::Nest, paint::Theme::Porcelain] {
             paint::set_theme(theme);
-            let look = if theme == paint::Theme::Nest { "nest" } else { "fledge" };
+            let look = if theme == paint::Theme::Nest { "nest" } else { "porcelain" };
             let long = r##""rooms":[{"name":"Nest Temp","current":19.4,"colour":"#F0E442"},{"name":"Living Room","current":16.5,"colour":"#F49AC8"},{"name":"Sigen Invert","current":12.0,"colour":"#4C9AFF"}]"##;
             let beside = r##""rooms":[{"name":"Nest Temp","current":18.0,"colour":"#F0E442"},{"name":"Living Room","current":16.5,"colour":"#F49AC8"}]"##;
             let mut long_away = climate("idle", long);
@@ -4483,7 +4490,7 @@ mod shots {
         let out = std::env::var("UNFR0ZEN_UI_SHOTS").expect("set UNFR0ZEN_UI_SHOTS");
         let fonts = paint::Fonts::built_in();
         let speeds = r#","speedable":true,"speeds":[{"value":33,"label":"low"},{"value":66,"label":"medium"},{"value":100,"label":"high"}]"#;
-        for (look, theme) in [("nest", paint::Theme::Nest), ("fledge", paint::Theme::Fledge)] {
+        for (look, theme) in [("nest", paint::Theme::Nest), ("porcelain", paint::Theme::Porcelain)] {
             paint::set_theme(theme);
             for (name, on, value, extra) in [
                 ("percent", true, 40, r#","speedable":true"#),
@@ -4511,9 +4518,9 @@ mod shots {
         paint::set_theme(if std::env::var("UNFR0ZEN_UI_THEME").is_ok_and(|t| t == "nest") {
             paint::Theme::Nest
         } else {
-            paint::Theme::Fledge
+            paint::Theme::Porcelain
         });
-        let card: model::FocusCard = serde_json::from_str(r#"{"id":"fledge_focus","name":"Focus"}"#).unwrap();
+        let card: model::FocusCard = serde_json::from_str(r#"{"id":"plumage_focus","name":"Focus"}"#).unwrap();
         let plan = card.plan();
         let t = 1_800_000_000.0;
         let ready = focus::Focus::default();
@@ -4569,7 +4576,7 @@ mod shots {
         paint::set_theme(if std::env::var("UNFR0ZEN_UI_THEME").is_ok_and(|t| t == "nest") {
             paint::Theme::Nest
         } else {
-            paint::Theme::Fledge
+            paint::Theme::Porcelain
         });
         // UNFR0ZEN_UI_SIDE=320: as the gen 2's panel shows them.
         if let Some(side) = std::env::var("UNFR0ZEN_UI_SIDE").ok().and_then(|s| s.parse().ok()) {
@@ -4806,7 +4813,7 @@ mod shots {
                 );
             }
         }
-        if !paint::fledge() {
+        if !paint::custom() {
             for (from, to) in [(0, 1), (1, 0)] {
                 let mut ends = |e: f32, at: usize| {
                     let turning = screens::options_turning(
@@ -4954,7 +4961,7 @@ mod shots {
         let at = screens::GlanceIn { glance: &glance, cards: &cards.cards, nest: None, now: 1_794_172_380 };
         save(&screens::draw(&fonts, &Screen::Glance { at }, None), &format!("{out}/b6-glance.png"));
         // A glance face, opened, and its ring of actions (Movie Night chosen).
-        let faces = Cards::parse(r#"{"cards":[{"kind":"face","id":"fledge_face.a1","name":"Weather",
+        let faces = Cards::parse(r#"{"cards":[{"kind":"face","id":"plumage_face.a1","name":"Weather",
             "glance":{"layout":"weather","weather":{"condition":"rainy","temperature":8.4,"unit":"°C"},
                       "lines":[{"text":"High 12° · Low 5°","icon":"mdi:thermometer"},{"text":"Rain from 15:00","icon":"mdi:weather-rainy"}]},
             "actions":[{"id":"scene.movie","name":"Movie Night","icon":"mdi:movie-open","kind":"run"},
@@ -5418,7 +5425,7 @@ mod shots {
             &format!("{out}/t9-eco-set.png"),
         );
         save(
-            &screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Fledge }, None),
+            &screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Porcelain }, None),
             &format!("{out}/t10-theme.png"),
         );
         let cold = state(serde_json::json!({"action": "heating", "target": 22.0, "current_temperature": 19.5,

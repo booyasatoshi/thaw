@@ -328,7 +328,7 @@ class Feeds:
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="room_sensor_switch" if switch else "room_sensor_unsupported",
                 translation_placeholders={"serial": self.serial, "sensor": self.room or ""},
-                learn_more_url=f"{DOCS}weather.html#room-thermometer",
+                learn_more_url=f"{DOCS}room-thermometer",
                 data={"serial": self.serial},
             )
             return

@@ -10,7 +10,14 @@ import shutil
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from runpy import run_path
 from typing import Any
+
+# Load the dependency-free migration boundary without importing Home Assistant
+# or the integration package: this utility runs while HA is stopped.
+_canonical_options = run_path(
+    str(Path(__file__).parent / "custom_components" / "plumage" / "ids.py")
+)["options"]
 
 
 def migrate_registries(documents: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -24,6 +31,9 @@ def migrate_registries(documents: dict[str, Any]) -> tuple[dict[str, Any], list[
         if any(serial and candidate.get("data", {}).get("serial") == serial for candidate in current):
             raise ValueError(f"Plumage already has a configuration entry for {serial}")
         entry["domain"] = "plumage"
+    for entry in entries:
+        if entry.get("domain") == "plumage" and "options" in entry:
+            entry["options"] = _canonical_options(entry["options"])
     ids = [entry["entry_id"] for entry in legacy]
     if not ids:
         return result, []

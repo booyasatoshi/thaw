@@ -170,8 +170,6 @@ impl Watch {
     }
 }
 
-/// Where the count of restarts is kept, and the cards' pause.
-const BOOTS: &str = "/media/data/fledge-boots";
 /// Started within this of the unit's start, nestlocal started with it (and
 /// not after an update, or stopped by monit).
 const BOOT: Duration = Duration::from_secs(180);
@@ -180,7 +178,7 @@ const STABLE: Duration = Duration::from_secs(600);
 /// Restarts running, none of them staying up STABLE, that pause the cards.
 const BOOT_LIMIT: u32 = 3;
 
-/// What BOOTS holds: the restarts running, and whether the cards are paused.
+/// What the restart state holds: the restarts running, and whether the cards are paused.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Boots {
     running: u32,
@@ -212,12 +210,13 @@ impl Boots {
 }
 
 fn boots() -> Boots {
-    Boots::parse(&std::fs::read_to_string(BOOTS).unwrap_or_default())
+    Boots::parse(&std::fs::read_to_string(crate::system::state::BOOTS.path()).unwrap_or_default())
 }
 
 fn keep(boots: Boots) {
-    if let Err(e) = std::fs::write(BOOTS, boots.text()) {
-        logf!("health: {BOOTS}: {e}");
+    let path = crate::system::state::BOOTS.path();
+    if let Err(e) = std::fs::write(path, boots.text()) {
+        logf!("health: {path}: {e}");
     }
 }
 

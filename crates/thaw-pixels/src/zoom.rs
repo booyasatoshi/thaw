@@ -42,8 +42,7 @@ fn side_of(frame: &[u8]) -> (usize, f32) {
     (side, side as f32 / SIDE as f32)
 }
 
-/// What's round and between the cards: black, so the cards (Fledge's
-/// navy faces among them) stand out from it.
+/// The space between rounded cards uses the selected theme's backdrop.
 fn backdrop() -> [u8; 3] {
     let [r, g, b] = appearance().map_or([0, 0, 0], |style| style.backdrop);
     [b, g, r]

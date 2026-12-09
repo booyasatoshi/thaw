@@ -1,4 +1,4 @@
-//! Home Assistant's cards, as the Fledge integration keeps them retained on
+//! Home Assistant's cards, as the Plumage integration keeps them retained on
 //! <base>/set/ui, pictures (a media player's album art as PNG, a camera's
 //! still as JPEG) on <base>/set/art/<key>,
 //! and the commands the cards send back on <base>/ui/command.
@@ -570,7 +570,7 @@ pub enum Card {
     Focus(FocusCard),
     /// A fan (protocol 19): the ring sets its speed, where it has one.
     Fan(FanCard),
-    /// A kind from a newer Fledge: left out rather than failing the rest.
+    /// A kind from a newer Plumage: left out rather than failing the rest.
     #[serde(other)]
     Unknown,
 }
@@ -948,7 +948,7 @@ pub struct AlarmCard {
     /// its code_format says in this state; None: none.
     #[serde(default)]
     pub code: Option<String>,
-    /// How many digits the code has, if Fledge was told: the last sends it.
+    /// How many digits the code has, if Plumage was told: the last sends it.
     #[serde(default)]
     pub code_length: Option<u8>,
     /// The exit or entry delay running, if the panel says how long.
@@ -1006,7 +1006,7 @@ impl AlarmCard {
         matches!(self.state.as_str(), "pending" | "triggered")
     }
 
-    /// A mode's name on the Nest: as Fledge was told, else Home Assistant's.
+    /// A mode's name on the Nest: as Plumage was told, else Home Assistant's.
     pub fn mode_name(&self, mode: &str) -> String {
         let named = self.modes.iter().find(|m| m.mode == mode).map(|m| m.name.trim()).filter(|n| !n.is_empty());
         named
@@ -1081,7 +1081,7 @@ pub struct CameraCard {
     pub art: Option<Arc<Art>>,
 }
 
-/// A notification from Home Assistant (fledge.notify, on <base>/set/alert):
+/// A notification from Home Assistant (plumage.notify, on <base>/set/alert):
 /// over whatever shows, until pressed, dismissed or `timeout` seconds pass.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Alert {
@@ -1100,7 +1100,7 @@ pub struct Alert {
     /// The key of its picture among the art (a camera's still), if any.
     #[serde(default)]
     pub picture: Option<String>,
-    /// Home Assistant took it back (fledge.dismiss).
+    /// Home Assistant took it back (plumage.dismiss).
     #[serde(default)]
     pub dismiss: bool,
     /// What it plays as it comes; None: the cards' alert_sound (protocol 17).
@@ -1259,7 +1259,7 @@ pub struct ClimateCard {
     #[serde(default)]
     pub temperature_push: [bool; 2],
     /// Its presets (eco, away, ...) but none, and the one it's in. Home
-    /// Assistant's whole list, none included, is `preset_modes` (Fledge
+    /// Assistant's whole list, none included, is `preset_modes` (Plumage
     /// 0.18.0 on); a list of its own off its menu.
     #[serde(default)]
     pub presets: Vec<String>,
@@ -1353,7 +1353,7 @@ impl ClimateChoice {
         ClimateChoice::SwingHorizontal,
     ];
 
-    /// Its command's action, as Fledge reads it.
+    /// Its command's action, as Plumage reads it.
     pub fn action(self) -> &'static str {
         match self {
             ClimateChoice::Mode => "hvac_mode",
@@ -1431,7 +1431,7 @@ impl ClimateCard {
     }
 
     /// Its options for `choice`, and the one it's in. Presets are Home
-    /// Assistant's whole list where Fledge sends it (none, to leave one),
+    /// Assistant's whole list where Plumage sends it (none, to leave one),
     /// else the ones it has.
     pub fn choices(&self, choice: ClimateChoice) -> (&[String], Option<&str>) {
         match choice {
@@ -2335,7 +2335,7 @@ mod tests {
     #[test]
     fn a_glance_face_is_a_card_with_its_actions_and_hold() {
         let cards = Cards::parse(
-            br#"{"cards":[{"kind":"face","id":"fledge_face.a1","name":"Weather",
+            br#"{"cards":[{"kind":"face","id":"plumage_face.a1","name":"Weather",
             "glance":{"layout":"weather","lines":[{"kind":"date"}]},
             "actions":[{"id":"scene.movie","name":"Movie Night","kind":"run"},
                        {"id":"light.hall","name":"Hall","kind":"switch","on":true},

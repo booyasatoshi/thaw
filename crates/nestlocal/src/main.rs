@@ -157,6 +157,7 @@ fn main() {
         }
         return;
     }
+    system::state::migrate();
     // Without Matter, nlsleepd's library must not set its patterns.
     if !config.matter {
         let _ = std::fs::remove_file(matter::wake_patterns::LIST);

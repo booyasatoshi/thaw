@@ -1,6 +1,6 @@
 //! Optional Home Assistant controller cards layered over the current thermostat.
 //!
-//! The card wire protocol remains compatible with the Fledge companion. Sensor
+//! The card wire protocol remains compatible with the Plumage companion. Sensor
 //! selection, thermostat commands and signed bundle updates use unfr0zen's
 //! existing implementations.
 
@@ -148,7 +148,7 @@ impl ui::Sender for Bridge {
         let buckets = self.buckets();
         let (dev, shared) = (buckets.get("device")?, buckets.get("shared")?);
         // Use the live bridge state, including the selected real or virtual
-        // sensor, rather than reconstructing temperature from old Fledge code.
+        // sensor, rather than reconstructing temperature from the previous controller implementation.
         let mut state = self.state(dev, shared);
         let (brightness, automatic) = crate::nlclient::brightness::reported(dev, self.brightness.shown());
         state.insert("screen_brightness".into(), brightness.map_or(Value::Null, Value::from));

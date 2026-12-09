@@ -16,7 +16,7 @@ pub fn render_preview(directory: &Path) -> Result<(), String> {
     let fonts = Fonts::embedded()?;
     for (name, theme) in [
         ("nest", Theme::Nest),
-        ("porcelain", Theme::Fledge),
+        ("porcelain", Theme::Porcelain),
         ("aurora", Theme::Aurora),
         ("cobalt", Theme::Cobalt),
         ("juniper", Theme::Juniper),

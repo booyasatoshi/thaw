@@ -26,19 +26,19 @@ const SPAN: f32 = 292.0;
 pub const FONT_DIR: &str = "/nestlabs/share/fonts";
 
 /// The screens' fonts: the Nest's own (Akkurat, from the unit), and the
-/// Fledge theme's, built in (DM Sans for words, Outfit for numbers; both
+/// custom presets', built in (DM Sans for words, Outfit for numbers; both
 /// under the SIL Open Font License, in fonts/).
 pub struct Fonts {
     nest_regular: FontArc,
     nest_medium: FontArc,
-    fledge_regular: FontArc,
-    fledge_medium: FontArc,
-    fledge_digits: FontArc,
-    fledge_clock: FontArc,
+    shared_regular: FontArc,
+    shared_medium: FontArc,
+    shared_digits: FontArc,
+    shared_clock: FontArc,
 }
 
 impl Fonts {
-    /// Fledge's own fonts standing in for the Nest's, which aren't in the
+    /// Thaw's own fonts standing in for the Nest's, which aren't in the
     /// repository: for tests that draw (ui::shots::draw_times).
     #[cfg(test)]
     pub fn built_in() -> Fonts {
@@ -52,10 +52,10 @@ impl Fonts {
         Ok(Fonts {
             nest_regular: font(include_bytes!("fonts/DMSans-Regular.ttf"))?,
             nest_medium: font(include_bytes!("fonts/DMSans-Medium.ttf"))?,
-            fledge_regular: font(include_bytes!("fonts/DMSans-Regular.ttf"))?,
-            fledge_medium: font(include_bytes!("fonts/DMSans-Medium.ttf"))?,
-            fledge_digits: font(include_bytes!("fonts/Outfit-Light.ttf"))?,
-            fledge_clock: font(include_bytes!("fonts/Outfit-Light.ttf"))?,
+            shared_regular: font(include_bytes!("fonts/DMSans-Regular.ttf"))?,
+            shared_medium: font(include_bytes!("fonts/DMSans-Medium.ttf"))?,
+            shared_digits: font(include_bytes!("fonts/Outfit-Light.ttf"))?,
+            shared_clock: font(include_bytes!("fonts/Outfit-Light.ttf"))?,
         })
     }
 
@@ -70,35 +70,35 @@ impl Fonts {
             nest_regular: load("AkkuratNest-Regular.ttf")?,
             // The gen 2 has the Nest's bold in its place.
             nest_medium: load("AkkuratNest-Medium.ttf").or_else(|_| load("AkkuratNest-Bold.ttf"))?,
-            fledge_regular: built_in(include_bytes!("fonts/DMSans-Regular.ttf"))?,
-            fledge_medium: built_in(include_bytes!("fonts/DMSans-Medium.ttf"))?,
-            fledge_digits: built_in(include_bytes!("fonts/Outfit-Light.ttf"))?,
-            fledge_clock: built_in(include_bytes!("fonts/Outfit-Light.ttf"))?,
+            shared_regular: built_in(include_bytes!("fonts/DMSans-Regular.ttf"))?,
+            shared_medium: built_in(include_bytes!("fonts/DMSans-Medium.ttf"))?,
+            shared_digits: built_in(include_bytes!("fonts/Outfit-Light.ttf"))?,
+            shared_clock: built_in(include_bytes!("fonts/Outfit-Light.ttf"))?,
         })
     }
 
     /// Words, regular and medium, in the theme's font.
     pub fn regular(&self) -> &FontArc {
-        if fledge() {
-            &self.fledge_regular
+        if custom() {
+            &self.shared_regular
         } else {
             &self.nest_regular
         }
     }
 
     pub fn medium(&self) -> &FontArc {
-        if fledge() {
-            &self.fledge_medium
+        if custom() {
+            &self.shared_medium
         } else {
             &self.nest_medium
         }
     }
 
     /// The glance's clock: read across a room, so Outfit's light (not its
-    /// extra light) on Fledge.
+    /// extra light) on Thaw.
     pub fn clock(&self) -> &FontArc {
-        if fledge() {
-            &self.fledge_clock
+        if custom() {
+            &self.shared_clock
         } else {
             &self.nest_regular
         }
@@ -106,8 +106,8 @@ impl Fonts {
 
     /// A dial's large number: the Nest's regular, or Outfit's light.
     pub fn digits(&self) -> &FontArc {
-        if fledge() {
-            &self.fledge_digits
+        if custom() {
+            &self.shared_digits
         } else {
             &self.nest_regular
         }
@@ -119,7 +119,7 @@ impl Fonts {
 #[repr(u8)]
 pub enum Theme {
     Nest = 1,
-    Fledge = 2,
+    Porcelain = 2,
     Aurora = 3,
     Cobalt = 4,
     Juniper = 5,
@@ -127,12 +127,12 @@ pub enum Theme {
 }
 
 impl Theme {
-    pub const ALL: [Self; 6] = [Self::Nest, Self::Fledge, Self::Aurora, Self::Cobalt, Self::Juniper, Self::Ember];
+    pub const ALL: [Self; 6] = [Self::Nest, Self::Porcelain, Self::Aurora, Self::Cobalt, Self::Juniper, Self::Ember];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Nest => "Nest",
-            Self::Fledge => "Porcelain",
+            Self::Porcelain => "Porcelain",
             Self::Aurora => "Aurora",
             Self::Cobalt => "Cobalt",
             Self::Juniper => "Juniper",
@@ -159,7 +159,8 @@ pub fn theme() -> Theme {
     Theme::at(THEME.load(std::sync::atomic::Ordering::Relaxed).saturating_sub(1) as usize)
 }
 
-pub fn fledge() -> bool {
+/// All five custom presets share this geometry and font family.
+pub fn custom() -> bool {
     theme() != Theme::Nest
 }
 
@@ -187,21 +188,21 @@ pub const ACCENT_SCENE: [u8; 3] = [149, 104, 165];
 
 /// The base colour behind cards and their transitions.
 pub fn face_colour() -> [u8; 3] {
-    if fledge() {
+    if custom() {
         ui_colour(SURFACE)
     } else {
         BLACK
     }
 }
 
-/// A ring's unlit track in Fledge's look.
+/// A ring's unlit track in Thaw's look.
 fn track() -> [u8; 3] {
     BORDER
 }
 
 /// A list's highlight, in the theme's colour.
 pub fn select() -> [u8; 3] {
-    if fledge() {
+    if custom() {
         ui_colour(SURFACE_MIST)
     } else {
         SELECT
@@ -211,7 +212,7 @@ pub fn select() -> [u8; 3] {
 /// A screen's face: the Nest's original colour, or warm paper with a faint
 /// mist tint. Gradients are cached, so turning the ring only redraws values.
 pub fn face(background: [u8; 3]) -> Canvas {
-    if !fledge() {
+    if !custom() {
         return canvas(background);
     }
     type Key = ([u8; 3], bool, u32, Theme);
@@ -413,7 +414,7 @@ pub const SELECT: [u8; 3] = [26, 115, 232];
 /// The old screens' semantic colours on paper. Arbitrary colours, including
 /// a light's RGB, keep their value; pictures never pass through this map.
 pub fn ui_colour(c: [u8; 3]) -> [u8; 3] {
-    if !fledge() {
+    if !custom() {
         return c;
     }
     let c = match c {
@@ -762,7 +763,7 @@ pub fn ring(canvas: &mut Canvas, of: impl Fn(usize) -> Color, marks: &[usize]) {
 /// frame then only blends those, where stroking 150 lines took most of a
 /// frame on the unit.
 pub fn ring_shaped(canvas: &mut Canvas, of: impl Fn(usize) -> (Color, Shape)) {
-    if fledge() {
+    if custom() {
         return arc(canvas, None, of);
     }
     let mut colours = [[0u16; 4]; TICKS];
@@ -796,7 +797,7 @@ pub fn ring_shaped(canvas: &mut Canvas, of: impl Fn(usize) -> (Color, Shape)) {
 /// and the ticks under it.
 type Drawn = ((i32, i32, usize, usize), std::ops::RangeInclusive<usize>);
 
-/// One of Fledge's circles over its arc: where, how big, its colour (RGBA).
+/// One of Thaw's circles over its arc: where, how big, its colour (RGBA).
 type Extra = (f32, f32, f32, [u8; 4]);
 
 /// A value screen kept between frames, so a frame redraws only what
@@ -812,7 +813,7 @@ pub struct Live {
     glyphs: Vec<(i32, i32, usize, usize)>,
     /// The upright columns (the panel's rows) this frame changed, in pixels.
     pub columns: Option<(u32, u32)>,
-    /// What Fledge's arc drew over itself last frame (its knob, dots and
+    /// What Thaw's arc drew over itself last frame (its knob, dots and
     /// rounded ends): each one's box, and the ticks under it.
     extras: Vec<(Extra, Drawn)>,
 }
@@ -869,7 +870,7 @@ pub fn ring_live(canvas: &mut Canvas, live: &mut Live, of: impl Fn(usize) -> Col
 
 /// The ring as ring_shaped() draws it, on a Live screen: only ticks that changed.
 pub fn ring_shaped_live(canvas: &mut Canvas, live: &mut Live, of: impl Fn(usize) -> (Color, Shape)) {
-    if fledge() {
+    if custom() {
         return arc(canvas, Some(live), of);
     }
     let (panel, side) = (canvas.panel, canvas.side);
@@ -989,11 +990,11 @@ fn by_tick(mut pixels: Vec<RingPixel>) -> Geometry {
 const ARC: f32 = 212.0;
 const BAND: f32 = 4.0;
 const HALO: f32 = 6.0;
-/// Fledge's knob (where the ring is set) and dot (the temperature now).
+/// Thaw's knob (where the ring is set) and dot (the temperature now).
 const KNOB: f32 = 10.0;
 const DOT: f32 = 4.5;
 
-/// Fledge's arc, as ring_geometry is the ticks': each pixel of the band
+/// Thaw's arc, as ring_geometry is the ticks': each pixel of the band
 /// and its glow, by the tick (the slice of the arc) it's in; `short` the
 /// band's cover, `long` the glow's.
 fn arc_geometry(side: u32) -> &'static Geometry {
@@ -1032,7 +1033,7 @@ fn arc_geometry(side: u32) -> &'static Geometry {
     })
 }
 
-/// A point on Fledge's arc at tick `at` (fractional), `radius` out.
+/// A point on Thaw's arc at tick `at` (fractional), `radius` out.
 fn on_arc(at: f32, radius: f32) -> (f32, f32) {
     let angle = (-SPAN / 2.0 + SPAN * at / (TICKS - 1) as f32).to_radians();
     (CENTRE + radius * angle.sin(), CENTRE - radius * angle.cos())
@@ -1045,7 +1046,7 @@ fn unlit(c: Color) -> bool {
     u.alpha() < 8 || [u.red(), u.green(), u.blue()] == DIM
 }
 
-/// Fledge's ring: one arc on a faint track, each tick's slice in its
+/// Thaw's ring: one arc on a faint track, each tick's slice in its
 /// colour (lit slices glowing), rounded at its ends and where it's lit; a
 /// long tick (the set value) a white knob, a wide one (the temperature now)
 /// a dot. On a Live screen only the slices that changed, and what was
@@ -1976,7 +1977,7 @@ pub fn hint(frame: &mut Vec<u8>, fonts: &Fonts, text: &str) {
     let Some(mut canvas) = panel_canvas(frame) else { return };
     let width = measure(fonts.medium(), 19.0, text, 0.2) + 32.0;
     // Between the cards (their bottoms at 389) and the dots.
-    let (background, foreground) = if fledge() { (SURFACE_CARD, INK) } else { ([36, 38, 42], [230, 233, 238]) };
+    let (background, foreground) = if custom() { (SURFACE_CARD, INK) } else { ([36, 38, 42], [230, 233, 238]) };
     pill(&mut canvas, CENTRE - width / 2.0, 399.0, width, 30.0, colour(background));
     self::text(&mut canvas, fonts.medium(), 19.0, CENTRE, 420.0, text, 0.2, foreground);
     *frame = canvas.pixmap.take();
@@ -1989,8 +1990,8 @@ pub fn dots(canvas: &mut Canvas, count: usize, active: usize, y: f32, fade: f32)
         return;
     }
     let gap = 15.0;
-    if fledge() {
-        // Fledge's: a lozenge where you are among dots.
+    if custom() {
+        // Thaw's: a lozenge where you are among dots.
         let width = gap * (count - 1) as f32 + 14.0;
         let mut x = CENTRE - width / 2.0;
         for i in 0..count {
@@ -2016,7 +2017,7 @@ pub fn chooser_dots(frame: &mut Vec<u8>, count: usize, active: usize) {
     }
     let Some(mut canvas) = panel_canvas(frame) else { return };
     let width = 15.0 * (count - 1) as f32 + 36.0;
-    let background = if fledge() { alpha(SURFACE, 0.94) } else { Color::from_rgba8(0, 0, 0, 150) };
+    let background = if custom() { alpha(SURFACE, 0.94) } else { Color::from_rgba8(0, 0, 0, 150) };
     pill(&mut canvas, CENTRE - width / 2.0, CHOOSER_DOTS_AT - 11.0, width, 22.0, background);
     dots(&mut canvas, count, active, CHOOSER_DOTS_AT, 1.0);
     *frame = canvas.pixmap.take();

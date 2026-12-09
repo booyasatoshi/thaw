@@ -4,13 +4,13 @@
 // integration over the plumage/* websocket commands (panel.py).
 
 // Plumage's documentation, and the page for each of the panel's tabs.
-const DOCS = "https://sysmoon14.github.io/fledge/docs/";
+const DOCS = "/plumage_static/help.html#";
 const DOC_PAGES = {
-  cards: "panel.html#cards",
-  wake: "automations.html#wake-to",
-  glance: "glance.html",
-  notify: "notifications.html",
-  thermostat: "panel.html#thermostat",
+  cards: "cards",
+  wake: "wake",
+  glance: "glance",
+  notify: "notify",
+  thermostat: "thermostat",
 };
 const ICONS = {
   light: "mdi:lightbulb",
@@ -363,11 +363,70 @@ const GLANCE_WHENS = [
 
 // Glance faces as cards (faces.py): their ids in the cards' order, what
 // they're called until named, their icons, and what their actions can be.
-const FACE = "fledge_face.";
-const isFace = (id) => typeof id === "string" && id.startsWith(FACE);
+const FACE = "plumage_face.";
+const isFace = (id) => typeof id === "string" && canonicalCardId(id).startsWith(FACE);
 // The Focus card (protocol 16): no entity, its timer on the Nest.
-const FOCUS = "fledge_focus.focus";
-const isFocus = (id) => id === FOCUS;
+const FOCUS = "plumage_focus.focus";
+const isFocus = (id) => canonicalCardId(id) === FOCUS;
+// Compatibility input only; generation and saved drafts use canonical IDs.
+const LEGACY_CARD_IDS = {
+  face: "fledge_face.",
+  focus: "fledge_focus.focus",
+  own: "climate.fledge_own_card",
+};
+function canonicalCardId(id) {
+  if (typeof id !== "string") return id;
+  if (id.startsWith(LEGACY_CARD_IDS.face)) return FACE + id.slice(LEGACY_CARD_IDS.face.length);
+  if (id === LEGACY_CARD_IDS.focus) return FOCUS;
+  return id;
+}
+function canonicalPictureId(id) {
+  return typeof id === "string" && id.startsWith("battery:")
+    ? "battery:" + canonicalCardId(id.slice("battery:".length))
+    : id;
+}
+function mergeCardSettings(older, current) {
+  if (older && current && typeof older === "object" && typeof current === "object" &&
+      !Array.isArray(older) && !Array.isArray(current)) {
+    const out = Object.assign(Object.create(null), older);
+    for (const [key, value] of Object.entries(current))
+      out[key] = Object.hasOwn(out, key) ? mergeCardSettings(out[key], value) : value;
+    return out;
+  }
+  return current;
+}
+function canonicalIdMap(raw, own = false) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const out = Object.create(null);
+  const mappedId = (id) => own && id === LEGACY_CARD_IDS.own
+    ? OWN_LIMITS : canonicalPictureId(canonicalCardId(id));
+  const keys = Object.keys(raw).sort((a, b) =>
+    Number(mappedId(a) === a) - Number(mappedId(b) === b));
+  for (const key of keys) {
+    const id = mappedId(key);
+    out[id] = Object.hasOwn(out, id) ? mergeCardSettings(out[id], raw[key]) : raw[key];
+  }
+  return out;
+}
+function canonicalGlance(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const out = { ...raw };
+  if (out.battery && Object.hasOwn(out.battery, "picture"))
+    out.battery = { ...out.battery, picture: canonicalPictureId(out.battery.picture) };
+  if (Object.hasOwn(out, "night")) out.night = canonicalGlance(out.night);
+  return out;
+}
+function canonicalOptions(raw) {
+  const out = { ...(raw || {}) };
+  if (Array.isArray(out.entities)) out.entities = out.entities.map(canonicalCardId);
+  if (Object.hasOwn(out, "wake_device")) out.wake_device = canonicalCardId(out.wake_device);
+  for (const key of ["names", "faces", "limits", "rooms", "alarms", "cameras"])
+    if (Object.hasOwn(out, key)) out[key] = canonicalIdMap(out[key], ["limits", "rooms"].includes(key));
+  if (out.faces) out.faces = Object.fromEntries(Object.entries(out.faces).map(([id, face]) => [id, canonicalGlance(face)]));
+  for (const key of ["glance_settings", "glance"])
+    if (Object.hasOwn(out, key)) out[key] = canonicalGlance(out[key]);
+  return out;
+}
 const FOCUS_PROTOCOL = 16;
 // A camera's name left off, the notifications' sound, and Settings locked or
 // hidden (nestlocal ui::PROTOCOL).
@@ -2442,7 +2501,7 @@ function glanceFace(f, g, lines, nest, now) {
 const THERMO = "@thermostat";
 // The Nest's own card among the limits (const.py OWN_LIMITS), and the card
 // protocol that has them (nestlocal ui::PROTOCOL).
-const OWN_LIMITS = "climate.fledge_own_card";
+const OWN_LIMITS = "climate.plumage_own_card";
 const OWN_LIMITS_PROTOCOL = 15;
 // Where Plumage's own build and its check live, among the Nest's entities.
 // Heating's (and hot water's) orange on the status card (screens.rs ON_ORANGE).
@@ -2486,6 +2545,7 @@ const DEVICE_THEMES = {
   plumage: "Porcelain",
   nest: "Nest",
 };
+// Compatibility boundary for theme names reported by older firmware.
 const themeLook = (option) =>
   ({
     aurora: "aurora",
@@ -2741,7 +2801,11 @@ class PlumagePanel extends HTMLElement {
   async _load(keepSelection = false) {
     try {
       const result = await this._hass.callWS({ type: "plumage/thermostats" });
-      this._thermostats = result.thermostats;
+      this._thermostats = result.thermostats.map((t) => ({
+        ...t,
+        options: canonicalOptions(t.options),
+        faces: canonicalOptions({ faces: t.faces }).faces,
+      }));
       this._domains = result.domains;
       if (this._index >= this._thermostats.length) this._index = 0;
       this._reset(keepSelection);
@@ -2756,7 +2820,7 @@ class PlumagePanel extends HTMLElement {
 
   _reset(keepSelection = false) {
     const t = this._current;
-    const options = t?.options || {};
+    const options = canonicalOptions(t?.options);
     const entities = [...(options.entities || [])];
     const order = [...entities];
     order.splice(Math.min(options.thermostat || 0, entities.length), 0, THERMO);
@@ -3403,7 +3467,7 @@ class PlumagePanel extends HTMLElement {
       status = `<span class="pill ${online ? "ok" : "bad"}"><span class="dotlet"></span>${online ? "Online" : "Offline"}${build ? ` · Plumage ${esc(build)}` : ""}</span>`;
     }
     const wake = t?.entities?.wake_screen ? `<button class="btn ghost" data-act="wakenow">Wake screen</button>` : "";
-    const help = `<a class="icon" href="${DOCS}${DOC_PAGES[this._tab] || "panel.html"}" target="_blank" rel="noopener" title="Documentation" aria-label="Documentation for this tab"><ha-icon icon="mdi:help-circle-outline"></ha-icon></a>`;
+    const help = `<a class="icon" href="${DOCS}${DOC_PAGES[this._tab] || "cards"}" target="_blank" rel="noopener" title="Documentation" aria-label="Documentation for this tab"><ha-icon icon="mdi:help-circle-outline"></ha-icon></a>`;
     return `<header class="toolbar">${menu}<h1>Plumage</h1>${picker}<span class="grow"></span>${status}${wake}${help}</header>`;
   }
 

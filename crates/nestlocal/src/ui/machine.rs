@@ -341,7 +341,7 @@ pub enum Setting {
     EarlyOn,
     Sunblock,
     HotWaterSchedule,
-    /// How the screens look: the Nest's own, or Fledge's.
+    /// How the screens look: the Nest's own, or Thaw's.
     Theme,
     /// Automatic display brightness, or a manual percentage.
     Brightness,
@@ -4602,7 +4602,7 @@ mod tests {
             Cards::parse(
                 format!(
                     r#"{{"cards":[
-            {{"kind":"focus","id":"fledge_focus","name":"Focus"{extra}}},
+            {{"kind":"focus","id":"plumage_focus","name":"Focus"{extra}}},
             {{"kind":"media","id":"media_player.speaker","name":"Speaker","state":"playing","volume":30}}],
             "card_idle":20}}"#
                 )
@@ -4743,10 +4743,10 @@ mod tests {
         let mut rig = Rig::with(
             Cards::parse(
                 br#"{"cards":[
-            {"kind":"face","id":"fledge_face.a1","name":"Clock","glance":{"layout":"clock"},
+            {"kind":"face","id":"plumage_face.a1","name":"Clock","glance":{"layout":"clock"},
              "actions":[{"id":"scene.movie","name":"Movie Night","kind":"run"},
                         {"id":"light.hall","name":"Hall","kind":"switch","on":false}],"hold":1},
-            {"kind":"face","id":"fledge_face.b2","name":"Weather","glance":{"layout":"weather"}}],"wake":0}"#,
+            {"kind":"face","id":"plumage_face.b2","name":"Weather","glance":{"layout":"weather"}}],"wake":0}"#,
             )
             .unwrap(),
         );
@@ -6661,9 +6661,9 @@ mod tests {
             "the display preset chooser"
         );
         rig.rows(1);
-        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Fledge });
-        assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Fledge }], "Fledge's kept");
-        assert_eq!(rig.machine.theme, Theme::Fledge);
+        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Porcelain });
+        assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Porcelain }], "Thaw's kept");
+        assert_eq!(rig.machine.theme, Theme::Porcelain);
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 6 }, "back on its row");
         rig.rows(5);
         assert_eq!(rig.press(), vec![Effect::NestDial(true)]);

@@ -41,7 +41,7 @@ fn badge(fonts: &paint::Fonts, canvas: &mut paint::Canvas, level: Option<u8>) {
     let text_width = paint::measure(fonts.medium(), 17.0, &label, 0.0);
     let width = 24.0 + 8.0 + text_width + 26.0;
     let left = 240.0 - width / 2.0;
-    let background = if paint::fledge() { paint::SURFACE_CARD } else { [27, 29, 33] };
+    let background = if paint::custom() { paint::SURFACE_CARD } else { [27, 29, 33] };
     paint::pill(canvas, left, 27.0, width, 30.0, paint::colour(background));
     battery(canvas, left + 13.0, 35.0, 24.0, 14.0, level, 1.0, 1.0);
     paint::text_at(canvas, fonts.medium(), 17.0, left + 45.0, 48.0, &label, 0.0, paint::WHITE, 1.0);
@@ -90,7 +90,7 @@ fn battery(
 ) {
     let edge = (height * 0.055).max(1.4);
     let radius = height * 0.16;
-    let background = if paint::fledge() { paint::SURFACE_CARD } else { [27, 29, 33] };
+    let background = if paint::custom() { paint::SURFACE_CARD } else { [27, 29, 33] };
     paint::rounded(canvas, x, y, width, height, radius, paint::colour(paint::GREY));
     paint::rounded(
         canvas,
@@ -183,7 +183,7 @@ mod tests {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.work/portable-power-preview");
         std::fs::create_dir_all(&directory).unwrap();
         for (name, theme) in
-            [("nest", paint::Theme::Nest), ("porcelain", paint::Theme::Fledge), ("aurora", paint::Theme::Aurora)]
+            [("nest", paint::Theme::Nest), ("porcelain", paint::Theme::Porcelain), ("aurora", paint::Theme::Aurora)]
         {
             paint::set_theme(theme);
             for side in [320, 480] {
@@ -225,7 +225,7 @@ mod tests {
             }
         }
         paint::preview_at(480);
-        paint::set_theme(paint::Theme::Fledge);
+        paint::set_theme(paint::Theme::Porcelain);
     }
 
     fn save(path: &std::path::Path, canvas: &paint::Canvas) {

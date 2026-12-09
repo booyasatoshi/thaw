@@ -7,5 +7,6 @@ pub(crate) mod entropy;
 pub(crate) mod logger;
 pub(crate) mod network;
 pub(crate) mod power;
+pub(crate) mod state;
 pub(crate) mod thread_sleep;
 pub(crate) mod wake;

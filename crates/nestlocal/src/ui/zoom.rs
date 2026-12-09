@@ -1,10 +1,10 @@
 //! The cards zoomed out while the ring moves between them: the per-pixel
-//! work is fledge-pixels' (built for speed), the choices for this unit here.
+//! work is thaw-pixels' (built for speed), the choices for this unit here.
 
 pub use thaw_pixels::zoom::reach;
 
 fn appearance() {
-    let style = super::paint::fledge().then_some(thaw_pixels::zoom::Appearance {
+    let style = super::paint::custom().then_some(thaw_pixels::zoom::Appearance {
         backdrop: super::paint::face_colour(),
         edge: super::paint::ui_colour(super::paint::BORDER),
         light: true,
@@ -43,6 +43,6 @@ pub fn focus(out: &mut [u8], at: f32, z: f32, accent: Option<[u8; 3]>) {
         at,
         z,
         accent.map(super::paint::ui_colour),
-        !super::paint::fledge() && crate::device::current().generation != 2,
+        !super::paint::custom() && crate::device::current().generation != 2,
     );
 }

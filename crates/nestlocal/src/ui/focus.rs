@@ -1,6 +1,6 @@
 //! The Focus card's timer: Pomodoro blocks of focus and breaks, and busy,
 //! open-ended. It runs on the Nest, by the wall clock, and is kept on disk
-//! (FOCUS), so a block carries on through a restart of nestlocal or Home
+//! so a block carries on through a restart of nestlocal or Home
 //! Assistant. Home Assistant follows it on <base>/focus and drives it with
 //! <base>/set/focus; the card shows it and its ring and button work it.
 //!
@@ -11,9 +11,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-/// Where the timer is kept between starts.
-pub const FOCUS: &str = "/media/data/fledge-focus";
 
 /// The lengths a focus block can be given, in minutes, and how the ring
 /// steps them while it's ready.
@@ -188,14 +185,18 @@ impl Default for Focus {
 impl Focus {
     /// The timer as kept, or a fresh one.
     pub fn load() -> Focus {
-        std::fs::read(FOCUS).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+        std::fs::read(crate::system::state::FOCUS.path())
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self) {
         let Ok(data) = serde_json::to_vec(self) else { return };
-        let temp = format!("{FOCUS}.new");
-        if let Err(e) = std::fs::write(&temp, data).and_then(|()| std::fs::rename(&temp, FOCUS)) {
-            crate::logf!("ui: {FOCUS}: {e}");
+        let path = crate::system::state::FOCUS.path();
+        let temp = format!("{path}.new");
+        if let Err(e) = std::fs::write(&temp, data).and_then(|()| std::fs::rename(&temp, path)) {
+            crate::logf!("ui: {path}: {e}");
         }
     }
 

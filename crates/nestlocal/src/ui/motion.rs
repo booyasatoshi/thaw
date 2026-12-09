@@ -85,7 +85,7 @@ pub enum Kind {
 
 impl Kind {
     pub fn length(self) -> Duration {
-        if super::paint::fledge() {
+        if super::paint::custom() {
             return match self {
                 Kind::Cut => Duration::ZERO,
                 Kind::Fade => Duration::from_millis(240),
@@ -112,7 +112,7 @@ const DROP: f32 = 96.0;
 /// The frame `t` (0 to 1, in time) of the way from `from` to `to`, into `out`.
 pub fn frame(kind: Kind, from: &[u8], to: &[u8], t: f32, out: &mut [u8]) {
     let t = t.clamp(0.0, 1.0);
-    let e = if super::paint::fledge() { bezier(0.22, 1.0, 0.36, 1.0, t) } else { curve(t) };
+    let e = if super::paint::custom() { bezier(0.22, 1.0, 0.36, 1.0, t) } else { curve(t) };
     let side = side_of(out);
     let (row, drop) = (side * 4, DROP * per_unit(side));
     match kind {
@@ -171,7 +171,7 @@ fn row_at(frame: &[u8], r: f32) -> Option<&[u8]> {
 
 /// `a` (or black) and `b` (or black) mixed, `b` at `e`.
 fn surface_pixel() -> [u8; 4] {
-    if super::paint::fledge() {
+    if super::paint::custom() {
         let [r, g, b] = super::paint::face_colour();
         [b, g, r, 0xff]
     } else {
@@ -213,7 +213,7 @@ fn mix(a: &[u8], b: &[u8], w: u32, out: &mut [u8]) {
 /// `a` darkened to `w` of 256.
 fn scale(a: &[u8], w: u32, out: &mut [u8]) {
     let w = w.min(256);
-    if super::paint::fledge() {
+    if super::paint::custom() {
         let background = surface_pixel();
         for (o, a) in out.as_chunks_mut::<4>().0.iter_mut().zip(a.as_chunks::<4>().0) {
             for c in 0..3 {
@@ -236,7 +236,7 @@ fn scale(a: &[u8], w: u32, out: &mut [u8]) {
 fn fade_over(out: &mut [u8], over: &[u8], come: f32, away: f32) {
     let under = ((come * (1.0 - away)) * 256.0).round() as u32;
     let top = (away * 256.0).round() as u32;
-    if super::paint::fledge() {
+    if super::paint::custom() {
         let background = surface_pixel();
         let remaining = 256u32.saturating_sub(under + top);
         for (o, a) in out.as_chunks_mut::<4>().0.iter_mut().zip(over.as_chunks::<4>().0) {
@@ -329,7 +329,7 @@ const PRESS_LIFT: f32 = 26.0;
 
 /// `frame` with `pressed` lit a little towards white.
 pub fn press(frame: &mut [u8], pressed: Pressed) {
-    let target = if super::paint::fledge() {
+    let target = if super::paint::custom() {
         let [r, g, b] = super::paint::ui_colour(super::paint::ACCENT_LIGHT);
         [b, g, r]
     } else {

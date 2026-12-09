@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from . import artwork, cards, faces, focus, glance
+from . import artwork, cards, faces, focus, glance, ids
 from .config_flow import options_from, thermostats
 from .const import (
     CONF_ALARMS,
@@ -116,16 +116,21 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_glance_try)
 
 
+async def async_static(hass: HomeAssistant) -> None:
+    """Make the panel and its help available before a thermostat is selected."""
+    if hass.http is not None and not hass.data.get(_STATIC):
+        await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(FRONTEND), cache_headers=False)])
+        hass.data[_STATIC] = True
+
+
 async def async_show(hass: HomeAssistant, version: str) -> None:
     """The sidebar entry and the schedule cards, while any thermostat is
     set up. The cards' module loads on every page, as a card's resource
     would, without touching the dashboards' own resources."""
     if hass.http is None:
         return
-    version = f"{version}-artwork-1"
-    if not hass.data.get(_STATIC):
-        hass.data[_STATIC] = True
-        await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(FRONTEND), cache_headers=False)])
+    version = f"{version}-artwork-1-ids-1"
+    await async_static(hass)
     if not hass.data.get(_CARDS) and frontend.DATA_EXTRA_MODULE_URL in hass.data:
         hass.data[_CARDS] = f"{STATIC_URL}/{CARDS_JS}?v={version}"
         frontend.add_extra_js_url(hass, hass.data[_CARDS])
@@ -161,6 +166,7 @@ def _thermostat(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     own = er.async_entries_for_device(registry, device.id) if device else []
     mine = er.async_entries_for_config_entry(registry, entry.entry_id)
     running = getattr(entry, "runtime_data", None) if entry.state is ConfigEntryState.LOADED else None
+    options = ids.options(entry.options)
 
     def first(domain: str) -> str | None:
         return next((e.entity_id for e in own if e.domain == domain), None)
@@ -170,7 +176,7 @@ def _thermostat(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "title": entry.title,
         "serial": serial,
         "loaded": running is not None,
-        "options": dict(entry.options),
+        "options": options,
         "device_id": device.id if device else None,
         "name": (device.name_by_user or device.name) if device else None,
         "name_by_user": device.name_by_user if device else None,
@@ -196,20 +202,20 @@ def _thermostat(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         # build that has it.
         "room_sensor_switch": option_switch(hass, serial),
         "needs": needs(
-            entry.options.get(CONF_ENTITIES),
-            entry.options.get(CONF_SHOW_THERMOSTAT, True),
-            FAR_GLANCE in presence(entry.options)[:2] and glance.customised(entry.options.get(CONF_GLANCE_SETTINGS)),
-            cards.limits_level(entry.options.get(CONF_LIMITS)),
-            wants_lock(entry.options),
-            wants_rooms(entry.options),
+            options.get(CONF_ENTITIES),
+            options.get(CONF_SHOW_THERMOSTAT, True),
+            FAR_GLANCE in presence(options)[:2] and glance.customised(options.get(CONF_GLANCE_SETTINGS)),
+            cards.limits_level(options.get(CONF_LIMITS)),
+            wants_lock(options),
+            wants_rooms(options),
         ),
         # The glance's settings, defaults filled in, and whether it's night now.
-        "glance": glance.settings(entry.options.get(CONF_GLANCE_SETTINGS)),
+        "glance": glance.settings(options.get(CONF_GLANCE_SETTINGS)),
         # The glance faces among the cards, by id, defaults filled in.
-        "faces": faces.kept(entry.options.get(CONF_FACES), list(entry.options.get(CONF_ENTITIES, []))),
+        "faces": faces.kept(options.get(CONF_FACES), list(options.get(CONF_ENTITIES, []))),
         # The Focus card's settings, defaults filled in (whether or not it's
         # among the cards), and its timer as the Nest last said.
-        "focus": focus.settings(entry.options.get(CONF_FOCUS)),
+        "focus": focus.settings(options.get(CONF_FOCUS)),
         "focus_state": running.focus_feed.state if running else None,
         "night": running.night if running else False,
         # The Nest's Act as a thermostat switch (protocol 10), and whether it is.
@@ -266,6 +272,7 @@ def ws_thermostats(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 def ws_preview(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The cards as the thermostat would get them now, by entity: what the
     panel draws. Entities Home Assistant doesn't know have none."""
+    msg = ids.options(msg)
     get = hass.states.get
     names = {k: v.strip()[:NAME_LENGTH] for k, v in msg["names"].items() if v.strip()}
     entry = hass.config_entries.async_get_entry(msg["entry_id"]) if msg.get("entry_id") else None
@@ -403,6 +410,7 @@ def _face_preview(
 def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """A thermostat's cards and wake, as the options flow would save them,
     the cards' names, and where the thermostat's own card goes."""
+    msg = ids.options(msg)
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     if entry is None or entry.domain != DOMAIN:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such thermostat")
@@ -538,6 +546,7 @@ def ws_glance_preview(hass: HomeAssistant, connection: websocket_api.ActiveConne
     """The glance as the Nest would get it now from the panel's settings
     (unsaved), each line in words for the preview, and whether it's night
     by those settings."""
+    msg = ids.options(msg)
     running = _running(hass, connection, msg)
     if running is None:
         return
@@ -574,6 +583,7 @@ def ws_glance_preview(hass: HomeAssistant, connection: websocket_api.ActiveConne
 @websocket_api.async_response
 async def ws_glance_try(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Shows the panel's glance (unsaved) on the Nest for 20 seconds."""
+    msg = ids.options(msg)
     running = _running(hass, connection, msg)
     if running is None:
         return
