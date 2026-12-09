@@ -490,10 +490,9 @@ impl Cards {
         self.thermostat.unwrap_or(0)
     }
 
-    /// Whether Home Assistant said what someone across the room or close
-    /// brings (protocol 6 on).
+    /// Presence has defaults even before Home Assistant provides a policy.
     pub fn has_presence(&self) -> bool {
-        self.presence.is_some()
+        true
     }
 
     /// What someone across the room brings: the glance if Home Assistant
@@ -506,12 +505,12 @@ impl Cards {
         }
     }
 
-    /// What someone coming up to it brings: nothing more, unless it says.
+    /// Coming close wakes the controls unless explicitly configured otherwise.
     pub fn near(&self) -> Near {
         match self.presence.as_ref().and_then(|p| p.near) {
             Some(Near::Glance) if self.glance.is_none() => Near::Wake,
             Some(near) => near,
-            None => Near::None,
+            None => Near::Wake,
         }
     }
 
@@ -2281,8 +2280,8 @@ mod tests {
         assert_eq!(cards.wake(), Wake::Chooser, "the chooser by default");
         assert_eq!(
             (cards.far(), cards.near(), cards.card_idle()),
-            (Far::Wake, Near::None, None),
-            "as before protocol 6"
+            (Far::Wake, Near::Wake, None),
+            "walk-up wakes by default"
         );
         assert_eq!(cards.thermostat_name(), None, "\"Thermostat\" before protocol 7");
         let named = Cards::parse(br#"{"cards":[],"thermostat_name":" Hallway "}"#).unwrap();

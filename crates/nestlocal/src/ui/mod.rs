@@ -138,6 +138,9 @@ pub fn sensed(sensor: crate::ui::Sensor) {
 
 #[derive(Default)]
 pub struct Ui {
+    /// Only the specifically identified attach-base warning may yield to
+    /// configured controller cards when a real sensor sees someone.
+    detached_base: std::sync::atomic::AtomicBool,
     /// Home Assistant's cards and a count of their changes.
     cards: Mutex<(u64, Cards)>,
     /// Each light's colour as last reported, for while it's off (Cards::keep_colours).
@@ -177,10 +180,21 @@ impl Ui {
         Ok(())
     }
 
-    /// Whether Home Assistant's cards say what someone across the room or
-    /// close brings: then Fledge, not the Nest, decides (keep_farsight).
+    /// Presence defaults are active even without an explicit Home Assistant policy.
     pub fn has_presence(&self) -> bool {
         self.cards.lock().unwrap().1.has_presence()
+    }
+
+    pub fn has_active_cards(&self) -> bool {
+        !self.cards.lock().unwrap().1.cards.is_empty()
+    }
+
+    pub fn set_detached_base(&self, detached: bool) {
+        self.detached_base.store(detached, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn detached_base(&self) -> bool {
+        self.detached_base.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Takes a media player's album art (<base>/set/art/<entity id>): a
@@ -1102,6 +1116,7 @@ impl Runtime {
                 self.nest_alerts = nest_alerts;
                 self.machine.nest_alert(now, &mut effects);
             }
+            self.machine.set_detached_base(self.ui.detached_base());
             let seen = (
                 SEEN_FAR.load(std::sync::atomic::Ordering::Relaxed),
                 SEEN_NEAR.load(std::sync::atomic::Ordering::Relaxed),

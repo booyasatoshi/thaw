@@ -769,6 +769,9 @@ pub struct Machine {
     /// nlclient's Settings opened from the cards: on its dial again, the
     /// cards (SettingsDone), not the thermostat.
     pub settings_open: bool,
+    /// A positively identified attach-base warning may yield to controller
+    /// presence. Other native screens and alerts retain their normal priority.
+    detached_base: bool,
     /// Whether the display was lit at the last tick: lighting by itself
     /// (someone coming near) wakes to the cards as a turn would.
     was_lit: Option<bool>,
@@ -877,6 +880,7 @@ impl Machine {
             ran: None,
             pictured: None,
             settings_open: false,
+            detached_base: false,
             nest: None,
             nest_dial: false,
             set_at: None,
@@ -1327,16 +1331,40 @@ impl Machine {
     /// shows what Home Assistant asked for, lit if dark; the cards stay
     /// while someone is close.
     pub fn sensed(&mut self, sensor: Sensor, now: Instant, lit: bool, out: &mut Vec<Effect>) {
+        if self.mode == Mode::Native {
+            let shows = match sensor {
+                Sensor::Motion => self.cards.far() != Far::Dark,
+                Sensor::Near => self.cards.near() != Near::None,
+            };
+            if !self.detached_base
+                || !shows
+                || self.cards.cards.is_empty()
+                || self.settings_open
+                || self.alert.is_some()
+                || self.alarm_urgent()
+            {
+                return;
+            }
+            self.go(Mode::Home, out);
+        }
         match sensor {
             Sensor::Motion => {
-                if lit
-                    && self.mode == Mode::Home
-                    && self.turn == 0
-                    && self.holds_screen()
-                    && self.cards.far() == Far::Glance
-                {
-                    self.last_input = now;
+                if self.mode != Mode::Home || self.turn != 0 {
+                    return;
+                }
+                let far = self.cards.far();
+                if far == Far::Dark {
+                    return;
+                }
+                if !lit {
+                    out.push(Effect::WakeDisplay);
+                    self.lighting = Some(now + LIGHTING);
+                }
+                self.last_input = now;
+                if far == Far::Glance {
                     self.go(Mode::Glance, out);
+                } else {
+                    self.wake(out);
                 }
                 return;
             }
@@ -1360,6 +1388,12 @@ impl Machine {
             logf!("ui: someone close: waking");
             self.wake(out);
         }
+    }
+
+    /// The runtime identifies this exact native warning from its telemetry;
+    /// an arbitrary Native screen must never be treated as a detached base.
+    pub fn set_detached_base(&mut self, detached: bool) {
+        self.detached_base = detached;
     }
 
     /// Where the cards go, left alone: the glance, if Home Assistant shows
@@ -1422,6 +1456,7 @@ impl Machine {
     /// The Nest shows one of its alerts (its log said so): its screen and
     /// ring until it's done, as Nest's own dial is.
     pub fn nest_alert(&mut self, now: Instant, out: &mut Vec<Effect>) {
+        self.detached_base = false;
         if matches!(self.mode, Mode::Idle | Mode::Native) {
             return;
         }
@@ -5925,8 +5960,8 @@ mod tests {
         let mut out = vec![];
         rig.machine.sensed(Sensor::Motion, rig.now, false, &mut out);
         assert!(
-            out.is_empty() && rig.machine.mode == Mode::Home,
-            "the PIR alone lights nothing: nlclient's Farsight does"
+            out.contains(&Effect::WakeDisplay) && rig.machine.mode == Mode::Glance,
+            "a live PIR detection lights the configured glance directly"
         );
         rig.lit = true;
         rig.tick();
@@ -5951,7 +5986,7 @@ mod tests {
         assert_eq!(rig.machine.mode, Mode::Home);
         let mut out = vec![];
         rig.machine.sensed(Sensor::Motion, rig.now, false, &mut out);
-        assert_eq!(rig.machine.mode, Mode::Home, "dark: nlclient's Farsight lights it, and the glance shows then");
+        assert_eq!(rig.machine.mode, Mode::Glance, "a live PIR detection wakes a dark screen directly");
         rig.machine.sensed(Sensor::Motion, rig.now, true, &mut out);
         assert_eq!(rig.machine.mode, Mode::Glance, "lit and black: the glance");
         let (mut rig, _) = holding(presence("dark", "wake"));

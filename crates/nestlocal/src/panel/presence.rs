@@ -8,24 +8,26 @@ use std::time::Duration;
 
 use crate::ui::{self, Sensor};
 
-/// Follow only new diagnostic lines; the event log's buffered detections may
-/// describe activity from before the unit slept and must not wake the panel.
+/// Follow new diagnostic lines. A bounded initial tail restores only the last
+/// alert's detached status; historical detections must not wake the panel.
 pub fn start(ui: Arc<ui::Ui>) {
     tokio::spawn(async move {
         let path = PathBuf::from("/media/log/nlclient");
         let mut position = None;
+        let mut detached = false;
+        let mut alert_seen = false;
         loop {
             tokio::time::sleep(Duration::from_millis(300)).await;
+            ui.set_detached_base(detached && ui.has_active_cards() && ui.has_presence());
             let Ok(metadata) = std::fs::metadata(&path) else { continue };
+            let initial = position.is_none();
             let (inode, at) = match position {
                 Some((inode, at)) if inode == metadata.ino() && at <= metadata.len() => (inode, at),
                 Some(_) => (metadata.ino(), 0),
-                None => {
-                    position = Some((metadata.ino(), metadata.len()));
-                    continue;
-                }
+                None => (metadata.ino(), metadata.len().saturating_sub(65536)),
             };
             if at == metadata.len() {
+                position = Some((inode, at));
                 continue;
             }
             // Bound work and memory when a burst of logs arrived while asleep.
@@ -44,11 +46,23 @@ pub fn start(ui: Arc<ui::Ui>) {
             };
             position = Some((inode, offset + last as u64 + 1));
             let text = String::from_utf8_lossy(&bytes[..=last]);
-            for line in text.lines().skip(usize::from(offset != at)) {
-                if line.contains("alert manager: showing alert:") {
-                    ui::nest_alert();
+            for line in text.lines().skip(usize::from(offset != at || (initial && offset != 0))) {
+                let panel = ui.has_active_cards() && ui.has_presence();
+                if !alert_seen && line.trim_end().ends_with("backplate: backplate not connected") {
+                    detached = true;
+                    ui.set_detached_base(panel);
                 }
-                if ui.has_presence() {
+                if line.contains("alert manager: showing alert:") {
+                    alert_seen = true;
+                    detached = detached_base_alert(line);
+                    ui.set_detached_base(panel && detached);
+                    if !initial && (!panel || !detached) {
+                        ui::nest_alert();
+                    }
+                }
+                // Startup reads only the last alert's detached status. Old
+                // sensor detections and alerts must not wake or take the panel.
+                if !initial && ui.has_presence() {
                     if let Some(sensor) = sensed(line) {
                         ui::sensed(sensor);
                     }
@@ -58,13 +72,37 @@ pub fn start(ui: Arc<ui::Ui>) {
     });
 }
 
+/// A detached controller can keep its cards while native sensing runs. The
+/// shared BackplateConnectionsAlert class also shows power and wiring faults,
+/// so its class name alone must never suppress an alert.
+fn detached_base_alert(line: &str) -> bool {
+    let Some((_, alert)) = line.split_once("alert manager: showing alert:") else { return false };
+    let alert = alert.trim().trim_matches(['\'', '"']);
+    if matches!(
+        alert,
+        "To use the thermostat, attach the display to its base."
+            | "Please attach the display to its base"
+            | "Please remove the thermostat from its base, then reattach it."
+    ) {
+        return true;
+    }
+    alert
+        .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.'))
+        .any(|identifier| {
+            matches!(
+                identifier,
+                "backplateconnectionsalert.pleaseattach.aw" | "backplateconnectionsalert.pleasereattach.aw"
+            )
+        })
+}
+
 fn sensed(line: &str) -> Option<Sensor> {
     let (_, message) = line.split_once("backplate controller: ")?;
     if message.starts_with("publishing pir msg true") {
         return Some(Sensor::Motion);
     }
     if let Some(value) = message.strip_prefix("publishing near pir msg ") {
-        let level = value.split_ascii_whitespace().next()?.parse::<u32>().ok()?;
+        let level = value.split_ascii_whitespace().next()?.trim_end_matches(',').parse::<u32>().ok()?;
         return (level > 0).then_some(Sensor::Near);
     }
     if message.starts_with("publishing tp - ") {

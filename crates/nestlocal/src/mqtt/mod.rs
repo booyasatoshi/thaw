@@ -474,6 +474,9 @@ impl Bridge {
         self.publish_raw(o);
         self.mqtt.state_due.notify_one();
         self.mqtt.boost_check.notify_one();
+        if o.key == format!("device.{}", self.serial) {
+            self.keep_farsight();
+        }
     }
 
     fn publish_raw(&self, o: &Object) {
@@ -625,8 +628,10 @@ impl Bridge {
             return;
         }
         if let Some(result) = self.panel.receive(name, payload) {
-            if let Err(error) = result {
-                logf!("panel: {name}: {error}");
+            match result {
+                Ok(()) if name == "ui" => self.keep_farsight(),
+                Err(error) => logf!("panel: {name}: {error}"),
+                _ => {}
             }
             return;
         }
@@ -681,3 +686,71 @@ fn boost_stepped(dev: &Fields, seen: &mut Option<Option<i64>>) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod presence_tests {
+    use super::*;
+    use crate::fields;
+    use crate::thermostat::bridge::tests::test_bridge;
+
+    const PRESENCE: &[u8] = br#"{"cards":[],"presence":{"far":"glance","near":"wake"},"glance":{}}"#;
+
+    fn disabled() -> Fields {
+        fields! {"farsight_screen" => "none", "should_wake_on_approach" => false,
+        "temperature_scale" => "F", "click_sound" => "off"}
+    }
+
+    #[test]
+    fn configuring_panel_presence_enables_native_detection_and_preserves_other_preferences() {
+        let bridge = test_bridge();
+        let original = disabled();
+        bridge.store.merge("device.S", &original, 0, 0, true);
+        bridge.command("nestlocal/S/set/ui", PRESENCE);
+        assert_eq!(bridge.store.get("device.S").unwrap().value, original, "panel is opt-in");
+        bridge.panel.enable();
+        let expected = fields! {"farsight_screen" => "target_temp", "should_wake_on_approach" => true,
+        "temperature_scale" => "F", "click_sound" => "off"};
+        bridge.command("nestlocal/S/set/ui", br#"{"cards":[]}"#);
+        assert_eq!(bridge.store.get("device.S").unwrap().value, expected, "native presence is enabled by default");
+        bridge.command("nestlocal/S/set/ui", PRESENCE);
+        let device = bridge.store.get("device.S").unwrap();
+        assert_eq!(device.value, expected);
+        bridge.command("nestlocal/S/set/ui", PRESENCE);
+        assert_eq!(bridge.store.get("device.S").unwrap().revision, device.revision, "already enabled is not rewritten");
+    }
+
+    #[test]
+    fn late_device_buckets_and_native_changes_reapply_only_the_active_presence_policy() {
+        let bridge = test_bridge();
+        bridge.panel.enable();
+        let watched = Arc::downgrade(&bridge);
+        bridge.store.watch(move |object| {
+            if let Some(bridge) = watched.upgrade() {
+                bridge.changed(object);
+            }
+        });
+        bridge.command("nestlocal/S/set/ui", PRESENCE);
+        assert!(bridge.store.get("device.S").is_none(), "do not invent a device before it reports");
+        bridge.store.merge("device.S", &disabled(), 0, 0, true);
+        let enabled = bridge.store.get("device.S").unwrap().value;
+        assert_eq!(enabled["farsight_screen"], "target_temp");
+        assert_eq!(enabled["should_wake_on_approach"], true);
+        bridge.store.merge("device.S", &disabled(), 0, 0, true);
+        assert_eq!(bridge.store.get("device.S").unwrap().value, enabled, "native disable is repaired");
+        bridge.store.merge("device.OTHER", &disabled(), 0, 0, true);
+        assert_eq!(bridge.store.get("device.OTHER").unwrap().value, disabled(), "another unit is untouched");
+        bridge.command("nestlocal/S/set/ui", br#"{"cards":[]}"#);
+        bridge.store.merge("device.S", &disabled(), 0, 0, true);
+        assert_eq!(bridge.store.get("device.S").unwrap().value, enabled, "native presence defaults remain enabled");
+    }
+
+    #[test]
+    fn malformed_ui_configuration_does_not_reenable_native_detection() {
+        let bridge = test_bridge();
+        bridge.panel.enable();
+        bridge.command("nestlocal/S/set/ui", PRESENCE);
+        bridge.store.merge("device.S", &disabled(), 0, 0, true);
+        bridge.command("nestlocal/S/set/ui", b"{");
+        assert_eq!(bridge.store.get("device.S").unwrap().value, disabled());
+    }
+}
