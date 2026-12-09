@@ -280,6 +280,11 @@ impl Watch {
         self.set_reading(Reading { external, ..self.reading() });
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_battery(&self, battery: Battery) {
+        self.set_reading(Reading { battery, ..self.reading() });
+    }
+
     fn set_reading(&self, reading: Reading) {
         let changed = {
             let mut current = self.reading.lock().unwrap();

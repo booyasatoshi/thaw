@@ -1521,7 +1521,8 @@ mod tests {
         assert_eq!(n.read(1, BASIC, 0x0007), Some(Value::Enum8(0x01)));
         n.bridge.power.set(Some(false));
         assert_eq!(n.read(1, BASIC, 0x0007), Some(Value::Enum8(0x03)));
-        assert_eq!(n.read(1, POWER, 0x0021), Some(Value::U8(100)), "3.7 V is 50 %");
+        n.bridge.power.set_battery(crate::system::power::Battery { level: Some(50), ..Default::default() });
+        assert_eq!(n.read(1, POWER, 0x0021), Some(Value::U8(100)), "shared estimate is 50 %");
         let reported = n.reported();
         assert!(reported.contains(&(1, BASIC, &[0x0007][..])));
         assert!(reported.contains(&(1, POWER, &[0x0020, 0x0021][..])));
@@ -1558,7 +1559,8 @@ mod tests {
         assert_eq!(n.read(1, HUMIDITY, 0x0000), Some(Value::U16(4100)));
         assert_eq!(n.read(1, DISPLAY, 0x0000), Some(Value::Enum8(0)));
         assert_eq!(n.read(1, POWER, 0x0020), Some(Value::U8(39)));
-        assert_eq!(n.read(1, POWER, 0x0021), Some(Value::U8(200)), "3.92 V is full");
+        n.bridge.power.set_battery(crate::system::power::Battery { level: Some(100), ..Default::default() });
+        assert_eq!(n.read(1, POWER, 0x0021), Some(Value::U8(200)), "shared reading is full");
         assert_eq!(n.read(2, TEMPERATURE, 0x0000), Some(Value::I16(2200)));
         assert_eq!(n.read(10, BINARY_OUTPUT, 0x0055), Some(Value::Bool(false)));
         assert!(n.attributes(3, ANALOG_OUTPUT).is_none()); // no fan

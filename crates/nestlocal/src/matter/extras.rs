@@ -1940,16 +1940,23 @@ mod tests {
 
     #[test]
     fn battery_status_and_charge_follow_outside_power() {
+        use crate::system::power::Battery as BatteryReading;
         use power_source::BatChargeStateEnum::{IsAtFullCharge, IsCharging, IsNotCharging, Unknown};
         use power_source::PowerSourceStatusEnum::{Active, Standby};
-        for (volts, external, status, charge, half_percent) in [
-            (3.92, Some(true), Standby, IsAtFullCharge, 200),
-            (3.7, Some(true), Standby, IsCharging, 100),
-            (3.7, Some(false), Active, IsNotCharging, 100),
-            (3.7, None, Active, Unknown, 100),
+        for (volts, external, full, charging, status, charge, half_percent) in [
+            (3.92, Some(true), Some(true), Some(false), Standby, IsAtFullCharge, 200),
+            (3.7, Some(true), Some(false), Some(true), Standby, IsCharging, 100),
+            (3.7, Some(false), Some(false), Some(false), Active, IsNotCharging, 100),
+            (3.7, None, None, None, Active, Unknown, 100),
         ] {
             let unit = nest(fields! {"battery_level" => volts}, fields! {});
             unit.bridge.power.set(external);
+            unit.bridge.power.set_battery(BatteryReading {
+                level: Some(half_percent / 2),
+                full,
+                charging,
+                ..Default::default()
+            });
             let battery = Battery { dataver: Dataver::new(0), nest: unit };
             assert_eq!(battery.status(ctx(3)).unwrap(), status, "{volts} {external:?}");
             assert_eq!(battery.bat_charge_state(ctx(3)).unwrap(), charge, "{volts} {external:?}");
@@ -1960,19 +1967,24 @@ mod tests {
     }
 
     #[test]
-    fn battery_charge_level_by_voltage() {
+    fn battery_charge_level_from_shared_estimate() {
+        use crate::system::power::Battery as BatteryReading;
         use power_source::BatChargeLevelEnum::{Critical, Warning, OK};
         for (volts, want) in [
             (Some(3.2), Critical),
             (Some(3.499), Critical),
-            (Some(3.5), Warning),
+            (Some(3.5), Critical),
             (Some(3.599), Warning),
-            (Some(3.6), OK),
+            (Some(3.6), Warning),
             (Some(3.95), OK),
             (None, OK),
         ] {
             let dev = volts.map_or_else(Fields::new, |v| fields! {"battery_level" => v});
-            let battery = Battery { dataver: Dataver::new(0), nest: nest(dev, fields! {}) };
+            let unit = nest(dev, fields! {});
+            unit.bridge
+                .power
+                .set_battery(BatteryReading { level: volts.map(crate::system::power::percent), ..Default::default() });
+            let battery = Battery { dataver: Dataver::new(0), nest: unit };
             assert_eq!(battery.bat_charge_level(ctx(3)).unwrap(), want, "{volts:?}");
         }
     }
