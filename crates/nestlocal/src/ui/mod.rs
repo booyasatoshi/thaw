@@ -2185,6 +2185,7 @@ impl Runtime {
                 Some(Card::Media(c)) => Some(ring_fraction(*value, c.volume_ends())),
                 _ => None,
             },
+            Mode::BrightnessSet { value } => Some(ring_fraction(*value, [1, 100])),
             Mode::LightWarmth { slot, light, value } => match card(*slot) {
                 Some(Card::Lights(c)) => {
                     let [low, high] = c.lights.get(*light)?.kelvins.unwrap_or([2000, 6500]);
@@ -2728,6 +2729,11 @@ impl Runtime {
                 Screen::SettingSet { setting: *setting, nest: machine.nest.as_ref()?, value: *value }
             }
             Mode::ThemePick { fledge, aurora } => Screen::ThemePick { fledge: *fledge, aurora: *aurora },
+            Mode::BrightnessPick { automatic } => Screen::BrightnessPick {
+                automatic: *automatic,
+                percent: machine.nest.as_ref().and_then(|n| n.screen_brightness).unwrap_or(66).clamp(1, 100),
+            },
+            Mode::BrightnessSet { value } => Screen::BrightnessSet { value: *value },
             _ => return None,
         })
     }
@@ -3175,6 +3181,7 @@ fn sweep_key(mode: &Mode) -> Option<SweepKey> {
         Mode::Dial { of: Dial::Card(slot), .. } => Some((2, slot, 0)),
         Mode::Dial { of: Dial::Nest, .. } => Some((6, 0, 0)),
         Mode::SettingSet { setting, .. } => Some((7, setting as usize, 0)),
+        Mode::BrightnessSet { .. } => Some((9, 0, 0)),
         _ => None,
     }
 }
@@ -3189,7 +3196,7 @@ fn number(mode: &Mode) -> Option<f64> {
                 0.0
             }
         }
-        Mode::Volume { value, .. } | Mode::CoverSet { value, .. } => value as f64,
+        Mode::Volume { value, .. } | Mode::CoverSet { value, .. } | Mode::BrightnessSet { value } => value as f64,
         _ => return None,
     })
 }
@@ -3201,6 +3208,7 @@ fn with_number(mode: Mode, at: f64) -> Mode {
         Mode::LightDim { slot, light, .. } => Mode::LightDim { slot, light, on: true, value: percent },
         Mode::Volume { slot, .. } => Mode::Volume { slot, value: percent },
         Mode::CoverSet { slot, .. } => Mode::CoverSet { slot, value: percent },
+        Mode::BrightnessSet { .. } => Mode::BrightnessSet { value: percent.clamp(1, 100) },
         other => other,
     }
 }
@@ -3245,6 +3253,8 @@ fn depth(mode: &Mode, machine: &Machine) -> u8 {
         | Mode::DialList { .. }
         | Mode::SettingSet { .. }
         | Mode::ThemePick { .. }
+        | Mode::BrightnessPick { .. }
+        | Mode::BrightnessSet { .. }
         | Mode::Prompt { .. }
         | Mode::AlarmPad { .. }
         | Mode::AlarmOpen { .. }

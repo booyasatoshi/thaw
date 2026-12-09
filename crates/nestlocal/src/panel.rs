@@ -119,6 +119,13 @@ impl ui::Sender for Bridge {
         // Use the live bridge state, including the selected real or virtual
         // sensor, rather than reconstructing temperature from old Fledge code.
         let mut state = self.state(dev, shared);
+        let (brightness, automatic) = crate::nlclient::brightness::reported(dev, self.brightness.shown());
+        state.insert("screen_brightness".into(), brightness.map_or(Value::Null, Value::from));
+        state.insert("screen_brightness_auto".into(), automatic.into());
+        state.insert(
+            "wifi_ip".into(),
+            crate::system::arp::address("wlan0").map(|address| address.to_string()).unwrap_or_default().into(),
+        );
         for name in ["can_heat", "can_cool"] {
             state.insert(name.into(), truthy(shared.get(name)).into());
         }
@@ -145,6 +152,9 @@ impl ui::Sender for Bridge {
             return;
         }
         self.command(&format!("{}/set/{name}", self.mqtt.base), arg.as_bytes());
+        if matches!(name, "screen_brightness" | "screen_brightness_auto") {
+            self.nudge_nlclient();
+        }
     }
 
     fn nudge_nlclient(&self) {

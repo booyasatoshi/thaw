@@ -30,6 +30,12 @@ require MQTT; the thermostat's Matter and Zigbee interfaces remain available.</p
 confirmed after the display applies it. All 21 built-in device and weather
 images are embedded in the application, so the signed setup bundle updates
 the renderer and its matching artwork together.</p>
+<p>On the thermostat, open <b>Settings → Brightness</b> to choose automatic
+brightness or a manual level. Turn the ring to adjust the manual percentage;
+the backlight changes immediately and the selected level is saved for the next
+startup. An installation with no saved Thaw brightness choice keeps the
+thermostat's existing brightness preference. The settings list also shows the
+Wi-Fi interface's current IPv4 address under <b>Wi-Fi IP</b>.</p>
 <p>To render examples on a development computer without contacting Home
 Assistant or a Nest, run:</p>
 <pre><code>cargo run -p nestlocal -- --render-ui-preview .work/panel-preview</code></pre>

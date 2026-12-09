@@ -193,6 +193,13 @@ pub enum Screen<'a> {
         fledge: bool,
         aurora: bool,
     },
+    BrightnessPick {
+        automatic: bool,
+        percent: u8,
+    },
+    BrightnessSet {
+        value: u8,
+    },
     /// The thermostat off and its ring turned: the Nest's question, and Heat
     /// (Cool), Off and Cancel listed as Settings are, `selected` from 1.
     ModePrompt {
@@ -286,6 +293,7 @@ pub fn draw(fonts: &Fonts, screen: &Screen, sweep: Option<f32>) -> Canvas {
         Screen::NestCard { nest, .. } if nest.asked.is_some() => nest_status(fonts, nest),
         Screen::NestCard { nest, now } => nest_card(fonts, nest, *now),
         Screen::ThemePick { fledge, aurora } => theme_pick(fonts, *fledge, *aurora),
+        Screen::BrightnessPick { automatic, percent } => brightness_pick(fonts, *automatic, *percent),
         Screen::Settings { rows, nest, nest_dial, selected } => {
             settings_list(fonts, rows, *nest, *nest_dial, *selected, Layer::Whole)
         }
@@ -318,6 +326,7 @@ pub fn still(fonts: &Fonts, screen: &Screen) -> Canvas {
             parked(screen),
         ),
         Screen::SettingSet { setting, .. } => setting_still(fonts, *setting),
+        Screen::BrightnessSet { .. } => brightness_still(fonts),
         _ => draw(fonts, screen, None),
     }
 }
@@ -351,6 +360,7 @@ pub fn moving(p: &mut Canvas, fonts: &Fonts, screen: &Screen, sweep: Option<f32>
         Screen::SettingSet { setting, nest, value } => {
             setting_moving(p, live.as_deref_mut(), fonts, *setting, nest, *value, sweep)
         }
+        Screen::BrightnessSet { value } => brightness_moving(p, live.as_deref_mut(), fonts, *value, sweep),
         _ => {}
     }
     if let Some(live) = live {
@@ -413,6 +423,7 @@ fn still_part_key(screen: &Screen) -> Option<String> {
             )
         }
         Screen::SettingSet { setting, .. } => Some(format!("setting {setting:?}")),
+        Screen::BrightnessSet { .. } => Some("brightness".to_owned()),
         _ => None,
     }
 }
@@ -1647,7 +1658,7 @@ fn settings_card(fonts: &Fonts) -> Canvas {
     if paint::fledge() {
         let accent = paint::ACCENT_SECURITY;
         let mut p = paint::face(accent);
-        aurora_header(&mut p, fonts, "FLEDGE", tr!("settings.title"), "mdi:cog", "settings", accent);
+        aurora_header(&mut p, fonts, "THAW", tr!("settings.title"), "mdi:cog", "settings", accent);
         aurora_chip(&mut p, fonts, "PERSONALIZE", accent);
         aurora_value_surface(&mut p, accent);
         let words = wrap(fonts.medium(), 32.0, tr!("settings.summary"), 310.0, 2);
@@ -1737,6 +1748,67 @@ fn theme_pick(fonts: &Fonts, fledge: bool, aurora: bool) -> Canvas {
     let hint = paint::fit(fonts.regular(), 24.0, tr!("settings.theme_hint"), 0.0, 280.0);
     paint::text(&mut p, fonts.regular(), 24.0, HALF, 432.0, &hint, 0.0, GREY);
     p
+}
+
+/// Automatic brightness or a manual dial, keeping the last manual level.
+fn brightness_pick(fonts: &Fonts, automatic: bool, percent: u8) -> Canvas {
+    let mut p = paint::face(BLACK);
+    label(&mut p, fonts, 96.0, tr!("settings.brightness"), WHITE);
+    for (i, (name, symbol)) in [
+        (tr!("settings.brightness_auto"), "mdi:brightness-auto"),
+        (tr!("settings.brightness_manual"), "mdi:brightness-6"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 152.0 + i as f32 * 94.0;
+        let chosen = (i == 0) == automatic;
+        paint::rounded(
+            &mut p,
+            74.0,
+            y,
+            332.0,
+            78.0,
+            28.0,
+            if chosen { colour(paint::select()) } else { alpha(GREY, 0.08) },
+        );
+        icon(&mut p, symbol, "brightness", 113.0, y + 39.0, 30.0, WHITE);
+        paint::text_at(&mut p, fonts.medium(), 30.0, 145.0, y + 49.0, name, 0.0, WHITE, 1.0);
+        if i == 1 {
+            paint::text(&mut p, fonts.regular(), 26.0, 357.0, y + 48.0, &format!("{percent}%"), 0.0, WHITE);
+        }
+    }
+    let hint = paint::fit(fonts.regular(), 24.0, tr!("settings.brightness_hint"), 0.0, 300.0);
+    paint::text(&mut p, fonts.regular(), 24.0, HALF, 398.0, &hint, 0.0, GREY);
+    p
+}
+
+fn brightness_still(fonts: &Fonts) -> Canvas {
+    if paint::fledge() {
+        let accent = paint::ACCENT_LIGHT;
+        let mut p = paint::face(accent);
+        aurora_header(&mut p, fonts, "THAW", tr!("settings.brightness"), "mdi:brightness-6", "brightness", accent);
+        aurora_chip(&mut p, fonts, tr!("settings.brightness_manual"), accent);
+        aurora_value_surface(&mut p, accent);
+        aurora_footer(&mut p, fonts, tr!("hint.press_when_done"));
+        return p;
+    }
+    let mut p = paint::face(BLACK);
+    icon(&mut p, "mdi:brightness-6", "brightness", HALF, 98.0, 40.0, WHITE);
+    label(&mut p, fonts, 150.0, tr!("settings.brightness"), WHITE);
+    line(&mut p, fonts, 366.0, tr!("hint.press_when_done"), GREY);
+    p
+}
+
+fn brightness_moving(p: &mut Canvas, mut live: Option<&mut paint::Live>, fonts: &Fonts, value: u8, sweep: Option<f32>) {
+    let fraction = sweep.unwrap_or((f32::from(value) - 1.0) / 99.0);
+    if paint::fledge() {
+        aurora_rail(p, live.as_deref_mut(), fraction, paint::ACCENT_LIGHT, true);
+    } else {
+        let top = paint::tick_at(fraction);
+        ring_on(p, live.as_deref_mut(), |i| if i <= top { colour(WHITE) } else { colour(DIM) }, &[top]);
+    }
+    big_number_on(p, live, fonts, f64::from(value), false, "%", WHITE);
 }
 
 /// Eco's leaf green, as the Nest shows it.
@@ -2097,12 +2169,35 @@ fn setting_row(setting: Setting, nest: Option<&Nest>, nest_dial: bool) -> (&'sta
             nest.map(|n| if n.fahrenheit { "°F" } else { "°C" }.to_owned()).unwrap_or_default(),
         ),
         Setting::NestDial => ("mdi:thermometer", tr!("settings.nest_dial"), switch(nest_dial)),
-        Setting::Theme => {
-            ("mdi:palette", tr!("settings.theme"), if paint::fledge() { "Fledge" } else { "Nest" }.to_owned())
-        }
+        Setting::Theme => (
+            "mdi:palette",
+            tr!("settings.theme"),
+            if paint::aurora() {
+                "Aurora"
+            } else if paint::fledge() {
+                "Porcelain"
+            } else {
+                "Nest"
+            }
+            .to_owned(),
+        ),
+        Setting::Brightness => (
+            "mdi:brightness-6",
+            tr!("settings.brightness"),
+            if nest.is_none_or(|n| n.screen_brightness_auto) {
+                tr!("settings.brightness_auto").to_owned()
+            } else {
+                format!("{}%", nest.and_then(|n| n.screen_brightness).unwrap_or(66))
+            },
+        ),
+        Setting::WifiAddress => (
+            "mdi:wifi",
+            tr!("settings.wifi_ip"),
+            nest.map(|n| n.wifi_ip.as_str()).filter(|ip| !ip.is_empty()).unwrap_or("—").to_owned(),
+        ),
         Setting::Software => (
             "mdi:update",
-            "Fledge",
+            "Thaw",
             match nest {
                 Some(Nest { update: Some(tag), .. }) => tr!("settings.install", version = tag),
                 // v0.4.9, not a development build's v0.4.9-1-g42707b2-dirty.
@@ -2141,13 +2236,14 @@ fn settings_list(
             GREY
         };
         icon(&mut p, icon_name, "setting", x + 34.0, y + h / 2.0, 28.0, if chosen { WHITE } else { GREY });
-        let value_width = paint::measure(fonts.regular(), 24.0, &value, 0.0);
+        let value_size = if rows[row] == Setting::WifiAddress { 21.0 } else { 24.0 };
+        let value_width = paint::measure(fonts.regular(), value_size, &value, 0.0);
         let name = paint::fit(fonts.regular(), 26.0, name, 0.0, w - 90.0 - value_width - 16.0);
         paint::text_at(&mut p, fonts.regular(), 26.0, x + 62.0, y + 37.0, &name, 0.0, WHITE, 1.0);
         paint::text_at(
             &mut p,
             fonts.regular(),
-            24.0,
+            value_size,
             x + w - 24.0 - value_width,
             y + 36.0,
             &value,

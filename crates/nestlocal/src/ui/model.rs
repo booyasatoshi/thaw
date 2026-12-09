@@ -1398,6 +1398,11 @@ pub struct Nest {
     pub home_away: bool,
     pub early_on: bool,
     pub sunblock: bool,
+    /// The saved manual display level, and whether ambient light controls it.
+    pub screen_brightness: Option<u8>,
+    pub screen_brightness_auto: bool,
+    /// The Wi-Fi interface's current IPv4 address, empty while disconnected.
+    pub wifi_ip: String,
     /// This build of nestlocal, and a newer release to install, if any.
     pub version: String,
     pub update: Option<String>,
@@ -1522,6 +1527,9 @@ impl Nest {
             home_away: on("auto_away_enable"),
             early_on: on("preconditioning_enabled"),
             sunblock: on("sunlight_correction_enabled"),
+            screen_brightness: number("screen_brightness").map(|v| v.round().clamp(0.0, 100.0) as u8),
+            screen_brightness_auto: s.get("screen_brightness_auto").and_then(Value::as_bool).unwrap_or(true),
+            wifi_ip: text("wifi_ip"),
             version: text("version"),
             update: s.get("update").and_then(Value::as_str).map(str::to_owned),
             next_change: s.get("next_change").and_then(Value::as_str).map(str::to_owned),
@@ -1554,6 +1562,9 @@ impl Nest {
             home_away: false,
             early_on: false,
             sunblock: false,
+            screen_brightness: None,
+            screen_brightness_auto: true,
+            wifi_ip: String::new(),
             version: String::new(),
             update: None,
             next_change: None,

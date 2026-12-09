@@ -342,11 +342,15 @@ pub enum Setting {
     HotWaterSchedule,
     /// How the screens look: the Nest's own, or Fledge's.
     Theme,
+    /// Automatic display brightness, or a manual percentage.
+    Brightness,
+    /// The Wi-Fi interface's current IP address, read only.
+    WifiAddress,
     /// °C or °F.
     Scale,
     /// Nest's own dial in place of the thermostat card.
     NestDial,
-    /// Fledge's version; pressed, it looks for an update, or installs one.
+    /// Thaw's version; pressed, it looks for an update, or installs one.
     Software,
     /// nlclient's own Settings, for the rest (Wi-Fi, equipment, reset).
     More,
@@ -555,6 +559,12 @@ pub enum Mode {
     ThemePick {
         fledge: bool,
         aurora: bool,
+    },
+    BrightnessPick {
+        automatic: bool,
+    },
+    BrightnessSet {
+        value: u8,
     },
     /// A thermostat off and its ring turned: change the mode? Over its dial
     /// at `target`, `selected` (PROMPT_ON..=PROMPT_CANCEL) highlighted.
@@ -1074,7 +1084,15 @@ impl Machine {
         let nest = self.nest.as_ref();
         if nest.is_some_and(|n| !n.acting) {
             // A panel on the wall: nothing of heating.
-            return vec![Setting::Theme, Setting::Scale, Setting::Software, Setting::More, Setting::Done];
+            return vec![
+                Setting::Theme,
+                Setting::Brightness,
+                Setting::WifiAddress,
+                Setting::Scale,
+                Setting::Software,
+                Setting::More,
+                Setting::Done,
+            ];
         }
         let mut rows = vec![Setting::EcoLow];
         if nest.is_some_and(|n| n.can_cool) {
@@ -1088,6 +1106,8 @@ impl Machine {
             rows.push(Setting::HotWaterSchedule);
         }
         rows.push(Setting::Theme);
+        rows.push(Setting::Brightness);
+        rows.push(Setting::WifiAddress);
         rows.push(Setting::Scale);
         if self.thermostat_card() {
             rows.push(Setting::NestDial);
@@ -1646,6 +1666,7 @@ impl Machine {
                     | Mode::FanList { .. }
                     | Mode::Settings { .. }
                     | Mode::ThemePick { .. }
+                    | Mode::BrightnessPick { .. }
                     | Mode::Prompt { .. }
                     | Mode::AlarmPad { .. }
                     | Mode::SettingsPad { .. }
@@ -2110,6 +2131,17 @@ impl Machine {
                 let selected = (at + steps).clamp(0, 2);
                 self.mode = Mode::ThemePick { fledge: selected > 0, aurora: selected == 2 };
             }
+            Mode::BrightnessPick { automatic } => {
+                let selected = (i32::from(!automatic) + steps).clamp(0, 1);
+                self.mode = Mode::BrightnessPick { automatic: selected == 0 };
+            }
+            Mode::BrightnessSet { value } => {
+                let next = (i32::from(value) + steps).clamp(1, 100) as u8;
+                if next != value {
+                    self.set_brightness(Some(next), out);
+                }
+                self.mode = Mode::BrightnessSet { value: next };
+            }
             Mode::SettingSet { setting, value } => {
                 let fahrenheit = self.nest.as_ref().is_some_and(|n| n.fahrenheit);
                 if let Some((low, high, step)) = setting.range(fahrenheit) {
@@ -2459,6 +2491,17 @@ impl Machine {
                 }
                 self.mode = self.settings_at(Setting::Theme);
             }
+            Mode::BrightnessPick { automatic } => {
+                if automatic {
+                    self.set_brightness(None, out);
+                    self.mode = self.settings_at(Setting::Brightness);
+                } else {
+                    let value = self.nest.as_ref().and_then(|n| n.screen_brightness).unwrap_or(66).clamp(1, 100);
+                    self.set_brightness(Some(value), out);
+                    self.mode = Mode::BrightnessSet { value };
+                }
+            }
+            Mode::BrightnessSet { .. } => self.mode = self.settings_at(Setting::Brightness),
             Mode::SettingSet { setting, value } => {
                 if let Some(nest) = &mut self.nest {
                     let celsius = nest.celsius(value);
@@ -2480,6 +2523,13 @@ impl Machine {
     /// A row of Settings pressed: a switch switched, a temperature's dial
     /// opened, the rest done.
     fn choose_setting(&mut self, setting: Setting, out: &mut Vec<Effect>) {
+        if setting == Setting::WifiAddress {
+            return;
+        }
+        if setting == Setting::Brightness {
+            self.mode = Mode::BrightnessPick { automatic: self.nest.as_ref().is_none_or(|n| n.screen_brightness_auto) };
+            return;
+        }
         let Some(nest) = self.nest.clone() else {
             // Not heard from nlclient yet: only its own Settings, and Done.
             match setting {
@@ -2538,12 +2588,28 @@ impl Machine {
                 self.dirty = true;
             }
             Setting::Theme => self.mode = Mode::ThemePick { fledge: self.fledge, aurora: self.aurora },
+            Setting::Brightness => unreachable!("handled before the thermostat state"),
+            Setting::WifiAddress => {}
             Setting::Software => match nest.update {
                 Some(_) => self.nest_command("update", "install", out),
                 None => self.nest_command("check_update", "", out),
             },
             Setting::More => self.open_nest_settings(out),
             Setting::Done => self.go(Mode::Chooser(self.deck().len() - 1), out),
+        }
+    }
+
+    /// A display choice takes effect as it is made, independently of heating.
+    fn set_brightness(&mut self, percent: Option<u8>, out: &mut Vec<Effect>) {
+        if let Some(nest) = &mut self.nest {
+            nest.screen_brightness_auto = percent.is_none();
+            if let Some(value) = percent {
+                nest.screen_brightness = Some(value);
+            }
+        }
+        match percent {
+            Some(value) => self.nest_command("screen_brightness", value.to_string(), out),
+            None => self.nest_command("screen_brightness_auto", "ON", out),
         }
     }
 
@@ -3232,6 +3298,7 @@ impl Machine {
             Mode::Settings { .. } => Mode::Chooser(self.deck().len() - 1),
             Mode::SettingSet { setting, .. } => self.settings_at(setting),
             Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
+            Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => self.settings_at(Setting::Brightness),
             mode => match mode.card_slot() {
                 Some(slot) => Mode::Chooser(self.place(slot)),
                 None => return,

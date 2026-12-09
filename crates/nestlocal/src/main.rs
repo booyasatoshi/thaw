@@ -306,7 +306,7 @@ async fn run(config: flags::Config) {
     // the screen timeout and brightness.
     if std::fs::create_dir_all(settings_ui::DIR).is_ok() {
         screen::republish(&store, &config.serial);
-        brightness::republish(&store, &config.serial);
+        brightness::republish(&store, &config.serial, &config.settings);
         let _ = std::fs::write(std::path::Path::new(settings_ui::DIR).join(NLCLIENT_MAY_START), b"");
     }
     // Before anything looks a name up: until it has read connman's services,

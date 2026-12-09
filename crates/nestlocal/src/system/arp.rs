@@ -27,6 +27,14 @@ const HOST_ENTRIES: usize = 8;
 /// What was last logged, so that a state is logged once.
 static LOGGED: Mutex<String> = Mutex::new(String::new());
 
+/// An IPv4 address currently assigned to the requested network interface.
+pub fn address(iface: &str) -> Option<std::net::Ipv4Addr> {
+    chip::addresses(iface)
+        .into_iter()
+        .map(std::net::Ipv4Addr::from)
+        .find(|address| !address.is_unspecified() && !address.is_loopback())
+}
+
 /// The chip's ARP offload.
 #[derive(Debug, PartialEq)]
 struct Offload {
