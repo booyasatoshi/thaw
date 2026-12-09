@@ -1555,8 +1555,7 @@ impl Runtime {
     }
 
     fn art_allowed(&self) -> bool {
-        paint::custom()
-            && self.machine.owns()
+        self.machine.owns()
             && device::lit()
             && !self.backlight_off
             && !self.moving()
@@ -1584,6 +1583,13 @@ impl Runtime {
                     .cards
                     .get(*slot)
                     .and_then(artmotion::Spec::for_card)
+                    .map(|spec| spec.zoomed(self.zoom)),
+                Some(Slot::Thermostat) => self
+                    .machine
+                    .nest
+                    .as_ref()
+                    .filter(|nest| nest.asked.is_none())
+                    .and_then(|nest| artmotion::Spec::climate_fan(&nest.card))
                     .map(|spec| spec.zoomed(self.zoom)),
                 _ => None,
             }

@@ -3,7 +3,7 @@
 
 use super::{
     illustrations,
-    model::{Card, Light},
+    model::{Card, ClimateCard, Light, Pic},
     paint::{self, Canvas, Live},
     screens::Screen,
 };
@@ -14,6 +14,7 @@ enum Kind {
     Media,
     Fan { speed: f32 },
     Climate { cooling: bool },
+    HvacFan { background: [u8; 3], photo: Pic },
     Weather { condition: String },
 }
 
@@ -49,6 +50,14 @@ impl Spec {
     }
 
     pub fn for_card(card: &Card) -> Option<Spec> {
+        if let Card::Climate(card) = card {
+            if let Some(fan) = Self::climate_fan(card) {
+                return Some(fan);
+            }
+        }
+        if !paint::custom() {
+            return None;
+        }
         match card {
             Card::Lights(card) => {
                 let on: Vec<_> = card.lights.iter().filter(|l| l.on).collect();
@@ -78,6 +87,16 @@ impl Spec {
     }
 
     pub fn for_screen(screen: &Screen<'_>) -> Option<Spec> {
+        if let Screen::NestCard { nest, .. } | Screen::NestSet { nest, .. } = screen {
+            if nest.asked.is_none() {
+                if let Some(fan) = Self::climate_fan(&nest.card) {
+                    return Some(fan);
+                }
+            }
+        }
+        if !paint::custom() {
+            return None;
+        }
         match screen {
             Screen::LightsCard { card } => {
                 let first = card.lights.iter().find(|l| l.on)?;
@@ -114,6 +133,26 @@ impl Spec {
         }
     }
 
+    pub fn climate_fan(card: &ClimateCard) -> Option<Spec> {
+        (card.fan_running == Some(true) && (paint::custom() || card.visual.photo.0.is_some())).then(|| Spec {
+            kind: Kind::HvacFan {
+                background: if paint::custom() {
+                    if card.action == "cooling" || card.mode == "cool" {
+                        paint::ACCENT_COOL
+                    } else {
+                        paint::ACCENT_CLIMATE
+                    }
+                } else {
+                    super::screens::climate_colours(card).0
+                },
+                photo: card.visual.photo.clone(),
+            },
+            cx: 350.0,
+            cy: 288.0,
+            scale: 1.0,
+        })
+    }
+
     pub fn zoomed(mut self, zoom: f32) -> Spec {
         self.cx = 240.0 + (self.cx - 240.0) * zoom;
         self.cy = 240.0 + (self.cy - 240.0) * zoom;
@@ -122,8 +161,11 @@ impl Spec {
     }
 
     fn rect(&self) -> (i32, i32, usize, usize) {
-        let (w, top, bottom) =
-            if matches!(self.kind, Kind::Weather { .. }) { (124.0, 112.0, 122.0) } else { (116.0, 86.0, 82.0) };
+        let (w, top, bottom) = match self.kind {
+            Kind::Weather { .. } => (124.0, 112.0, 122.0),
+            Kind::HvacFan { .. } => (16.0, 16.0, 16.0),
+            _ => (116.0, 86.0, 82.0),
+        };
         let (x, y) = (self.cx - w * self.scale, self.cy - top * self.scale);
         (
             x.floor() as i32,
@@ -158,6 +200,19 @@ impl Spec {
     fn draw(&self, p: &mut Canvas, seconds: f32, floating: bool) {
         let wave = 0.5 + 0.5 * (seconds * 1.8).sin();
         match &self.kind {
+            Kind::HvacFan { .. } => {
+                if let Some(fan) = super::icons::lookup("mdi:fan", "") {
+                    paint::icon_rotated(
+                        p,
+                        fan,
+                        self.cx,
+                        self.cy,
+                        24.0 * self.scale,
+                        seconds * std::f32::consts::TAU / 1.8,
+                        paint::colour(paint::ACCENT_FAN),
+                    );
+                }
+            }
             Kind::Light { level, rgb } => {
                 let strength = (0.035 + wave * 0.055) * (0.25 + level * 0.75);
                 for (r, a) in [(64.0, 0.30), (52.0, 0.45), (40.0, 0.65), (27.0, 0.85), (15.0, 1.0)] {
@@ -288,6 +343,20 @@ impl Frame {
         if floating {
             let gradient = paint::face(paint::BLACK);
             let mut restore = Live::new(&gradient);
+            restore.clear(&mut canvas, spec.rect(), 0..=0);
+        }
+        if let Kind::HvacFan { background, photo } = &spec.kind {
+            let mut base = paint::face(*background);
+            if let Some(art) = &photo.0 {
+                paint::picture_over(&mut base, &art.rgb, art.alpha.as_deref(), art.size, 480, 240.0, 240.0);
+            }
+            if (spec.scale - 1.0).abs() >= 0.001 {
+                let frame = base.pixmap.data().to_vec();
+                super::zoom::compose(base.pixmap.data_mut(), 0.0, spec.scale, 1.0, |at| {
+                    (at == 0).then_some(frame.as_slice())
+                });
+            }
+            let mut restore = Live::new(&base);
             restore.clear(&mut canvas, spec.rect(), 0..=0);
         }
         let live = Live::new(&canvas);

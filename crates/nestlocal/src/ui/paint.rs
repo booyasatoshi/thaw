@@ -1920,12 +1920,7 @@ thread_local! {
 pub fn icon(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, c: Color) {
     let s = canvas.scale();
     let (cx, cy, size) = (cx * s, cy * s, size * s);
-    let key = (icon.path.as_ptr() as usize, size.to_bits());
-    let mask = ICONS.with(|cache| cache.borrow().get(&key).cloned()).unwrap_or_else(|| {
-        let made = std::rc::Rc::new(icon_mask(icon, size));
-        ICONS.with(|cache| cache.borrow_mut().insert(key, made.clone()));
-        made
-    });
+    let mask = cached_icon_mask(icon, size);
     let side = mask.0;
     let u = c.to_color_u8();
     blend_mask(
@@ -1934,6 +1929,53 @@ pub fn icon(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, c: Col
         (cy - side as f32 / 2.0).round() as i32,
         side,
         &mask.1,
+        [u.red(), u.green(), u.blue()],
+        u.alpha() as f32 / 255.0,
+    );
+}
+
+fn cached_icon_mask(icon: Icon, size: f32) -> Mask {
+    let key = (icon.path.as_ptr() as usize, size.to_bits());
+    ICONS.with(|cache| cache.borrow().get(&key).cloned()).unwrap_or_else(|| {
+        let made = std::rc::Rc::new(icon_mask(icon, size));
+        ICONS.with(|cache| cache.borrow_mut().insert(key, made.clone()));
+        made
+    })
+}
+
+/// Rotate a small cached icon mask without rerasterising its vector paths.
+pub fn icon_rotated(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, angle: f32, c: Color) {
+    let s = canvas.scale();
+    let (cx, cy, size) = (cx * s, cy * s, size * s);
+    let mask = cached_icon_mask(icon, size);
+    let side = mask.0;
+    let mut rotated = vec![0; side * side];
+    let centre = (side as f32 - 1.0) / 2.0;
+    let (sin, cos) = angle.sin_cos();
+    for y in 0..side {
+        for x in 0..side {
+            let (dx, dy) = (x as f32 - centre, y as f32 - centre);
+            let (sx, sy) = (dx * cos + dy * sin + centre, dy * cos - dx * sin + centre);
+            let (left, top) = (sx.floor() as i32, sy.floor() as i32);
+            let (fx, fy) = (sx - left as f32, sy - top as f32);
+            let mut cover = 0.0;
+            for (px, wx) in [(left, 1.0 - fx), (left + 1, fx)] {
+                for (py, wy) in [(top, 1.0 - fy), (top + 1, fy)] {
+                    if px >= 0 && py >= 0 && px < side as i32 && py < side as i32 {
+                        cover += f32::from(mask.1[py as usize * side + px as usize]) * wx * wy;
+                    }
+                }
+            }
+            rotated[y * side + x] = cover.round() as u8;
+        }
+    }
+    let u = c.to_color_u8();
+    blend_mask(
+        canvas,
+        (cx - side as f32 / 2.0).round() as i32,
+        (cy - side as f32 / 2.0).round() as i32,
+        side,
+        &rotated,
         [u.red(), u.green(), u.blue()],
         u.alpha() as f32 / 255.0,
     );

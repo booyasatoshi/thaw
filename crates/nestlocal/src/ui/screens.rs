@@ -433,7 +433,8 @@ fn still_part_key(screen: &Screen) -> Option<String> {
                     nest.hot_water_boost.unwrap_or(0),
                     (nest.time_to_target.unwrap_or(0.0) - unix_now()).max(0.0) as i64 / 60,
                     nest.next_change
-                ) + &nest.card.rooms.iter().map(|r| format!(" {}{}", r.name, r.colour)).collect::<String>(),
+                ) + &format!(" {:?} {}", nest.card.fan_running, nest.card.emergency_heat)
+                    + &nest.card.rooms.iter().map(|r| format!(" {}{}", r.name, r.colour)).collect::<String>(),
             )
         }
         Screen::SettingSet { setting, .. } => Some(format!("setting {setting:?}")),
@@ -559,6 +560,20 @@ fn aurora_number(
     size: f32,
     tint: [u8; 3],
 ) {
+    aurora_number_at(p, live, fonts, digits, unit, size, tint, 391.0);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn aurora_number_at(
+    p: &mut Canvas,
+    live: Option<&mut paint::Live>,
+    fonts: &Fonts,
+    digits: &str,
+    unit: &str,
+    size: f32,
+    tint: [u8; 3],
+    baseline: f32,
+) {
     let font = fonts.medium();
     let unit_size = 38.0;
     let unit_width = if unit.is_empty() { 0.0 } else { paint::measure(font, unit_size, unit, 0.0) + 11.0 };
@@ -566,9 +581,9 @@ fn aurora_number(
     let size = if measured + unit_width > 300.0 { size * (300.0 - unit_width) / measured } else { size };
     let width = paint::measure(font, size, digits, -2.0);
     let x = HALF - (width + unit_width) / 2.0;
-    let mut parts = vec![(font, size, x, 391.0, digits, -2.0)];
+    let mut parts = vec![(font, size, x, baseline, digits, -2.0)];
     if !unit.is_empty() {
-        parts.push((font, unit_size, x + width + 11.0, 384.0, unit, 0.0));
+        parts.push((font, unit_size, x + width + 11.0, baseline - 7.0, unit, 0.0));
     }
     match live {
         Some(live) => paint::number_live(p, live, &parts, tint),
@@ -1272,6 +1287,18 @@ fn climate_moving(
     pulse: Option<f32>,
     shown: Option<(f32, f64)>,
 ) {
+    if card.visual.photo.0.is_some() {
+        let accent = aurora_climate_accent(card);
+        let value = target.filter(|_| card.mode != "off").or(card.current).unwrap_or(card.min);
+        let fraction = sweep.unwrap_or(((value - card.min) / (card.max - card.min).max(0.5)) as f32);
+        aurora_rail(p, live.as_deref_mut(), fraction, accent, card.mode != "off");
+        if let Some(t) = target.filter(|_| card.mode != "off") {
+            let digits = if card.step < 1.0 && t.fract().abs() >= 0.05 { format!("{t:.1}") } else { format!("{t:.0}") };
+            let unit = if card.unit.is_empty() { "°" } else { &card.unit };
+            aurora_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
+        }
+        return;
+    }
     if paint::custom() {
         let accent = aurora_climate_accent(card);
         let value = target.filter(|_| card.mode != "off").or(card.current).unwrap_or(card.min);
@@ -1941,12 +1968,97 @@ pub fn predicted(nest: &Nest, target: f64) -> Nest {
     nest
 }
 
+fn climate_ink() -> [u8; 3] {
+    if paint::custom() {
+        paint::INK
+    } else {
+        WHITE
+    }
+}
+
+fn climate_mode(card: &ClimateCard) -> String {
+    if card.emergency_heat && matches!(card.mode.as_str(), "heat" | "heat_cool" | "emergency_heat" | "aux_heat") {
+        "Emergency heat".to_owned()
+    } else {
+        climate_label(&card.mode)
+    }
+}
+
+/// A mode and its actual action remain separate; fan preference is never operation.
+fn climate_status(p: &mut Canvas, fonts: &Fonts, nest: &Nest, setting: bool) {
+    let card = &nest.card;
+    let mode = climate_mode(card);
+    let action = if nest.eco && !setting {
+        tr!("nest.eco").to_owned()
+    } else if setting {
+        tr!("nest.set_to").to_owned()
+    } else {
+        climate_label(&card.action)
+    };
+    let words = if card.mode == "off" || action.is_empty() || action.eq_ignore_ascii_case(&mode) {
+        mode
+    } else {
+        format!("{mode} · {action}")
+    };
+    let words = paint::fit(fonts.medium(), 20.0, &words, 0.0, 250.0);
+    paint::text(p, fonts.medium(), 20.0, 205.0, 296.0, &words, 0.0, climate_ink());
+    let tint = if card.fan_running == Some(true) { paint::ACCENT_FAN } else { paint::MUTED };
+    icon(p, "mdi:fan", "", 350.0, 288.0, 24.0, tint);
+    let state = match card.fan_running {
+        Some(true) => "On",
+        Some(false) => "Off",
+        None => "—",
+    };
+    paint::text(p, fonts.regular(), 16.0, 380.0, 295.0, state, 0.0, climate_ink());
+}
+
+fn room_reading(card: &ClimateCard) -> Option<String> {
+    card.current.map(|current| format!("{}{} in the room", degrees(current), card.unit.trim_start_matches('°')))
+}
+
+/// Area art carries its own lower fade so the active theme remains visible.
+fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, parked: Parked) -> Canvas {
+    let card = &nest.card;
+    let background = if paint::custom() { aurora_climate_accent(card) } else { climate_colours(card).0 };
+    let mut p = paint::face(background);
+    let photo = card.visual.photo.0.as_ref().expect("room photo checked");
+    paint::picture_over(&mut p, &photo.rgb, photo.alpha.as_deref(), photo.size, 480, HALF, HALF);
+    let title = paint::fit(fonts.medium(), 30.0, &card.name, 0.0, 330.0);
+    // Literal photographic foregrounds stay white even on a light theme.
+    paint::text(&mut p, fonts.medium(), 30.0, HALF, 74.0, &title, 0.0, [1, 1, 1]);
+    paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, [254, 254, 254]);
+    climate_status(&mut p, fonts, nest, setting);
+    let words = if card.mode == "off" {
+        Some(tr!("state.off").to_owned())
+    } else if target.is_none() {
+        Some(climate_mode(card))
+    } else {
+        None
+    };
+    if let Some(words) = words {
+        let words = paint::fit(fonts.medium(), 60.0, &words, 0.0, 300.0);
+        paint::text(&mut p, fonts.medium(), 60.0, HALF, 398.0, &words, 0.0, climate_ink());
+    }
+    let foot = if let Some(edge) = parked {
+        edge.limit
+    } else if let Some(minutes) = nest.hot_water_boost {
+        tr!("nest.hot_water_boost_for", minutes = minutes)
+    } else {
+        room_reading(card).unwrap_or_default()
+    };
+    aurora_footer(&mut p, fonts, &foot);
+    p
+}
+
 /// The thermostat without its ring and number: heating orange, cooling
 /// blue, else black, as the Nest's own. Above the number what it's doing
 /// (set to, while the ring turns; when it'll get there; heating), under it
 /// until when the schedule keeps it there, and the temperature now by its
 /// tick.
 fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, now: f64, parked: Parked) -> Canvas {
+    if nest.card.visual.photo.0.is_some() {
+        return nest_photo_still(fonts, nest, target, setting, parked);
+    }
     if paint::custom() {
         let card = &nest.card;
         let accent = aurora_climate_accent(card);
@@ -1960,16 +2072,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
         };
         let chosen_icon = if card.icon.is_empty() { state_icon } else { &card.icon };
         aurora_header(&mut p, fonts, "CLIMATE", &card.name, chosen_icon, &card.id, accent, Some(&card.visual));
-        let state = if nest.eco && !setting {
-            tr!("nest.eco").to_owned()
-        } else if setting {
-            tr!("nest.set_to").to_owned()
-        } else if card.mode == "off" {
-            tr!("state.off").to_owned()
-        } else {
-            climate_label(if card.action.is_empty() { &card.mode } else { &card.action })
-        };
-        aurora_chip(&mut p, fonts, &state, accent);
+        climate_status(&mut p, fonts, nest, setting);
         aurora_value_surface(&mut p, accent);
         if card.mode == "off" {
             aurora_words(&mut p, fonts, tr!("state.off"), 64.0, paint::INK);
@@ -1980,8 +2083,8 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
             edge.limit.clone()
         } else if let Some(minutes) = nest.hot_water_boost {
             tr!("nest.hot_water_boost_for", minutes = minutes)
-        } else if let Some(current) = card.current {
-            format!("{}  ·  {}", degrees(current), climate_label(&card.mode))
+        } else if let Some(reading) = room_reading(card) {
+            reading
         } else {
             nest.next_change.as_deref().map(|time| model::Clock::default().schedule_time(time)).unwrap_or_default()
         };
@@ -2155,8 +2258,12 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
     // Off: the ring without a target on it.
     let target = card.target.filter(|_| card.mode != "off");
     let mut p = nest_still(fonts, nest, target, false, now, None);
-    if nest.eco && card.mode != "off" && paint::custom() {
-        aurora_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
+    if nest.eco && card.mode != "off" && (paint::custom() || card.visual.photo.0.is_some()) {
+        if card.visual.photo.0.is_some() {
+            paint::text(&mut p, fonts.medium(), 64.0, HALF, 398.0, tr!("nest.eco"), 0.0, climate_ink());
+        } else {
+            aurora_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
+        }
         let value = card.current.unwrap_or(card.min);
         aurora_rail(
             &mut p,
