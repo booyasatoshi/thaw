@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/brand/thaw-wordmark.png" alt="Thaw — colorful, ice-covered lettering" width="640">
+<img src="assets/brand/thaw-wordmark-transparent.png" alt="Thaw — colorful, ice-covered lettering" width="260">
 
 # Thaw
 
@@ -41,6 +41,34 @@ As of **Thaw 1.5.1**, published Thaw releases provide **signed third-generation 
 Thaw and Plumage have **separate version numbers**. Firmware version, companion version, card protocol and renderer API identify different things. Current controller source uses **card protocol 23** and **renderer API 1**, with capability reports for optional features.
 
 A historical companion copy remains under `integrations/home-assistant/plumage`. Use the standalone Plumage release for installation and current companion documentation; the vendored copy is not a promise that both repositories are at the same release.
+
+## How it works
+
+Thaw keeps the local thermostat and protocol foundation from unfr0zen. The existing Nest application still handles the backplate and HVAC; `nestlocal` runs on the thermostat, provides the local service and exposes the configured network protocols. Thaw adds its physical controller runtime, with Plumage supplying Home Assistant cards and visual content over MQTT.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/routes-dark.svg">
+  <img src="assets/routes-light.svg" width="820" alt="Thaw replaces the thermostat's cloud service locally. Standard thermostat control uses MQTT, Matter or Zigbee; optional Plumage controller cards use MQTT. External temperature input is optional.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.svg">
+  <img src="assets/overview-light.svg" width="820" alt="Inside the thermostat, nlclient controls the backplate and talks to local nestlocal. Thaw renders the physical controller with native display hooks. MQTT links it to Home Assistant and optional Plumage; Matter and the shared Thread or Zigbee radio provide other thermostat transports.">
+</picture>
+
+Diagrams adapted from **[unfr0zen's original connection and architecture illustrations](https://github.com/unfr0zen/unfr0zen/tree/main/assets)** by [will-tm](https://github.com/will-tm) and contributors. [Pinned originals, credits and Thaw changes](assets/diagrams/README.md) document their provenance. The adaptations show the controller and Plumage path alongside the inherited thermostat architecture. Radio/protocol availability depends on the model and configuration; Thread and Zigbee share the radio and are alternatives.
+
+### Home Assistant integrations and USB
+
+| Purpose                                                                | What is needed                                                                                                                                                                                |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Control the thermostat and read its sensors in Home Assistant          | The configured standard **MQTT, Matter, ZHA or Zigbee2MQTT** path; MQTT discovers the thermostat automatically                                                                                |
+| Use the Nest as a physical controller for other Home Assistant devices | **Plumage**, Thaw's separately installed companion, plus MQTT and an enabled Thaw panel                                                                                                       |
+| Use upstream's extra schedule/calendar cards and management UI         | The optional **[unfr0zen Home Assistant integration](https://github.com/unfr0zen/homeassistant-unfr0zen)**, built on the existing transports; compatibility with Thaw is currently unverified |
+
+The upstream custom integration and Plumage serve different purposes. Basic thermostat entities work through the standard Home Assistant integrations without either custom companion. Upstream's extension requires firmware already installed; it does not install firmware on a stock Nest.
+
+**Initial installation on a stock thermostat still requires connecting the display to a computer over USB.** Home Assistant integrations communicate with the firmware after installation. Normal operation and supported signed OTA updates then use the network; an ongoing USB connection to a host is unnecessary. USB recovery remains available when needed. See [installation and recovery](#installation-and-recovery).
 
 ## What Thaw changes
 

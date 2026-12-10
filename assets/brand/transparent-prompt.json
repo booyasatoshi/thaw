@@ -1,0 +1,9 @@
+{
+  "file": "thaw-wordmark-transparent.png",
+  "method": "Built-in image_gen background-removal edit for documentation",
+  "reference": "thaw-wordmark.png",
+  "reference_sha256": "36345394ffef1581496c6467ee840ef02ceaa157955deaf94c2ad1f407650c85",
+  "sha256": "e2e8be14ff7dd9d37e93c776e7d20fc7bb4ea3e46ebaabe365da8eaeab76f322",
+  "transparent_background": true,
+  "prompt": "Remove only the solid black background from this approved Thaw logo. Make all background areas fully transparent, including the enclosed letter counters and spaces around the ice and drops. Preserve the exact word Thaw, exact chunky slab-serif letter shapes, proportions, spacing, saturated blue T, red h, yellow a, green w, frosted translucent ice caps and hanging clear water droplets. Do not redraw, restyle, recolor, move, add or remove any part of the lettering or ice. Keep the same horizontal composition tightly framed with a small clear margin. No shadow or black rectangular backdrop; only the approved wordmark on a transparent alpha background. Make pale ice and clear drops retain legible subtle blue-gray edging on white backgrounds. This is a background-removal edit for a README header, not a new logo design."
+}
