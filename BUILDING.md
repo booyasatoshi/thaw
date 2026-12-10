@@ -4,6 +4,9 @@ Thaw retains the `unfr0zen` executable, crate and package-path names for
 compatibility. The product display name and artwork are Thaw. Current Thaw
 releases publish Gen 3 OTA packages, not prebuilt desktop applications; these
 instructions describe building the inherited recovery/setup tools from source.
+Thaw 1.6.1 builds the controller renderer for Plumage-supplied appearances and
+artwork. Historical Lua theme sources remain in the repository but are not
+compiled or packaged by the normal firmware build.
 
 The first firmware build needs internet access: it downloads busybox, Nest's
 kernel and x-loader sources, the Silicon Labs SDK and OpenThread at pinned
@@ -53,10 +56,9 @@ rustup default stable
 cargo install --locked cargo-zigbuild@0.23.4
 ```
 
-On Arch, install `arm-linux-gnueabihf-gcc` from the AUR for the theme library.
-On x86-64, LuaJIT builds 32-bit host tools. Install `libc6-dev-i386` and the
-matching `lib32gcc-*-dev` package on Debian or Ubuntu, or `lib32-glibc` and
-`lib32-gcc-libs` on Arch.
+On Arch, install `arm-linux-gnueabihf-gcc` from the AUR for the GNU ARM tools
+checked by the firmware build script. The normal build does not require
+LuaJIT or its 32-bit host-tool dependencies.
 
 Plus [Docker](https://docs.docker.com/engine/install/) for the 1st and 2nd
 generations' x-loader and the 2nd generation's USB-serial kernel. Without

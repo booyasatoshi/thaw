@@ -28,7 +28,7 @@ This repository is the Thaw product and firmware source, with its own branding, 
 - **Starting with a stock or upstream installation:** build the Thaw USB recovery/setup tools from source and follow the [installation guide](docs/install/index.html). Published OTA packages are not desktop installers or a substitute for first-time setup.
 - **Working on the project:** read [BUILDING.md](BUILDING.md), [the repository map](#source-layout) and [the derivative history](#release-history).
 
-As of **Thaw 1.5.1**, published Thaw releases provide **signed third-generation (`diamond3`) OTA firmware**, its update containers, checksums and provenance. Prebuilt Thaw desktop applications and official Thaw Gen 1, Gen 2 or Thermostat E release packages are not currently published. The inherited source contains additional platform and protocol implementations; that is separate from the release and hardware-validation scope below.
+As of **Thaw 1.6.1**, published Thaw releases provide **signed third-generation (`diamond3`) OTA firmware**, its update containers, checksums and provenance. Prebuilt Thaw desktop applications and official Thaw Gen 1, Gen 2 or Thermostat E release packages are not currently published. The inherited source contains additional platform and protocol implementations; that is separate from the release and hardware-validation scope below.
 
 ## Thaw and Plumage
 
@@ -74,17 +74,17 @@ The upstream custom integration and Plumage serve different purposes. Basic ther
 
 The fork's unfr0zen baseline is commit [`80233e5`](https://github.com/unfr0zen/unfr0zen/commit/80233e5984b612ff9b1121fb8623a0a17c2777e5). The first public Thaw mainline controller integration is [`92af83a`](https://github.com/booyasatoshi/thaw/commit/92af83a89326bc8f5d2d4edd8867bf4714a3ebf3). The following comparison distinguishes retained foundations from derivative work.
 
-| Area                      | Retained foundation                                                                                                                     | Thaw additions and changes                                                                                                                      |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Recovery and installation | USB identification, recovery loaders, NAND backup/verify/restore, setup engine, desktop/CLI sources and rollback journals from unfr0zen | Panel setup/persistence, Thaw release/key selection, approved boot-artwork overlays and controller-native hook integration                      |
-| Thermostat operation      | Native HVAC/backplate control, schedules, thermostat bridge and existing safety behavior                                                | Direct controller mode/target menus, explicit edit authorization, heat/cool bound guards and improved display/state reporting                   |
-| Connectivity              | MQTT, Matter over Wi-Fi/Thread, Zigbee and their underlying radio implementations                                                       | MQTT-based controller protocol and Plumage integration; selected shared diagnostic and battery-reporting improvements                           |
-| Physical interface        | Native Nest screen and the inherited Lua home-dial theme mechanism                                                                      | Fledge-derived card controller integrated with Thaw, six built-in appearances, shared artwork/photos, Focus, display handoff and local settings |
-| Appearance delivery       | Existing native rendering and Lua theme execution                                                                                       | Data-only, versioned controller visual packs supplied by Plumage; bounded transfer, validation, persistence and fallback                        |
-| Portable use              | Native power detection, battery-voltage reporting and sleep machinery                                                                   | USB wake policy, plug/unplug feedback, persistent clock format, shared and persisted battery estimates, and explicit unknown states             |
-| Sensors                   | Existing physical sensors, paired-sensor selection and external-temperature support                                                     | Real detached-head reception/wake fixes, cold-start acknowledgement, ambient-light hooks and stock 6.5 discovery compatibility                  |
-| Updates                   | Signed manifest/bundle engine, file verification and protocol update containers                                                         | Independent Thaw signing/distribution and measured download, verification, installation and restart reporting                                   |
-| Naming and migration      | Stable technical identifiers and native device identity                                                                                 | Thaw/Plumage product identity, no-overwrite legacy-state migration, version labels and stale MQTT discovery cleanup                             |
+| Area                      | Retained foundation                                                                                                                     | Thaw additions and changes                                                                                                                    |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Recovery and installation | USB identification, recovery loaders, NAND backup/verify/restore, setup engine, desktop/CLI sources and rollback journals from unfr0zen | Panel setup/persistence, Thaw release/key selection, approved boot-artwork overlays and controller-native hook integration                    |
+| Thermostat operation      | Native HVAC/backplate control, schedules, thermostat bridge and existing safety behavior                                                | Direct controller mode/target menus, explicit edit authorization, heat/cool bound guards and improved display/state reporting                 |
+| Connectivity              | MQTT, Matter over Wi-Fi/Thread, Zigbee and their underlying radio implementations                                                       | MQTT-based controller protocol and Plumage integration; selected shared diagnostic and battery-reporting improvements                         |
+| Physical interface        | Native Nest screen and protected equipment controls                                                                                     | Fledge-derived card controller, single-press secondary navigation, supplied artwork/photos, Focus, display handoff and local settings         |
+| Appearance delivery       | Native display and drawing primitives                                                                                                   | Plumage supplies appearance packs and artwork; Thaw renders them with bounded transfer, validation, persistence and neutral recovery controls |
+| Portable use              | Native power detection, battery-voltage reporting and sleep machinery                                                                   | USB wake policy, plug/unplug feedback, persistent clock format, shared and persisted battery estimates, and explicit unknown states           |
+| Sensors                   | Existing physical sensors, paired-sensor selection and external-temperature support                                                     | Real detached-head reception/wake fixes, cold-start acknowledgement, ambient-light hooks and stock 6.5 discovery compatibility                |
+| Updates                   | Signed manifest/bundle engine, file verification and protocol update containers                                                         | Independent Thaw signing/distribution and measured download, verification, installation and restart reporting                                 |
+| Naming and migration      | Stable technical identifiers and native device identity                                                                                 | Thaw/Plumage product identity, no-overwrite legacy-state migration, version labels and stale MQTT discovery cleanup                           |
 
 The controller and original Home Assistant companion are **substantially derived from [Fledge](https://github.com/sysmoon14/fledge) and [Fledge Home Assistant](https://github.com/sysmoon14/fledge-homeassistant)**. Integrating and extending that work is part of Thaw; it should not be mistaken for an entirely new controller written without those sources. Full [credits](#credits-and-lineage) appear below.
 
@@ -113,19 +113,20 @@ For setup and behavior, see the [controller guide](docs/ha-panel/index.html) and
 
 ### Navigation and explicit editing
 
-From 1.5.1, the normal interaction is:
+From 1.6.1, secondary menus and lists use a single press:
 
-| Gesture/context                               | Behavior                                                                   |
-| --------------------------------------------- | -------------------------------------------------------------------------- |
-| Turn while browsing or viewing a value card   | Browse the main card deck; do not change the device's value                |
-| Short press on a card                         | Select its read-only view                                                  |
-| Turn inside Settings or a secondary list/menu | Move within that list/menu                                                 |
-| Short press inside a read-only menu           | Open an available subview or use Back/Done; do not commit a device change  |
-| Hold on a value/control view                  | Enter **EDIT**, without immediately toggling a device or running an action |
-| Turn/confirm while explicitly editing         | Adjust the authorized value or confirm the selected supported action       |
-| Hold again, sleep, timeout or an interrupt    | End editing and discard values not already sent                            |
+| Gesture/context                                     | Behavior                                                                         |
+| --------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Turn while browsing or viewing a primary value card | Browse the main card deck without changing the device's value                    |
+| Short press on a card                               | Open its view or list                                                            |
+| Turn inside Settings or a secondary list/menu       | Highlight an entry                                                               |
+| Short press inside a list/menu                      | Select the entry, toggle it or open its value editor; Back/Done remain available |
+| Turn in a value editor opened from a list           | Adjust that selected value                                                       |
+| Press in a list-selected value editor               | Finish editing and return to the menu                                            |
+| Hold on a primary value/control view                | Enter **EDIT** without immediately toggling a device or running an action        |
+| Hold again, sleep, timeout or an interrupt          | End editing and discard values not already sent                                  |
 
-On a thermostat with one known target, **holding enters temperature editing directly**. A short press on its selected view opens the read-only control menu, including Mode. Heat–Cool uses explicit **Heating target** and **Cooling target** selection and preserves the existing minimum target separation. Emergency Heat is offered only when the native equipment reports that capability; auxiliary heat alone is not proof of Emergency Heat support.
+On a thermostat with one known target, **holding enters temperature editing directly**. A short press on its selected view opens its control menu, including Mode. Heat–Cool uses explicit **Heating target** and **Cooling target** selection and preserves the existing minimum target separation. Emergency Heat is offered only when the native equipment reports that capability; auxiliary heat alone is not proof of Emergency Heat support.
 
 Edit permission is cleared across changed card targets/PIN metadata, alerts, update screens and relevant handoffs. Physical button recognition preserves kernel event timing, merges ring/button events in order and emits a hold once. Releasing a hold cannot produce a second short press. Native safety alerts, security/PIN entry and explicitly opened native settings keep their protected handling.
 
@@ -133,9 +134,9 @@ This is intended to prevent an incidental ring turn from changing a thermostat, 
 
 ### Themes, artwork and room photos
 
-Thaw includes **Nest, Porcelain, Aurora, Cobalt, Juniper and Ember** controller appearances. The custom appearances extend across the card browser, settings, clocks, alerts and controls rather than recoloring one home screen.
+**Plumage supplies controller appearances and artwork.** Thaw 1.6.1 removes the old Lua home-dial system, compiled named presets, bundled illustration catalog and firmware Theme pickers. The retired Home Assistant `_theme` and `_ui_theme` selectors are removed too. Missing content uses neutral vector controls and icons.
 
-Plumage supplies full-color device/weather artwork, transparency and state-specific images. Built-in illustrations remain fallbacks. Home Assistant area photos can become softly feathered thermostat/climate backgrounds, with current heating/cooling status composed over them. Removing a room photo restores the normal artwork. Media album images and camera stills keep their separate roles.
+Plumage supplies full-color device/weather artwork, transparency and state-specific images. Home Assistant area photos can become softly feathered thermostat/climate backgrounds, with current heating/cooling status composed over them. Removing a room photo restores supplied artwork when available, otherwise neutral controls. Media album images and camera stills keep their separate roles.
 
 Thaw 1.3.1 corrected the MQTT transfer limit that had prevented some full 480 × 480 display images from arriving. Photo and artwork preparation belongs to Plumage; bounded decoding, caching and rendering belong to Thaw.
 
@@ -146,13 +147,13 @@ Since **Thaw 1.4.0 / Plumage 1.3.0**, the companion owns the canonical controlle
 - Ordinary content changes using existing primitives do **not** require a firmware rebuild.
 - The same versioned definitions drive companion previews and the native drawing runtime.
 - Thaw negotiates capabilities, accepts bounded chunks and validates size, hash, schema and resources before durable activation.
-- Failed content keeps the previously active pack; missing scenes or invalid startup content fall back to native rendering.
+- Failed content keeps the previously active pack; missing scenes or invalid startup content fall back to neutral controls.
 - An installed valid pack remains available when Home Assistant is disconnected.
 - Packs are **data only**: they cannot run scripts, issue device commands, replace navigation or access arbitrary files/network services.
 
 Current advertised limits are 1 MiB per pack, 16 KiB binary chunks, four installed packs and a 300-second transfer session. SHA-256 verifies content integrity; broker authentication and ACLs authorize local delivery. This is distinct from firmware release signing.
 
-The inherited **Lua home-dial theme engine remains separate**. It runs on the Nest in the native home-dial context; it is not the controller-card pack protocol. New renderer primitives or hardware/input behavior can still require firmware work.
+Setup and updates remove the old Lua theme trees, renderer libraries, bindings, appearance preferences and artwork replacement directories. Installed Plumage packs, their active selection, supplied MQTT artwork/photos and the clock preference are retained. Card protocol **23** and renderer API **1** are unchanged. New renderer primitives or hardware/input behavior can still require firmware work.
 
 See [controller visual packs](docs/controller-visual-packs.md) and [Plumage's authoring guide](https://github.com/booyasatoshi/plumage/blob/main/docs/VISUAL_PACKS.md).
 
@@ -197,7 +198,7 @@ Existing official Nest Temperature Sensor associations and the optional external
 
 ### Persistence and compatibility
 
-Thaw uses `thaw-*` persistent controller state for preferences, Focus, restart history and artwork. Startup migrates older controller files without overwriting newer Thaw state; conflicting older data is archived and failures keep the old data available. Plumage separately migrates eligible integration/card references while preserving real Home Assistant entity and configuration identities.
+Thaw uses `thaw-*` persistent controller state for supported preferences, Focus and restart history. Startup migrates those older controller files without overwriting newer Thaw state; conflicting older data is archived and failures keep the old data available. The removed theme preferences and artwork replacement directories are deleted during setup/update instead. Plumage separately migrates eligible integration/card references while preserving real Home Assistant entity and configuration identities.
 
 Technical compatibility names are intentional. The executable and many crates remain `unfr0zen`; the device service remains `nestlocal`; existing MQTT base topics, installed paths and update-entity IDs retain their established forms. These identifiers are not a claim that Thaw is an upstream release. Do not rename them in working configuration examples just to match the product logo.
 
@@ -319,46 +320,47 @@ The Thaw logo spells **Thaw** in colorful, chunky, ice-covered lettering with me
 
 The selected master, exports and provenance are documented in [assets/brand/README.md](assets/brand/README.md). Application/site icons, native menu/account graphics, terminal artwork and supported splash/recovery assets are derived from that shared design. Legacy asset filenames and installed native image paths can remain for compatibility.
 
-Boot artwork is separate from controller themes and Lua dial themes. The approved splash/animation overlays and recovery-source assets are updated for **future builds**; they do not replace every vendor-owned/procedural graphic in the boot chain. New logos reach a device only through a subsequently built and installed firmware package. Previously published immutable releases retain their original artwork.
+Approved boot artwork is separate from Plumage controller appearances. The approved splash/animation overlays and recovery-source assets are updated for **future builds**; they do not replace every vendor-owned/procedural graphic in the boot chain. New logos reach a device only through a subsequently built and installed firmware package. Previously published immutable releases retain their original artwork.
 
 ## Release history
 
 Thaw and Plumage releases are independent. This table records **Thaw** milestones rather than treating companion-only changes as firmware releases.
 
-| Thaw                                                              | Main derivative changes                                                                                         |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [1.0.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.0.0) | Fledge-derived controller/companion integration, Thaw release signing/source selection and initial boot artwork |
-| [1.0.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.0.1) | Native brightness and Wi-Fi address settings                                                                    |
-| [1.2.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.0) | Portable charging feedback, USB wake policy and persistent clock format                                         |
-| [1.2.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.1) | Real sensor/default approach-wake behavior and simulation-flag cleanup                                          |
-| [1.2.2](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.2) | Detached sensor reception and sleep/wake corrections                                                            |
-| [1.2.3](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.3) | Cold-start sensor acknowledgement and portable battery/unplug feedback corrections                              |
-| [1.3.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.3.0) | Room-photo composition and HVAC-status presentation                                                             |
-| [1.3.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.3.1) | Full-display MQTT image transfer correction                                                                     |
-| [1.3.2](https://github.com/booyasatoshi/thaw/releases/tag/v1.3.2) | Real motion/near/ambient telemetry; subsequent source work adds stock 6.5 discovery compatibility               |
-| [1.4.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.4.0) | Controller visual packs, renderer API 1 and card protocol 23                                                    |
-| [1.4.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.4.1) | Native Thaw identity and measured firmware update progress                                                      |
-| [1.5.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.5.0) | Explicit editing, thermostat mode/range controls, battery/wake reporting and MQTT diagnostic cleanup            |
-| [1.5.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.5.1) | Local secondary navigation, direct thermostat hold-to-edit and timestamped, once-only physical button handling  |
+| Thaw                                                              | Main derivative changes                                                                                                        |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [1.0.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.0.0) | Fledge-derived controller/companion integration, Thaw release signing/source selection and initial boot artwork                |
+| [1.0.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.0.1) | Native brightness and Wi-Fi address settings                                                                                   |
+| [1.2.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.0) | Portable charging feedback, USB wake policy and persistent clock format                                                        |
+| [1.2.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.1) | Real sensor/default approach-wake behavior and simulation-flag cleanup                                                         |
+| [1.2.2](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.2) | Detached sensor reception and sleep/wake corrections                                                                           |
+| [1.2.3](https://github.com/booyasatoshi/thaw/releases/tag/v1.2.3) | Cold-start sensor acknowledgement and portable battery/unplug feedback corrections                                             |
+| [1.3.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.3.0) | Room-photo composition and HVAC-status presentation                                                                            |
+| [1.3.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.3.1) | Full-display MQTT image transfer correction                                                                                    |
+| [1.3.2](https://github.com/booyasatoshi/thaw/releases/tag/v1.3.2) | Real motion/near/ambient telemetry; subsequent source work adds stock 6.5 discovery compatibility                              |
+| [1.4.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.4.0) | Controller visual packs, renderer API 1 and card protocol 23                                                                   |
+| [1.4.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.4.1) | Native Thaw identity and measured firmware update progress                                                                     |
+| [1.5.0](https://github.com/booyasatoshi/thaw/releases/tag/v1.5.0) | Explicit editing, thermostat mode/range controls, battery/wake reporting and MQTT diagnostic cleanup                           |
+| [1.5.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.5.1) | Local secondary navigation, direct thermostat hold-to-edit and timestamped, once-only physical button handling                 |
+| [1.6.1](https://github.com/booyasatoshi/thaw/releases/tag/v1.6.1) | Single-press lists and equipment controls; remove legacy themes, presets, artwork and selectors; retain external Plumage packs |
 
-The six-preset/shared-art expansion followed the early tags and was incorporated into the initial mainline controller integration. The [full Git history](https://github.com/booyasatoshi/thaw/commits/main/) and individual release provenance record the exact source and retained/rebuilt payloads. Documentation and branding on `main` can be newer than the latest numbered firmware release.
+The earlier compiled-preset and shared-art expansion is part of the repository's history; its bundled appearances and illustration assets were removed in 1.6.1. The [full Git history](https://github.com/booyasatoshi/thaw/commits/main/) and individual release provenance record the exact source and retained/rebuilt payloads. Documentation and branding on `main` can be newer than the latest numbered firmware release.
 
 ## Source layout
 
-| Path                                         | Role                                                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `crates/nestlocal`                           | On-device service: thermostat/cloud bridge, protocols, controller, sensors, power and updates  |
-| `crates/nestlocal-theme`                     | Existing Lua/native home-dial theme engine                                                     |
-| `crates/thaw-pixels`                         | Controller pixel/rendering support                                                             |
-| `crates/unfr0zen-core`                       | Firmware structure, native patch discovery, setup, bundle verification and recovery primitives |
-| `crates/unfr0zen-apply`                      | On-device setup/update engine                                                                  |
-| `crates/unfr0zen-host`                       | USB workflows, embedded assets, bundle assembly and host orchestration                         |
-| `crates/unfr0zen-cli`, `crates/unfr0zen-gui` | Source-built recovery/setup interfaces                                                         |
-| `platform/`                                  | Native screen hooks, boot/recovery components, radio, wake and device-specific build sources   |
-| `assets/`                                    | Thaw branding, boot images, fonts and diagrams                                                 |
-| `docs/`                                      | Installation, integration and protocol reference sources                                       |
-| `integrations/`                              | Existing Matter/Zigbee/HA integration material and the historical companion snapshot           |
-| `utils/`                                     | Firmware/build/packaging helpers, artwork export and bundle signing                            |
+| Path                                         | Role                                                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `crates/nestlocal`                           | On-device service: thermostat/cloud bridge, protocols, controller, sensors, power and updates    |
+| `crates/nestlocal-theme`                     | Historical Lua/native home-dial engine source; not built, packaged or installed by Thaw firmware |
+| `crates/thaw-pixels`                         | Controller pixel/rendering support                                                               |
+| `crates/unfr0zen-core`                       | Firmware structure, native patch discovery, setup, bundle verification and recovery primitives   |
+| `crates/unfr0zen-apply`                      | On-device setup/update engine                                                                    |
+| `crates/unfr0zen-host`                       | USB workflows, embedded assets, bundle assembly and host orchestration                           |
+| `crates/unfr0zen-cli`, `crates/unfr0zen-gui` | Source-built recovery/setup interfaces                                                           |
+| `platform/`                                  | Native screen hooks, boot/recovery components, radio, wake and device-specific build sources     |
+| `assets/`                                    | Thaw branding, boot images, fonts and diagrams                                                   |
+| `docs/`                                      | Installation, integration and protocol reference sources                                         |
+| `integrations/`                              | Existing Matter/Zigbee/HA integration material and the historical companion snapshot             |
+| `utils/`                                     | Firmware/build/packaging helpers, artwork export and bundle signing                              |
 
 ### Building and checking changes
 
@@ -424,7 +426,7 @@ Thaw's independent direction rests on substantial work by others:
 - **doomgeneric** — [ozkl](https://github.com/ozkl/doomgeneric); **DOOM** — [id Software](https://github.com/id-Software/DOOM).
 - **Official loader** — [evan-hoddinott](https://github.com/evan-hoddinott).
 - **Cuckoo loader** — [ajb142](https://github.com/ajb142) and [guyman70718](https://github.com/guyman70718).
-- Fonts, weather icons, illustrations and inherited installation photographs retain their individual author/license notices beside the relevant assets. See [brand assets](assets/brand/README.md), [controller illustration credits](crates/nestlocal/src/ui/illustrations/README.md) and the integration's artwork/license files.
+- Retained fonts, vector icons and installation photographs keep their individual author/license notices beside the relevant assets. See [brand assets](assets/brand/README.md) and the integration's artwork/license files. The removed bundled illustrations' [historical credits](https://github.com/booyasatoshi/thaw/blob/4d36159f468d04fa04d36bdb4a87e39b80e8e0f2/crates/nestlocal/src/ui/illustrations/README.md) remain in Git history.
 
 Thaw is based on these projects; it does not claim their work as newly authored here. Upstream notices and third-party licenses remain in the source.
 
