@@ -296,6 +296,7 @@ impl Bridge {
         self.publish_state();
         self.publish_update();
         self.publish_panel();
+        self.publish_privacy();
         if self.themes().is_some() {
             self.publish_theme_inventory();
         } else if !self.mqtt.themes_enabled.load(Ordering::Relaxed) {

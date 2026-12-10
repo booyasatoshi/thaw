@@ -362,6 +362,11 @@ async fn run(config: flags::Config) {
         )
     });
     let integration = bridge.clone().filter(|_| integrated);
+    if !config.mqtt.is_empty() {
+        if let Some(bridge) = &bridge {
+            system::privacy::start(bridge, &config);
+        }
+    }
     if let Some(bridge) = &bridge {
         power::watch(bridge.power.clone());
         panel::presence::start(bridge.panel.ui.clone(), bridge.hardware_sensors.clone());
