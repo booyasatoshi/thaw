@@ -2660,9 +2660,7 @@ fn lights_listed(fonts: &Fonts, name: &str, lights: &[Light], selected: usize, l
     p
 }
 
-/// A light's dimmer (and its card) without the ring and number: its icon
-/// and name, Off, and what holding (a press, for one that only switches)
-/// does.
+/// A light's dimmer (and its card) without the ring and number.
 fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = card_light_accent(light);
@@ -2684,12 +2682,8 @@ fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked:
         }
         let hint = if let Some(edge) = parked.as_ref() {
             edge.limit.as_str()
-        } else if opened && (light.hues || light.kelvins.is_some()) {
-            "Press for color"
-        } else if opened && on {
-            tr!("hint.hold_turn_off")
         } else if opened {
-            tr!("hint.hold_turn_on")
+            tr!("hint.hold_more")
         } else {
             ""
         };
@@ -2705,14 +2699,8 @@ fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked:
         let words = if on { tr!("state.on") } else { tr!("state.off") };
         paint::text(&mut p, fonts.regular(), 96.0, HALF, NUMBER_BASELINE - 8.0, words, 0.0, WHITE);
     }
-    let hint = match (light.dimmable, on) {
-        (true, true) => tr!("hint.hold_turn_off"),
-        (true, false) => tr!("hint.hold_turn_on"),
-        (false, true) => tr!("hint.hold_turn_off"),
-        (false, false) => tr!("hint.hold_turn_on"),
-    };
     if !parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) && opened {
-        line(&mut p, fonts, 366.0, hint, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
@@ -2926,18 +2914,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
             Some(&card.visual),
         );
         card_chip(&mut p, fonts, &capitalise(&card.state), accent);
-        let hint = parked.as_ref().map_or_else(
-            || {
-                if card.can_turn_on && matches!(card.state.as_str(), "off" | "standby") {
-                    tr!("hint.hold_turn_on")
-                } else if card.state == "playing" {
-                    tr!("media.hold_pause")
-                } else {
-                    tr!("media.hold_play")
-                }
-            },
-            |edge| edge.limit.as_str(),
-        );
+        let hint = parked.as_ref().map_or(tr!("hint.hold_more"), |edge| edge.limit.as_str());
         card_footer(&mut p, fonts, hint);
         return p;
     }
@@ -2945,8 +2922,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
     let mut p = paint::face(BLACK);
     label(&mut p, fonts, 150.0, &card.name, MEDIA);
     if !parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) {
-        let action = if card.state == "playing" { tr!("media.hold_pause") } else { tr!("media.hold_play") };
-        line(&mut p, fonts, 366.0, action, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
@@ -4001,8 +3977,7 @@ fn cover_card(fonts: &Fonts, card: &CoverCard) -> Canvas {
     p
 }
 
-/// `opened`: its own screen, which says what a hold does; among the cards,
-/// no hint.
+/// The edit overlay describes the primary action; holding opens additional controls.
 fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_COVER;
@@ -4031,10 +4006,8 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
                     } else {
                         ""
                     }
-                } else if open {
-                    tr!("cover.hold_close")
                 } else {
-                    tr!("cover.hold_open")
+                    tr!("hint.hold_more")
                 }
             },
             |edge| edge.limit.as_str(),
@@ -4057,8 +4030,7 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
     }
     if parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) {
     } else if opened {
-        let open = card.state == "open" || card.state == "opening";
-        line(&mut p, fonts, 366.0, if open { tr!("cover.hold_close") } else { tr!("cover.hold_open") }, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
@@ -4129,7 +4101,7 @@ fn fan_card(fonts: &Fonts, card: &FanCard) -> Canvas {
     p
 }
 
-/// `opened`: its own screen, which says what a hold does.
+/// The edit overlay describes the primary action; holding opens additional controls.
 fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_FAN;
@@ -4154,10 +4126,8 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
             || {
                 if !opened {
                     ""
-                } else if on {
-                    tr!("fan.hold_off")
                 } else {
-                    tr!("fan.hold_on")
+                    tr!("hint.hold_more")
                 }
             },
             |edge| edge.limit.as_str(),
@@ -4181,7 +4151,7 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
     }
     if parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) {
     } else if opened {
-        line(&mut p, fonts, 366.0, if on { tr!("fan.hold_off") } else { tr!("fan.hold_on") }, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
