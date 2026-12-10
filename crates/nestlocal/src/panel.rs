@@ -136,6 +136,10 @@ impl Bridge {
 }
 
 impl ui::Sender for Bridge {
+    fn screen_woke(&self) {
+        Bridge::screen_woke(self);
+    }
+
     fn firmware_update(&self) -> Option<crate::update::Progress> {
         self.updates().map(|updates| updates.progress())
     }
@@ -171,7 +175,7 @@ impl ui::Sender for Bridge {
         for name in ["can_heat", "can_cool"] {
             state.insert(name.into(), truthy(shared.get(name)).into());
         }
-        for name in ["has_hot_water_control", "has_fan"] {
+        for name in ["has_hot_water_control", "has_fan", "has_emer_heat"] {
             state.insert(name.into(), truthy(dev.get(name)).into());
         }
         state.insert("acting".into(), true.into());

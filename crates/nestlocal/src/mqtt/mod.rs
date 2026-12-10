@@ -63,11 +63,13 @@ pub(crate) struct State {
     client: OnceLock<client::Client>,
     /// The unit's wakes since nestlocal started (system/wake.rs).
     wakes: AtomicU64,
+    /// Actual physical backlight off-to-on edges since startup.
+    screen_wakes: AtomicU64,
     announced: Mutex<Option<BTreeMap<String, String>>>, // discovery topic -> config last published
     /// <base>/hot_water_times as last published; None: not since connecting.
     hot_water_times: Mutex<Option<String>>,
-    /// <base>/state as last published, without `wakes`; None: not since
-    /// connecting. A state that differs from it only by readings that moved
+    /// <base>/state as last published; None: not since connecting. A state
+    /// that differs from it only by readings that moved
     /// less than thermostat/report.rs's steps is not sent: it is retained.
     state_published: Mutex<Option<Fields>>,
     /// Native hardware topics last queued, including each detection revision.
@@ -102,6 +104,7 @@ impl State {
             boiler_published: Mutex::new(None),
             client: OnceLock::new(),
             wakes: AtomicU64::new(0),
+            screen_wakes: AtomicU64::new(0),
             announced: Mutex::new(None),
             hot_water_times: Mutex::new(None),
             state_published: Mutex::new(None),
@@ -454,10 +457,16 @@ impl Bridge {
     /// The unit woke (system/wake.rs): the connection checks its keepalive.
     pub fn woke(&self) {
         self.mqtt.wakes.fetch_add(1, Ordering::Relaxed);
+        self.mqtt.state_due.notify_one();
         self.mqtt.boost_check.notify_one();
         if let Some(c) = self.mqtt.client.get() {
             c.woke();
         }
+    }
+
+    pub(crate) fn screen_woke(&self) {
+        self.mqtt.screen_wakes.fetch_add(1, Ordering::Relaxed);
+        self.mqtt.state_due.notify_one();
     }
 
     /// Whether `topic` sets the boiler's supply limit. A retained one is an
@@ -543,10 +552,9 @@ impl Bridge {
         self.announce(dev, sh);
         self.publish_hardware_sensors();
         let shown = self.shown(dev, sh);
-        // The wake count alone changes on every wake: it goes with the next
-        // state that has news.
-        let mut compared = shown.clone();
-        compared.remove("wakes");
+        // Diagnostic wake counters are actual state changes too: report an
+        // observed edge even when the thermostat temperature is unchanged.
+        let compared = shown.clone();
         let mut last = self.mqtt.state_published.lock().unwrap();
         // Remembered once queued: one dropped goes again with the next change.
         if last.as_ref().is_none_or(|last| crate::thermostat::report::differs(last, &compared))
@@ -677,6 +685,7 @@ impl Bridge {
         shown.insert("mqtt_reconnects".into(), reconnects.into());
         shown.insert("mqtt_last_disconnect".into(), last_end.map_or(Value::Null, Value::from));
         shown.insert("wakes".into(), self.mqtt.wakes.load(Ordering::Relaxed).into());
+        shown.insert("screen_wakes".into(), self.mqtt.screen_wakes.load(Ordering::Relaxed).into());
         shown
     }
 

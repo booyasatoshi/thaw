@@ -105,6 +105,20 @@ impl Bridge {
         if can_heat && can_cool {
             modes.push("heat_cool");
         }
+        // A detached unit can retain its native operating mode while its
+        // equipment capability flags are false. Home Assistant rejects a
+        // reported mode omitted from discovery; retain that observed mode
+        // without inventing any other equipment capability.
+        let reported_mode = match sprint(sh.get("target_temperature_type")).as_str() {
+            "heat" => Some("heat"),
+            "cool" => Some("cool"),
+            "range" => Some("heat_cool"),
+            _ => None,
+        };
+        if let Some(mode) = reported_mode.filter(|mode| !modes.contains(mode)) {
+            modes.push(mode);
+        }
+        let has_range_mode = modes.contains(&"heat_cool");
         // The setpoint step the unit's screen takes; Home Assistant takes a
         // step in its own unit, unconverted. Its finest precision is 0.1.
         let step = if sprint(dev.get("temperature_scale")) == "F" { 1.0 } else { 0.5 };
@@ -133,7 +147,7 @@ impl Bridge {
             "preset_mode_value_template" => tmpl("preset"),
             "preset_mode_command_topic" => format!("{set}preset"),
         };
-        if can_heat && can_cool {
+        if has_range_mode {
             // Home Assistant clears the single setpoint when a range is active.
             climate.extend(fields!{
                 "temperature_state_template" => "{{ value_json.target if value_json.mode != 'heat_cool' else None }}",
@@ -154,7 +168,7 @@ impl Bridge {
                 "fan_mode_command_topic" => format!("{set}fan_mode"),
             });
         }
-        add("climate", "thermostat", "", climate);
+        add("climate", "thermostat", "Thermostat", climate);
 
         let sensor = |add: &mut dyn FnMut(&str, &str, &str, Fields),
                       key: &str,
@@ -210,9 +224,11 @@ impl Bridge {
             "IP address",
             fields! {"value_template" => tmpl("local_ip"), "entity_category" => "diagnostic", "icon" => "mdi:ip-network"},
         );
-        for (key, name, icon) in
-            [("mqtt_reconnects", "MQTT reconnects", "mdi:connection"), ("wakes", "Wakes", "mdi:sleep-off")]
-        {
+        for (key, name, icon) in [
+            ("mqtt_reconnects", "MQTT reconnects", "mdi:connection"),
+            ("wakes", "System resumes", "mdi:sleep-off"),
+            ("screen_wakes", "Screen wakes", "mdi:monitor-eye"),
+        ] {
             add(
                 "sensor",
                 key,
@@ -289,20 +305,17 @@ impl Bridge {
                 },
             );
         }
-        for (key, name, field) in
-            [("light_level", "Light level", "visible"), ("infrared_light", "Infrared light", "infrared")]
-        {
-            let mut config = fields! {
+        add(
+            "sensor",
+            "light_level",
+            "Light level",
+            fields! {
                 "state_topic" => format!("{}/light", self.mqtt.base),
-                "value_template" => tmpl(field),
+                "value_template" => tmpl("visible"),
                 "state_class" => "measurement",
                 "icon" => "mdi:brightness-6",
-            };
-            if key == "infrared_light" {
-                config.insert("entity_category".into(), "diagnostic".into());
-            }
-            add("sensor", key, name, config);
-        }
+            },
+        );
 
         let sw = |add: &mut dyn FnMut(&str, &str, &str, Fields), key: &str, name: &str, icon: &str| {
             add(
@@ -349,7 +362,7 @@ impl Bridge {
         );
         sw(&mut add, "learning_mode", "Auto-Schedule", "mdi:school");
         sw(&mut add, "auto_away_enable", "Home/Away Assist", "mdi:home-account");
-        sw(&mut add, "sunlight_correction_enabled", "Sunblock", "mdi:weather-sunny");
+        sw(&mut add, "sunlight_correction_enabled", "Sunblock enabled", "mdi:weather-sunny");
         let boiler_state = self.opentherm.snapshot();
         // With True Radiant, Early-On is the cooling's alone.
         let radiant = boiler_state.true_radiant(dev);
@@ -691,11 +704,16 @@ impl Bridge {
             );
         }
         if let Some(updates) = self.updates() {
+            let update_state = updates.state();
+            let update_name = update_state["installed_version"]
+                .as_str()
+                .filter(|version| !version.is_empty())
+                .map_or_else(|| "Thaw".to_owned(), |version| format!("Thaw {version}"));
             // Install only on a unit that installs updates itself.
             add(
                 "update",
                 "unfr0zen",
-                "Thaw",
+                &update_name,
                 fields! {
                     "state_topic" => format!("{}/update", self.mqtt.base),
                     "device_class" => "firmware",
@@ -704,6 +722,17 @@ impl Bridge {
                     "json_attributes_topic" => format!("{}/update/progress", self.mqtt.base),
                     "command_topic" => if updates.can_install() { format!("{set}update").into() } else { Value::Null },
                     "payload_install" => "install",
+                },
+            );
+            add(
+                "button",
+                "check_update",
+                "Check for Thaw update",
+                fields! {
+                    "state_topic" => Value::Null,
+                    "command_topic" => format!("{set}check_update"),
+                    "entity_category" => "config",
+                    "icon" => "mdi:update",
                 },
             );
         }
@@ -814,6 +843,18 @@ impl Bridge {
         // Publish what changed; remove what the equipment no longer offers.
         let old = self.mqtt.announced.lock().unwrap().replace(configs.clone()).unwrap_or_default();
         if old.is_empty() {
+            // These retained records came from the prior daemon. The
+            // duplicate updater targets this same firmware; prerelease
+            // selection is unsupported, and no infrared channel is measured.
+            // Supported entities retain their existing unique IDs.
+            for (component, key) in [
+                ("update", "nestlocal"),
+                ("switch", "update_pre_releases"),
+                ("switch", "act_as_thermostat"),
+                ("sensor", "infrared_light"),
+            ] {
+                self.publish(&format!("{}/{component}/{id}/{key}/config", self.mqtt.discovery), true, b"");
+            }
             let selector = format!("{}/select/{id}/paired_sensor/config", self.mqtt.discovery);
             if !configs.contains_key(&selector) {
                 self.publish(&selector, true, b"");

@@ -1245,6 +1245,10 @@ pub struct ClimateCard {
     #[serde(default)]
     pub target: Option<f64>,
     #[serde(default)]
+    pub target_low: Option<f64>,
+    #[serde(default)]
+    pub target_high: Option<f64>,
+    #[serde(default)]
     pub current: Option<f64>,
     #[serde(default = "min_temp")]
     pub min: f64,
@@ -1417,7 +1421,7 @@ impl ClimateCard {
         let can = |modes: &[&str]| modes.contains(&self.mode.as_str());
         let fits = match self.action.as_str() {
             _ if self.mode == "off" => false,
-            "heating" | "preheating" => can(&["heat", "heat_cool", "auto"]),
+            "heating" | "preheating" => can(&["heat", "heat_cool", "auto", "emergency_heat"]),
             "cooling" => can(&["cool", "heat_cool", "auto"]),
             _ => true,
         };
@@ -1563,6 +1567,13 @@ impl Nest {
                 .filter(|(_, can)| *can)
                 .map(|(mode, _)| mode.to_owned()),
         );
+        let native_mode = text("mode");
+        if matches!(native_mode.as_str(), "heat" | "cool" | "heat_cool") && !modes.contains(&native_mode) {
+            modes.push(native_mode.clone());
+        }
+        if on("has_emer_heat") {
+            modes.push("emergency_heat".into());
+        }
         // The bridge always says a fan mode (auto); only one with a fan has one.
         let fan_mode = s.get("fan_mode").and_then(Value::as_str).map(str::to_owned).filter(|_| on("has_fan"));
         let card = ClimateCard {
@@ -1570,9 +1581,15 @@ impl Nest {
             unit: if fahrenheit { "°F" } else { "°C" }.into(),
             name: tr!("nest.thermostat").into(),
             icon: String::new(),
-            mode: text("mode"),
+            mode: if on("has_emer_heat") && (on("emer_heat_enable") || on("emergency_heat")) {
+                "emergency_heat".into()
+            } else {
+                native_mode
+            },
             action: text("action"),
             target: shown("target"),
+            target_low: shown("target_low"),
+            target_high: shown("target_high"),
             current: shown("current_temperature"),
             min,
             max,
@@ -2215,6 +2232,19 @@ mod tests {
         let with = Nest::from_state(state(true).as_object().unwrap());
         assert_eq!(with.card.choices(ClimateChoice::Fan), (&["auto".to_owned(), "on".to_owned()][..], Some("auto")));
         assert_eq!(with.card.choices(ClimateChoice::Preset).0, ["none", "eco"]);
+    }
+
+    #[test]
+    fn emergency_mode_stays_selected_between_heating_cycles() {
+        let mut state = serde_json::json!({"mode":"heat", "can_heat":true, "has_emer_heat":true,
+            "emer_heat_enable":true, "emergency_heat":false, "action":"idle"});
+        let nest = Nest::from_state(state.as_object().unwrap());
+        assert_eq!(nest.card.mode, "emergency_heat");
+        assert!(nest.card.emergency_heat);
+        state["has_emer_heat"] = serde_json::json!(false);
+        let nest = Nest::from_state(state.as_object().unwrap());
+        assert_eq!(nest.card.mode, "heat");
+        assert!(!nest.card.modes.iter().any(|mode| mode == "emergency_heat"));
     }
 
     #[test]

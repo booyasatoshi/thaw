@@ -2279,6 +2279,27 @@ fn status_row(p: &mut Canvas, fonts: &Fonts, y: f32, icon_name: &str, doing: &st
 /// The thermostat's card: as its dial shows it, or Eco and its leaf.
 fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
     let card = &nest.card;
+    if card.mode == "heat_cool" && !nest.eco {
+        if let (Some(low), Some(high)) = (card.target_low, card.target_high) {
+            // Both limits are visible before choosing which one to edit. Keep
+            // the normal themed background, header, status and ring.
+            let mut p = nest_still(fonts, nest, Some((low + high) / 2.0), false, now, None);
+            climate_moving(&mut p, None, fonts, card, None, None, None, None);
+            let shown = |value: f64| {
+                if card.step < 1.0 {
+                    format!("{value:.1}°")
+                } else {
+                    format!("{value:.0}°")
+                }
+            };
+            let custom = paint::custom() || card.visual.photo.0.is_some();
+            let tint = if custom { climate_ink() } else { WHITE };
+            let y = if custom { 292.0 } else { 240.0 };
+            paint::text(&mut p, fonts.medium(), 48.0, HALF, y, &format!("Heat {}", shown(low)), 0.0, tint);
+            paint::text(&mut p, fonts.medium(), 48.0, HALF, y + 60.0, &format!("Cool {}", shown(high)), 0.0, tint);
+            return p;
+        }
+    }
     // Off: the ring without a target on it.
     let target = card.target.filter(|_| card.mode != "off");
     let mut p = nest_still(fonts, nest, target, false, now, None);

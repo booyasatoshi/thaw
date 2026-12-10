@@ -7,6 +7,12 @@ use super::device;
 use super::paint;
 use crate::tr;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct OverlayKey {
+    pub battery: Option<Option<u8>>,
+    pub hint: Option<&'static str>,
+}
+
 /// A quiet battery badge while the display is away from external power.
 /// The layer uses the current canvas layout, including the panel's rotation.
 #[cfg(test)]
@@ -29,10 +35,26 @@ pub fn overlay(fonts: &paint::Fonts, frame: &mut device::Frame, level: Option<u8
 }
 
 /// A transparent layer for the display to cache until the reading changes.
+#[cfg(test)]
 pub fn badge_layer(fonts: &paint::Fonts, level: Option<u8>) -> paint::Canvas {
+    status_layer(fonts, OverlayKey { battery: Some(level), hint: None })
+}
+
+/// Battery status and the current input affordance share one cached layer
+/// so neither can erase the other when its state changes.
+pub(super) fn status_layer(fonts: &paint::Fonts, status: OverlayKey) -> paint::Canvas {
     let mut layer = paint::canvas(paint::BLACK);
     layer.pixmap.fill(tiny_skia::Color::TRANSPARENT);
-    badge(fonts, &mut layer, level);
+    if let Some(level) = status.battery {
+        badge(fonts, &mut layer, level);
+    }
+    if let Some(hint) = status.hint {
+        let hint = paint::fit(fonts.medium(), 16.0, hint, 0.0, 254.0);
+        let width = (paint::measure(fonts.medium(), 16.0, &hint, 0.0) + 26.0).min(280.0);
+        let background = if paint::custom() { paint::SURFACE_CARD } else { [27, 29, 33] };
+        paint::pill(&mut layer, 240.0 - width / 2.0, 406.0, width, 27.0, paint::colour(background));
+        paint::text(&mut layer, fonts.medium(), 16.0, 240.0, 425.0, &hint, 0.0, paint::WHITE);
+    }
     layer
 }
 
@@ -43,7 +65,7 @@ fn badge(fonts: &paint::Fonts, canvas: &mut paint::Canvas, level: Option<u8>) {
     let left = 240.0 - width / 2.0;
     let background = if paint::custom() { paint::SURFACE_CARD } else { [27, 29, 33] };
     paint::pill(canvas, left, 27.0, width, 30.0, paint::colour(background));
-    battery(canvas, left + 13.0, 35.0, 24.0, 14.0, level, 1.0, 1.0);
+    battery(fonts, canvas, left + 13.0, 35.0, 24.0, 14.0, level, 1.0, 1.0);
     paint::text_at(canvas, fonts.medium(), 17.0, left + 45.0, 48.0, &label, 0.0, paint::WHITE, 1.0);
 }
 
@@ -67,7 +89,7 @@ pub fn charging_estimate(
     let title = if full { tr!("power.charged") } else { tr!("power.connected") };
 
     paint::text(&mut canvas, fonts.medium(), 30.0, 240.0, 103.0, title, 0.0, paint::WHITE);
-    battery(&mut canvas, 160.0, 145.0, 150.0, 86.0, level, 1.0, pulse);
+    battery(fonts, &mut canvas, 160.0, 145.0, 150.0, 86.0, level, 1.0, pulse);
     paint::text(&mut canvas, fonts.digits(), 78.0, 240.0, 330.0, &percentage(level), -0.8, paint::WHITE);
     let note = if level.is_none() {
         tr!("power.battery_unknown")
@@ -84,11 +106,12 @@ pub fn charging_estimate(
 }
 
 fn percentage(level: Option<u8>) -> String {
-    level.map(|level| format!("{}%", level.min(100))).unwrap_or_else(|| "—".to_owned())
+    level.map(|level| format!("{}%", level.min(100))).unwrap_or_else(|| "?".to_owned())
 }
 
 #[allow(clippy::too_many_arguments)] // a scalable glyph: bounds, value and animation
 fn battery(
+    fonts: &paint::Fonts,
     canvas: &mut paint::Canvas,
     x: f32,
     y: f32,
@@ -120,7 +143,10 @@ fn battery(
         edge,
         paint::colour(paint::GREY),
     );
-    let Some(level) = level else { return };
+    let Some(level) = level else {
+        paint::text(canvas, fonts.medium(), height * 0.74, x + width / 2.0, y + height * 0.77, "?", 0.0, paint::WHITE);
+        return;
+    };
     let inset = edge * 2.0;
     let fill = (width - inset * 2.0) * f32::from(level.min(100)) / 100.0 * reveal;
     if fill > 0.0 {
@@ -163,7 +189,7 @@ mod tests {
 
     #[test]
     fn unknown_and_out_of_range_levels_do_not_invent_a_reading() {
-        assert_eq!(percentage(None), "—");
+        assert_eq!(percentage(None), "?");
         assert_eq!(percentage(Some(255)), "100%");
         assert_eq!(percentage(Some(0)), "0%");
         let fonts = paint::Fonts::built_in();

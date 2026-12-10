@@ -1,14 +1,11 @@
 //! What the ring and button do, as a state machine apart from the unit: it
 //! takes turns, presses and time, and says what should happen (Effect).
 //!
-//! One rule throughout: zoomed out on the cards (the chooser), the ring
-//! moves between devices; opened, it works the device: nothing is done to
-//! a device from the cards themselves, a press only opens it. Waking shows the
-//! chooser on the thermostat, or what Home Assistant chose (Wake). A press
-//! opens the card; inside, a press acts, or opens a ring of actions whose
-//! first is Back. A long press goes back a level. Going back is the hand's
-//! alone: left untouched, the screen times out wherever it is, and the next
-//! wake starts again from the top.
+//! The ring browses cards until an explicit hold opens edit mode. A short
+//! press selects a card without changing its device; a second hold leaves
+//! edit mode. Edit permission ends on sleep, inactivity, replacement or an
+//! interrupting screen. Native safety prompts and explicit native Settings
+//! retain their own interaction rules.
 
 use std::time::{Duration, Instant};
 
@@ -110,6 +107,29 @@ fn holds(card: &Card, id: &str) -> bool {
         Card::Fan(c) => c.id == id,
         _ => false,
     }
+}
+
+fn card_identities(cards: &Cards) -> Vec<String> {
+    cards
+        .cards
+        .iter()
+        .map(|card| match card {
+            Card::Lights(c) => {
+                format!("lights:{:?}", c.lights.iter().chain(&c.members).map(|l| &l.id).collect::<Vec<_>>())
+            }
+            Card::Climate(c) => format!("climate:{}", c.id),
+            Card::Media(c) => format!("media:{}", c.id),
+            Card::Options(c) => format!("options:{}", c.id),
+            Card::Cover(c) => format!("cover:{}", c.id),
+            Card::Fan(c) => format!("fan:{}", c.id),
+            Card::Camera(c) => format!("camera:{}", c.id),
+            Card::Alarm(c) => format!("alarm:{}", c.id),
+            Card::Action(c) => format!("action:{}", c.id),
+            Card::Face(c) => format!("face:{}", c.id),
+            Card::Focus(c) => format!("focus:{}", c.id),
+            Card::Unknown => "unknown".into(),
+        })
+        .collect()
 }
 
 /// What of a device a command sets, to follow Home Assistant's reports of it.
@@ -392,6 +412,12 @@ pub enum Slot {
 pub enum Action {
     /// Back to the cards.
     Back,
+    /// Opens the selected thermostat target for deliberate adjustment.
+    Temperature,
+    HeatingTarget,
+    CoolingTarget,
+    /// Starts or pauses the selected Focus timer after edit was entered.
+    FocusToggle,
     /// Switches the light on (true) or off.
     Switch(bool),
     /// Plays (true) or pauses the media player.
@@ -460,6 +486,13 @@ impl Dial {
             Dial::Card(slot) => Slot::Card(slot),
         }
     }
+}
+
+/// The explicitly chosen native target in automatic heat/cool mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetBound {
+    Heating,
+    Cooling,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -745,6 +778,11 @@ pub struct Machine {
     waking_turn: bool,
     movement: i32,
     pending: Option<Command>,
+    editing: bool,
+    edit_origin: Option<Mode>,
+    native_access: bool,
+    native_safety: bool,
+    target_bound: Option<TargetBound>,
     /// A dimmer that reached its lowest turning down, and when: turning on
     /// down from there after DETENT turns it off (B2).
     floor: Option<(usize, usize, Instant)>,
@@ -869,6 +907,11 @@ impl Machine {
             waking_turn: false,
             movement: 0,
             pending: None,
+            editing: false,
+            edit_origin: None,
+            native_access: false,
+            native_safety: false,
+            target_bound: None,
             last_sent: now,
             owned: false,
             held: false,
@@ -999,7 +1042,7 @@ impl Machine {
 
     /// The Focus card's options, as its timer has them: Back first.
     fn focus_actions(&self) -> Vec<Action> {
-        let mut actions = vec![Action::Back];
+        let mut actions = vec![Action::Back, Action::FocusToggle];
         match self.focus.phase {
             Phase::Ready => actions.push(Action::FocusBusy(true)),
             Phase::Busy => actions.push(Action::FocusBusy(false)),
@@ -1030,6 +1073,7 @@ impl Machine {
             let slot = self.focus_card().map(|(slot, _)| slot);
             let free = !matches!(self.mode, Mode::Idle | Mode::Native | Mode::Alert { .. }) && !self.alarm_urgent();
             if let (Some(slot), true, false) = (slot, free, late) {
+                self.clear_edit();
                 if !lit {
                     out.push(Effect::WakeDisplay);
                     self.lighting = Some(now + LIGHTING);
@@ -1079,9 +1123,8 @@ impl Machine {
         nest.card.visual.picture = self.cards.thermostat_picture.clone();
         nest.card.visual.photo = self.cards.thermostat_art.clone();
         if self.nest.as_ref() != Some(&nest) {
-            if nest.card.mode == "heat_cool" && matches!(self.mode, Mode::Dial { of: Dial::Nest, .. }) {
-                self.mode = Mode::Native;
-                self.pending = None;
+            if self.editing && self.nest.as_ref().is_some_and(|old| old.card.mode != nest.card.mode) {
+                self.clear_edit();
             }
             self.nest = Some(nest);
             self.dirty = true;
@@ -1139,15 +1182,11 @@ impl Machine {
         }
     }
 
-    /// The thermostat opened: its own dial, or Nest's.
+    /// The selected thermostat is a read-only Thaw screen until edit is held.
     fn thermostat(&mut self) -> Mode {
         self.dial_offset = 0.0;
-        match &self.nest {
-            // The stock dial owns its separate heating and cooling limits.
-            Some(nest) if nest.card.mode == "heat_cool" => Mode::Native,
-            Some(_) if !self.nest_dial_shown() => self.dial_at(Dial::Nest),
-            _ => Mode::Native,
-        }
+        self.target_bound = None;
+        self.dial_at(Dial::Nest)
     }
 
     /// Settings, on `setting`'s row.
@@ -1188,12 +1227,22 @@ impl Machine {
     /// Redocking is an interaction. Restore the current view with a fresh
     /// inactivity deadline without changing real-time timers or alarms.
     pub fn resume_after_charge(&mut self, now: Instant) {
+        self.clear_edit();
         self.last_input = now;
         self.dirty = true;
     }
 
     /// New cards from Home Assistant: keeps the mode if what it shows exists.
     pub fn set_cards(&mut self, cards: Cards, out: &mut Vec<Effect>) {
+        let replaced = card_identities(&cards) != card_identities(&self.cards)
+            || cards.settings_lock() != self.cards.settings_lock();
+        if replaced {
+            self.clear_edit();
+            if self.mode == Mode::Native && !self.settings_open && !self.native_safety {
+                self.native_access = false;
+                self.go(Mode::Home, out);
+            }
+        }
         // A device reported off the way the Nest was taking it: changed
         // elsewhere (a phone, straight after a turn). What was sent stops
         // standing over it, and an open screen shows it now.
@@ -1273,9 +1322,9 @@ impl Machine {
         self.dirty = true;
     }
 
-    /// Whether the cards should run: there are some, and nlclient is up.
+    /// Whether the controller should run: guard the native ring even without cards.
     pub fn set_active(&mut self, nlclient: bool, now: Instant, out: &mut Vec<Effect>) {
-        let active = nlclient && !self.cards.cards.is_empty();
+        let active = nlclient;
         if !active && self.mode != Mode::Idle {
             logf!(
                 "ui: {}",
@@ -1288,8 +1337,9 @@ impl Machine {
             self.go(Mode::Idle, out);
         } else if active && self.mode == Mode::Idle {
             logf!("ui: {} home screen cards", self.cards.cards.len());
-            // nlclient may be anywhere; the cards start from its home dial.
-            self.go(Mode::Native, out);
+            // Protect the ring even before retained cards or native buckets arrive.
+            // Native alerts still explicitly take priority through nest_alert.
+            self.go(if self.native_safety { Mode::Native } else { Mode::Home }, out);
             self.last_input = now - NATIVE_IDLE;
         }
     }
@@ -1457,7 +1507,11 @@ impl Machine {
     /// ring until it's done, as Nest's own dial is.
     pub fn nest_alert(&mut self, now: Instant, out: &mut Vec<Effect>) {
         self.detached_base = false;
+        self.clear_edit();
+        self.native_access = true;
+        self.native_safety = true;
         if matches!(self.mode, Mode::Idle | Mode::Native) {
+            self.sync(out);
             return;
         }
         logf!("ui: the Nest shows an alert: its screen");
@@ -1484,9 +1538,17 @@ impl Machine {
 
     /// Moves to `mode`.
     fn go(&mut self, mode: Mode, out: &mut Vec<Effect>) {
-        if let Some(command) = self.pending.take() {
-            self.sent_target(&command);
-            out.push(Effect::Send(command));
+        // Leaving a context never commits a delayed value accidentally.
+        self.pending = None;
+        if self.editing && self.mode.card_slot() != mode.card_slot() {
+            self.clear_edit();
+        }
+        if matches!(mode, Mode::Home | Mode::Chooser(_) | Mode::Glance | Mode::Idle | Mode::Alert { .. }) {
+            self.clear_edit();
+        }
+        if !matches!(mode, Mode::Native | Mode::SettingsPad { .. }) {
+            self.native_access = false;
+            self.native_safety = false;
         }
         if !matches!(mode, Mode::Home | Mode::Chooser(_)) {
             self.turn = 0;
@@ -1517,6 +1579,121 @@ impl Machine {
             self.go(Mode::SettingsPad { at: PAD_START, entered: Code::default(), then: Box::new(mode) }, out);
         } else {
             self.go(mode, out);
+        }
+    }
+
+    /// No physical value edit survives a different interaction context.
+    fn clear_edit(&mut self) {
+        self.editing = false;
+        self.edit_origin = None;
+        self.pending = None;
+        self.target_bound = None;
+        self.turn = 0;
+        self.floor = None;
+        self.push = None;
+        self.dial_offset = 0.0;
+    }
+
+    /// A modal overlay interrupts editing before it can conceal a pending write.
+    pub fn interrupt_edit(&mut self) {
+        self.clear_edit();
+        self.dirty = true;
+    }
+
+    fn edit_expired(&self, now: Instant, lit: bool) -> bool {
+        self.editing
+            && ((!lit && self.lighting.is_none_or(|until| now >= until))
+                || self.idle(now) >= self.cards.card_idle().unwrap_or(CARD_IDLE))
+    }
+
+    fn finish_edit(&mut self, out: &mut Vec<Effect>) {
+        let origin = self.edit_origin.take();
+        self.clear_edit();
+        if let Some(origin) = origin {
+            self.mode = origin;
+            self.follow();
+        }
+        self.dirty = true;
+        self.sync(out);
+    }
+
+    pub fn editing(&self) -> bool {
+        self.editing
+    }
+
+    /// Shared with the status overlay, including external visual packs.
+    pub fn interaction_hint(&self) -> Option<&'static str> {
+        if matches!(
+            self.mode,
+            Mode::Idle
+                | Mode::Home
+                | Mode::Native
+                | Mode::Chooser(_)
+                | Mode::Glance
+                | Mode::Alert { .. }
+                | Mode::AlarmPad { .. }
+                | Mode::SettingsPad { .. }
+                | Mode::AlarmOpen { .. }
+        ) {
+            return None;
+        }
+        Some(if self.editing {
+            match self.target_bound {
+                Some(TargetBound::Heating) => "EDIT heating target · Hold to finish",
+                Some(TargetBound::Cooling) => "EDIT cooling target · Hold to finish",
+                None => "EDIT · Hold to finish",
+            }
+        } else {
+            "Hold to edit · Turn to browse"
+        })
+    }
+
+    /// Returns true when the safety policy has completely handled this input.
+    fn safe_input(&mut self, input: Input, out: &mut Vec<Effect>) -> bool {
+        match input {
+            Input::LongPress => {
+                out.push(Effect::Click);
+                if self.editing {
+                    self.finish_edit(out);
+                } else {
+                    if let Mode::Chooser(index) = self.mode {
+                        self.open(index, out);
+                    }
+                    if self.mode == Mode::Home {
+                        let mode = self.thermostat();
+                        self.go_unlocked(mode, out);
+                    }
+                    if matches!(
+                        self.mode,
+                        Mode::Idle | Mode::Native | Mode::Home | Mode::Chooser(_) | Mode::SettingsPad { .. }
+                    ) {
+                        return true;
+                    }
+                    self.pending = None;
+                    self.edit_origin = Some(self.mode.clone());
+                    self.editing = true;
+                    self.target_bound = None;
+                    self.turn = 0;
+                    match self.mode {
+                        Mode::Dial { .. } | Mode::ActionView { .. } | Mode::FaceView { .. } => self.press(out),
+                        Mode::AlarmView { slot } => self.mode = Mode::AlarmModes { slot, selected: 0 },
+                        _ => {}
+                    }
+                    self.dirty = true;
+                    self.sync(out);
+                }
+                true
+            }
+            Input::Turn(_) if !self.editing && !matches!(self.mode, Mode::Home | Mode::Chooser(_)) => {
+                let slot = self.mode.card_slot().unwrap_or(Slot::Settings);
+                self.go(Mode::Chooser(self.place(slot)), out);
+                false
+            }
+            Input::Press if !self.editing && !matches!(self.mode, Mode::Home | Mode::Chooser(_)) => {
+                self.dirty = true;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1567,7 +1744,8 @@ impl Machine {
 
     /// Hands the display and the ring over as what the UI shows now needs.
     fn sync(&mut self, out: &mut Vec<Effect>) {
-        let (own, hold) = (self.owns(), self.mode.holding() || self.waking_turn);
+        let native_guard = self.mode == Mode::Native && !self.native_access && !self.settings_open;
+        let (own, hold) = (self.owns(), self.mode.holding() || self.waking_turn || native_guard);
         if own != self.owned || hold != self.held {
             logf!(
                 "ui: {} the ring, {} the display",
@@ -1589,6 +1767,17 @@ impl Machine {
 
     pub fn input(&mut self, input: Input, now: Instant, lit: bool, out: &mut Vec<Effect>) {
         let pause = now.duration_since(self.last_input);
+        // Runtime delivers input before its timer tick. A waking or late
+        // gesture must never use a permission whose screen already expired.
+        if self.edit_expired(now, lit) {
+            self.finish_edit(out);
+            self.last_input = now;
+            if !lit {
+                out.push(Effect::WakeDisplay);
+                self.lighting = Some(now + LIGHTING);
+            }
+            return;
+        }
         self.last_input = now;
         if self.waking_turn {
             if matches!(input, Input::Turn(_)) && pause < GESTURE {
@@ -1602,6 +1791,9 @@ impl Machine {
         self.wake_moved = false;
         self.journey = None;
         self.kept_dark = false;
+        if self.mode == Mode::Native && !self.native_access && !self.settings_open {
+            self.go(Mode::Chooser(self.place(Slot::Thermostat)), out);
+        }
         match (&self.mode, input) {
             (Mode::Idle, _) => return,
             // A notification: a press answers it, a long press puts it away.
@@ -1659,6 +1851,11 @@ impl Machine {
             _ => {}
         }
         self.hint = false;
+        let protected_pad =
+            matches!(self.mode, Mode::AlarmPad { .. } | Mode::SettingsPad { .. } | Mode::AlarmOpen { .. });
+        if !protected_pad && self.safe_input(input, out) {
+            return;
+        }
         match input {
             Input::Press => self.press(out),
             Input::LongPress => self.back(out),
@@ -1884,6 +2081,7 @@ impl Machine {
     /// A notification from Home Assistant: over whatever shows, the display
     /// woken for it, with a chime; one already showing gives way to it.
     pub fn show_alert(&mut self, alert: Alert, now: Instant, lit: bool, out: &mut Vec<Effect>) {
+        self.clear_edit();
         if self.mode == Mode::Idle || self.alarm_urgent() {
             return;
         }
@@ -2361,6 +2559,18 @@ impl Machine {
                     out.push(Effect::Send(command));
                 }
                 let mut actions = vec![Action::Back];
+                if let Some(card) = self.climate(of) {
+                    if of == Dial::Nest && card.mode == "heat_cool" {
+                        if card.target_low.is_some() {
+                            actions.push(Action::HeatingTarget);
+                        }
+                        if card.target_high.is_some() {
+                            actions.push(Action::CoolingTarget);
+                        }
+                    } else if card.target.is_some() {
+                        actions.push(Action::Temperature);
+                    }
+                }
                 // While Home Assistant decides when to heat, the thermostat's
                 // own modes and presets aren't the household's to change.
                 let asked = of == Dial::Nest && self.asked();
@@ -2687,6 +2897,7 @@ impl Machine {
 
     /// nlclient's own Settings, from its menu on its home dial.
     fn open_nest_settings(&mut self, out: &mut Vec<Effect>) {
+        self.native_access = true;
         self.go(Mode::Native, out);
         self.settings_open = true;
         out.push(Effect::OpenNestSettings);
@@ -2919,9 +3130,34 @@ impl Machine {
     /// has gone one, as the Nest's does.
     fn turn_thermostat(&mut self, of: Dial, target: f64, out: &mut Vec<Effect>) {
         // A mode with no temperature (dry, fan only): nothing to set.
-        let Some(card) = self.climate(of).filter(|c| c.target.is_some()) else { return };
-        let (step, id, ring, whole) = (card.step, card.id.clone(), card.ring(), card.whole());
+        let Some(card) = self.climate(of).filter(|_| self.target_for(of).is_some()) else { return };
+        let (step, mut ring, mut whole) = (card.step, card.ring(), card.whole());
         let (mut min, mut max) = (card.min, card.max);
+        if of == Dial::Nest {
+            let gap = crate::thermostat::schedule::RANGE_GAP
+                * if self.nest.as_ref().is_some_and(|n| n.fahrenheit) { 1.8 } else { 1.0 };
+            match self.target_bound {
+                Some(TargetBound::Heating) => {
+                    let Some(high) = card.target_high else { return };
+                    max = max.min(high - gap);
+                }
+                Some(TargetBound::Cooling) => {
+                    let Some(low) = card.target_low else { return };
+                    min = min.max(low + gap);
+                }
+                None if card.mode == "heat_cool" => return,
+                None => {}
+            }
+            if self.target_bound.is_some() {
+                min = (min / step).ceil() * step;
+                max = (max / step).floor() * step;
+                if min > max {
+                    return;
+                }
+                ring.push = [false, false];
+                whole = [min, max];
+            }
+        }
         let clicks = self.turn / CLIMATE_CLICK;
         if clicks == 0 {
             return;
@@ -2945,7 +3181,7 @@ impl Machine {
                 let next = (target + step * side as f64).clamp(whole[0], whole[1]);
                 self.dial_offset = 0.0;
                 self.mode = Mode::Dial { of, target: next };
-                self.pending = Some(Command::Temperature(id, next));
+                self.pending = self.target_command(of, next);
             }
             return;
         }
@@ -2977,7 +3213,7 @@ impl Machine {
         out.push(Effect::Click);
         if of != Dial::Nest {
             // A climate's: Home Assistant's set_temperature, as the ring rests.
-            self.pending = Some(Command::Temperature(id, next));
+            self.pending = self.target_command(of, next);
             return;
         }
         if self.nest.as_ref().is_some_and(|n| n.eco) {
@@ -2988,21 +3224,27 @@ impl Machine {
                 nest.card.preset = Some("none".to_owned());
             }
         }
-        if let Some(nest) = &self.nest {
-            self.pending = Some(Command::Nest("target".into(), nest.celsius(next).to_string()));
-        }
+        self.pending = self.target_command(of, next);
     }
 
     /// The thermostat's target just sent: its card shows it at once.
     fn sent_target(&mut self, command: &Command) {
         let Mode::Dial { of, target } = self.mode else { return };
         let sent = match command {
-            Command::Nest(name, _) => name == "target" && of == Dial::Nest,
+            Command::Nest(name, _) => {
+                matches!(name.as_str(), "target" | "target_low" | "target_high") && of == Dial::Nest
+            }
             Command::Temperature(..) => of != Dial::Nest,
             _ => false,
         };
+        let bound = self.target_bound;
         if let (true, Some(card)) = (sent, self.climate_mut(of)) {
-            card.target = Some(on_step(target, card.step));
+            let value = Some(on_step(target, card.step));
+            match bound {
+                Some(TargetBound::Heating) if of == Dial::Nest => card.target_low = value,
+                Some(TargetBound::Cooling) if of == Dial::Nest => card.target_high = value,
+                _ => card.target = value,
+            }
         }
     }
 
@@ -3048,8 +3290,31 @@ impl Machine {
 
     /// A thermostat's dial, as it is now.
     fn dial_at(&self, of: Dial) -> Mode {
-        let target = self.climate(of).map_or(0.0, |c| c.target.unwrap_or((c.min + c.max) / 2.0));
+        let target = self.target_for(of).unwrap_or_else(|| self.climate(of).map_or(0.0, |c| (c.min + c.max) / 2.0));
         Mode::Dial { of, target }
+    }
+
+    pub fn target_for(&self, of: Dial) -> Option<f64> {
+        let card = self.climate(of)?;
+        match (of, self.target_bound) {
+            (Dial::Nest, Some(TargetBound::Heating)) => card.target_low,
+            (Dial::Nest, Some(TargetBound::Cooling)) => card.target_high,
+            _ => card.target,
+        }
+    }
+
+    fn target_command(&self, of: Dial, target: f64) -> Option<Command> {
+        if of != Dial::Nest {
+            return Some(Command::Temperature(self.climate(of)?.id.clone(), target));
+        }
+        let nest = self.nest.as_ref()?;
+        let name = match self.target_bound {
+            Some(TargetBound::Heating) => "target_low",
+            Some(TargetBound::Cooling) => "target_high",
+            None if nest.card.mode == "heat_cool" => return None,
+            None => "target",
+        };
+        Some(Command::Nest(name.into(), nest.celsius(target).to_string()))
     }
 
     /// The mode the off prompt's first row turns a thermostat on in: heat,
@@ -3064,6 +3329,9 @@ impl Machine {
     /// `choice` set to `option` on a thermostat: sent as its own command
     /// (nestlocal's, or Home Assistant's), and on its card at once.
     fn choose(&mut self, of: Dial, choice: ClimateChoice, option: &str, out: &mut Vec<Effect>) {
+        if choice == ClimateChoice::Mode {
+            self.target_bound = None;
+        }
         match of {
             Dial::Nest => {
                 let name = match choice {
@@ -3074,7 +3342,14 @@ impl Machine {
                     // The Nest has no swing.
                     ClimateChoice::Swing | ClimateChoice::SwingHorizontal => return,
                 };
-                self.nest_command(name, option, out);
+                if choice == ClimateChoice::Mode && option == "emergency_heat" {
+                    if !self.nest.as_ref().is_some_and(|n| n.card.modes.iter().any(|m| m == "emergency_heat")) {
+                        return;
+                    }
+                    self.nest_command("emer_heat_enable", "ON", out);
+                } else {
+                    self.nest_command(name, option, out);
+                }
                 if let Some(nest) = &mut self.nest {
                     match choice {
                         ClimateChoice::Preset => nest.eco = option == "eco",
@@ -3147,6 +3422,21 @@ impl Machine {
                 }
                 self.mode = view;
             }
+            (Action::Temperature, view @ Mode::Dial { .. }) => {
+                self.target_bound = None;
+                self.mode = view;
+            }
+            (action @ (Action::HeatingTarget | Action::CoolingTarget), Mode::Dial { of: Dial::Nest, .. }) => {
+                self.target_bound =
+                    Some(if action == Action::HeatingTarget { TargetBound::Heating } else { TargetBound::Cooling });
+                self.mode = self.dial_at(Dial::Nest);
+            }
+            (Action::FocusToggle, view @ Mode::FocusView { .. }) => {
+                let (plan, unix, was) = (self.plan(), self.unix(self.last_input), self.focus.leads());
+                let happened = self.focus.hold(&plan, unix);
+                self.focus_changed(was, happened, out);
+                self.mode = view;
+            }
             (Action::Choose(list), Mode::Dial { of, .. }) => {
                 let (choices, now) = self.choices(of, list);
                 let selected = choices.iter().position(|c| Some(c) == now.as_ref()).unwrap_or(0);
@@ -3160,7 +3450,10 @@ impl Machine {
                     self.mode = Mode::Sources { slot, selected: at.unwrap_or(0) };
                 }
             }
-            (Action::NestDial, _) => self.go_unlocked(Mode::Native, out),
+            (Action::NestDial, _) => {
+                self.native_access = true;
+                self.go_unlocked(Mode::Native, out);
+            }
             (Action::Run, view @ Mode::ActionView { slot }) => {
                 self.run(slot, out);
                 self.mode = view;
@@ -3425,7 +3718,7 @@ impl Machine {
         let next = match self.mode {
             Mode::Dial { of, target } => {
                 let Some(card) = self.climate(of) else { return };
-                let Some(is) = card.target.map(|t| on_step(t, card.step)) else { return };
+                let Some(is) = self.target_for(of).map(|t| on_step(t, card.step)) else { return };
                 if is == on_step(target, card.step) {
                     return;
                 }
@@ -3694,6 +3987,7 @@ impl Machine {
             let card = self.alarm(slot).cloned();
             let on_pad = matches!(self.mode, Mode::AlarmPad { slot: s, arm: None, .. } if s == slot);
             if let (Some(card), false, false) = (card, on_pad, self.mode == Mode::Idle) {
+                self.clear_edit();
                 logf!("ui: the alarm is {}: its screen", card.state);
                 if !lit {
                     out.push(Effect::WakeDisplay);
@@ -3912,6 +4206,12 @@ impl Machine {
     /// awake under a card, sending what turning asked for. `home_dial` says
     /// whether nlclient shows its home dial (only asked for when it matters).
     pub fn tick(&mut self, now: Instant, lit: bool, home_dial: &mut dyn FnMut() -> bool, out: &mut Vec<Effect>) {
+        if self.edit_expired(now, lit) {
+            self.finish_edit(out);
+        }
+        if !self.editing {
+            self.pending = None;
+        }
         self.alarm_tick(now, lit, out);
         if self.waking_turn && now.duration_since(self.last_input) >= GESTURE {
             self.waking_turn = false;
@@ -4018,7 +4318,7 @@ impl Machine {
             Mode::Native => {
                 // Back to the thermostat's dial once nlclient is home; from
                 // Settings opened from the cards, the runtime brings the cards.
-                if dark || (!self.settings_open && idle >= NATIVE_IDLE && home_dial()) {
+                if dark || (!self.settings_open && (self.native_safety || idle >= NATIVE_IDLE) && home_dial()) {
                     self.settings_open = false;
                     self.go(Mode::Home, out);
                 }
@@ -4099,7 +4399,7 @@ impl Machine {
         // The thermostat's target once the ring rests; Home Assistant's
         // devices as it turns.
         let settling = matches!(self.mode, Mode::Dial { .. }) && idle < SETTLE;
-        if self.pending.is_some() && now.duration_since(self.last_sent) >= SEND_EVERY && !settling {
+        if self.editing && self.pending.is_some() && now.duration_since(self.last_sent) >= SEND_EVERY && !settling {
             self.last_sent = now;
             let command = self.pending.take().unwrap();
             self.sent_target(&command);
@@ -4250,39 +4550,74 @@ mod tests {
             self.input(Input::LongPress)
         }
 
+        /// Deliberately enter edit through the same physical hold as a user.
+        fn edit_value(&mut self) {
+            assert!(!self.machine.editing(), "a new edit starts from a read-only selection");
+            assert!(Self::sends(&self.long()).is_empty(), "a hold never runs an action");
+            if let Mode::Menu { view, .. } = &self.machine.mode {
+                if matches!(view.as_ref(), Mode::Dial { .. }) {
+                    self.rows(1);
+                    assert!(Self::sends(&self.press()).is_empty(), "choose Temperature before turning");
+                }
+            }
+            assert!(self.machine.editing());
+        }
+
+        /// Open an action menu, explicitly holding first when it is read-only.
+        fn edit_menu(&mut self) {
+            if !self.machine.editing() {
+                assert!(Self::sends(&self.long()).is_empty(), "holding only authorizes editing");
+            }
+            if !matches!(self.machine.mode, Mode::Menu { .. } | Mode::AlarmModes { .. }) {
+                assert!(Self::sends(&self.press()).is_empty());
+            }
+        }
+
+        fn action(&mut self, wanted: Action) -> Vec<Effect> {
+            self.edit_menu();
+            let Mode::Menu { actions, selected, .. } = &self.machine.mode else { panic!("not an action menu") };
+            let at = actions.iter().position(|action| *action == wanted).expect("available action");
+            let by = at as i32 - *selected as i32;
+            self.rows(by);
+            self.press()
+        }
+
         fn sends(effects: &[Effect]) -> Vec<Command> {
             effects.iter().filter_map(|e| if let Effect::Send(c) = e { Some(c.clone()) } else { None }).collect()
         }
     }
 
     #[test]
-    fn without_cards_or_nlclient_nothing_is_held() {
+    fn the_ring_is_guarded_without_cards_and_released_without_nlclient() {
         let now = Instant::now();
         let mut machine = Machine::new(now);
         let mut out = vec![];
         machine.set_active(true, now, &mut out);
-        assert_eq!((machine.mode.clone(), out.len()), (Mode::Idle, 0), "no cards");
+        assert_eq!(machine.mode, Mode::Home);
+        assert!(out.contains(&Effect::Hold(true)), "empty decks still protect the native setpoint");
         machine.set_cards(cards(), &mut out);
-        machine.set_active(true, now, &mut out);
-        assert_eq!(machine.mode, Mode::Native, "nlclient may be anywhere at first");
+        assert_eq!(machine.mode, Mode::Home);
         out.clear();
         machine.set_active(false, now, &mut out);
         assert_eq!(machine.mode, Mode::Idle);
-        assert!(!out.contains(&Effect::Hold(true)));
+        assert!(out.contains(&Effect::Hold(false)), "other display owners retain their controls");
     }
 
     #[test]
-    fn starts_on_the_dial_once_nlclient_shows_it() {
+    fn startup_keeps_the_ring_guarded_before_native_home_is_reported() {
         let now = Instant::now();
         let mut machine = Machine::new(now);
         let mut out = vec![];
         machine.set_cards(cards(), &mut out);
         machine.set_active(true, now, &mut out);
+        assert_eq!(machine.mode, Mode::Home);
+        assert!(machine.held);
         out.clear();
         machine.tick(now, true, &mut || false, &mut out);
-        assert_eq!(machine.mode, Mode::Native, "not while a menu shows");
+        assert_eq!(machine.mode, Mode::Home);
+        assert!(!out.contains(&Effect::Hold(false)));
         machine.tick(now, true, &mut || true, &mut out);
-        assert_eq!((machine.mode, out), (Mode::Home, vec![Effect::Hold(true)]));
+        assert!(machine.held);
     }
 
     #[test]
@@ -4324,12 +4659,13 @@ mod tests {
             Mode::LightDim { slot: 0, light: 0, on: true, value: 60 },
             "straight to its dimmer"
         );
-        rig.press();
+        rig.edit_menu();
         rig.press();
         assert_eq!(rig.machine.mode, Mode::Chooser(1), "Back: to the cards, no list");
         rig.turn(CARD_STEP);
         assert!(Rig::sends(&rig.press()).is_empty(), "pressed: not switched");
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 1, light: 0, on: false, value: 100 }, "its own screen");
+        rig.edit_value();
         assert!(Rig::sends(&rig.turn(-VALUE_STEP * 3)).is_empty(), "off already: turning left does nothing");
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 1, light: 0, on: false, value: 100 });
         rig.press();
@@ -4341,11 +4677,15 @@ mod tests {
             Mode::LightDim { slot: 1, light: 0, on: false, value: 100 },
             "held in the menu: out of it"
         );
-        assert_eq!(Rig::sends(&rig.input(Input::LongPress)), vec![Command::On("switch.fan".into())], "held: switched");
+        assert_eq!(
+            Rig::sends(&rig.action(Action::Switch(true))),
+            vec![Command::On("switch.fan".into())],
+            "held: switched"
+        );
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 1, light: 0, on: true, value: 100 });
     }
 
-    fn lamp_and_fan(dim_off: &str) -> Rig {
+    fn editing_lamp_and_fan(dim_off: &str) -> Rig {
         let mut rig = Rig::with(
             Cards::parse(
                 format!(
@@ -4365,12 +4705,13 @@ mod tests {
         rig.turn(CARD_STEP);
         rig.press();
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 0, light: 0, on: true, value: 60 });
+        rig.edit_value();
         rig
     }
 
     #[test]
     fn turning_a_dimmer_down_past_its_lowest_turns_the_light_off() {
-        let mut rig = lamp_and_fan("");
+        let mut rig = editing_lamp_and_fan("");
         rig.turn(-VALUE_STEP * 80);
         assert_eq!(
             rig.machine.mode,
@@ -4404,7 +4745,7 @@ mod tests {
 
     #[test]
     fn coming_back_up_from_the_lowest_starts_the_hold_again() {
-        let mut rig = lamp_and_fan("");
+        let mut rig = editing_lamp_and_fan("");
         rig.turn(-VALUE_STEP * 80);
         rig.turn(VALUE_STEP * 2);
         rig.now += DETENT;
@@ -4418,7 +4759,7 @@ mod tests {
 
     #[test]
     fn home_assistant_can_keep_the_lowest_on() {
-        let mut rig = lamp_and_fan(r#","dim_off":false"#);
+        let mut rig = editing_lamp_and_fan(r#","dim_off":false"#);
         rig.turn(-VALUE_STEP * 80);
         rig.now += DETENT;
         assert!(Rig::sends(&rig.turn(-VALUE_STEP * 3)).is_empty());
@@ -4432,11 +4773,12 @@ mod tests {
 
     #[test]
     fn a_switch_s_ring_turns_it_on_and_off() {
-        let mut rig = lamp_and_fan("");
+        let mut rig = editing_lamp_and_fan("");
         rig.press();
         rig.press();
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 1, light: 0, on: false, value: 100 });
         assert_eq!(Rig::sends(&rig.turn(VALUE_STEP)), vec![Command::On("switch.fan".into())], "right: on");
         assert!(Rig::sends(&rig.turn(VALUE_STEP)).is_empty(), "on already");
@@ -4464,7 +4806,7 @@ mod tests {
         rig.lit = true;
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         let Mode::Menu { actions, .. } = rig.machine.mode.clone() else { panic!() };
         assert_eq!(actions, vec![Action::Back, Action::Switch(false), Action::Warmth, Action::Colour]);
         rig.rows(2);
@@ -4495,7 +4837,7 @@ mod tests {
         rig.press();
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         let Mode::Menu { actions, .. } = rig.machine.mode.clone() else { panic!() };
         assert_eq!(actions, vec![Action::Back, Action::Switch(false)], "a light with neither: neither");
     }
@@ -4617,8 +4959,13 @@ mod tests {
         rig.lit = false;
         rig.press();
         rig.lit = true;
-        rig.turn(CARD_STEP);
-        rig.press();
+        if !matches!(rig.machine.mode, Mode::FocusView { slot: 0 }) {
+            let index = rig.machine.place(Slot::Card(0));
+            let Mode::Chooser(at) = rig.machine.mode else { panic!("woke to cards") };
+            rig.turn((index as i32 - at as i32) * CARD_STEP);
+            rig.press();
+        }
+        assert_eq!(rig.machine.mode, Mode::FocusView { slot: 0 });
     }
 
     fn focus_events(effects: &[Effect]) -> Vec<Happened> {
@@ -4631,25 +4978,26 @@ mod tests {
         open_focus(&mut rig);
         assert_eq!(rig.machine.mode, Mode::FocusView { slot: 0 }, "opened from the cards; nothing started");
         assert_eq!(rig.machine.focus.phase, Phase::Ready);
+        rig.edit_value();
         rig.turn(ROW_STEP);
         assert_eq!(rig.machine.focus.focus_minutes(&rig.machine.plan()), 30, "ready: the ring sets the length");
-        assert_eq!(focus_events(&rig.long()), vec![Happened::FocusStarted], "held: started");
+        assert_eq!(focus_events(&rig.action(Action::FocusToggle)), vec![Happened::FocusStarted], "held: started");
         assert_eq!(rig.machine.focus.length, 30.0 * 60.0);
         let unix = rig.machine.unix(rig.now);
         rig.turn(-ROW_STEP * 2);
         assert!((rig.machine.focus.left_at(unix) - 28.0 * 60.0).abs() < 1.0, "running: a minute a step");
-        assert_eq!(focus_events(&rig.long()), vec![Happened::Paused]);
-        assert_eq!(focus_events(&rig.long()), vec![Happened::Resumed]);
+        assert_eq!(focus_events(&rig.action(Action::FocusToggle)), vec![Happened::Paused]);
+        assert_eq!(focus_events(&rig.action(Action::FocusToggle)), vec![Happened::Resumed]);
         rig.press();
         assert!(matches!(&rig.machine.mode, Mode::Menu { actions, .. }
-                         if *actions == vec![Action::Back, Action::FocusSkip, Action::FocusStop]));
-        rig.rows(2);
+                         if *actions == vec![Action::Back, Action::FocusToggle, Action::FocusSkip, Action::FocusStop]));
+        rig.rows(3);
         assert_eq!(focus_events(&rig.press()), vec![Happened::Stopped], "its Stop");
         assert_eq!(rig.machine.mode, Mode::FocusView { slot: 0 });
         rig.press();
         assert!(
             matches!(&rig.machine.mode, Mode::Menu { actions, .. }
-                         if *actions == vec![Action::Back, Action::FocusBusy(true)]),
+                         if *actions == vec![Action::Back, Action::FocusToggle, Action::FocusBusy(true)]),
             "ready: Busy to start by hand"
         );
     }
@@ -4658,12 +5006,12 @@ mod tests {
     fn a_focus_block_running_keeps_its_card_on_screen_and_says_when_it_ends() {
         let mut rig = focus_rig("");
         open_focus(&mut rig);
-        rig.long();
+        rig.action(Action::FocusToggle);
         // Left alone: no time-out while it runs.
         rig.wait(Duration::from_secs(60));
         assert_eq!(rig.machine.mode, Mode::FocusView { slot: 0 }, "it stays on screen");
         // Another card left alone comes back to it.
-        rig.press();
+        rig.edit_menu();
         rig.press();
         rig.turn(CARD_STEP);
         rig.press();
@@ -4686,7 +5034,7 @@ mod tests {
         assert_eq!(rig.machine.mode, Mode::FocusView { slot: 0 });
         assert!(rig.machine.focus.waiting, "the break waits for a hold");
         rig.lit = true;
-        assert_eq!(focus_events(&rig.long()), vec![Happened::BreakStarted]);
+        assert_eq!(focus_events(&rig.action(Action::FocusToggle)), vec![Happened::BreakStarted]);
     }
 
     #[test]
@@ -4722,9 +5070,10 @@ mod tests {
         // Woken to it (it's what waking shows while busy); the ring does
         // nothing while busy, a press its options.
         open_focus(&mut rig);
+        rig.edit_menu();
         assert!(
             matches!(&rig.machine.mode, Mode::Menu { actions, .. }
-                         if *actions == vec![Action::Back, Action::FocusBusy(false)]),
+                         if *actions == vec![Action::Back, Action::FocusToggle, Action::FocusBusy(false)]),
             "busy: End busy"
         );
         rig.press();
@@ -4753,35 +5102,24 @@ mod tests {
         rig.lit = false;
         rig.press();
         rig.lit = true;
-        assert_eq!(rig.machine.mode, Mode::FaceView { slot: 0 }, "woken to a face: opened, to look at");
+        assert_eq!(rig.machine.mode, Mode::FaceView { slot: 0 });
         assert!(Rig::sends(&rig.turn(CARD_STEP * 2)).is_empty());
-        assert_eq!(rig.machine.mode, Mode::FaceView { slot: 0 }, "the ring does nothing while it's open");
-        assert_eq!(Rig::sends(&rig.long()), vec![Command::On("light.hall".into())], "held: what it holds for");
-        assert_eq!(rig.machine.mode, Mode::FaceView { slot: 0 }, "it stays open");
-        assert_eq!(
-            Rig::sends(&rig.long()),
-            vec![Command::Off("light.hall".into())],
-            "a switch the other way each time"
-        );
+        assert!(matches!(rig.machine.mode, Mode::Chooser(_)), "turning browses read-only faces");
+        rig.turn(-CARD_STEP * 2);
         rig.press();
-        assert!(
-            matches!(&rig.machine.mode, Mode::Menu { actions, .. }
-                         if *actions == vec![Action::Back, Action::Face(0), Action::Face(1)]),
-            "Back first, then its actions"
-        );
-        rig.rows(1);
-        assert_eq!(Rig::sends(&rig.press()), vec![Command::Run("scene.movie".into())], "its first action");
-        assert_eq!(rig.machine.mode, Mode::FaceView { slot: 0 }, "back on its face");
-        rig.press();
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Chooser(1), "its menu's Back");
+        assert!(Rig::sends(&rig.long()).is_empty(), "configured hold action is never executed by the hold");
+        assert!(matches!(&rig.machine.mode, Mode::Menu { actions, .. }
+            if *actions == vec![Action::Back, Action::Face(0), Action::Face(1)]));
+        assert_eq!(Rig::sends(&rig.action(Action::Face(1))), vec![Command::On("light.hall".into())]);
+        assert_eq!(Rig::sends(&rig.action(Action::Face(1))), vec![Command::Off("light.hall".into())]);
+        assert_eq!(Rig::sends(&rig.action(Action::Face(0))), vec![Command::Run("scene.movie".into())]);
+        rig.action(Action::Back);
+        assert_eq!(rig.machine.mode, Mode::Chooser(1));
         rig.turn(CARD_STEP);
-        assert!(Rig::sends(&rig.press()).is_empty(), "pressed on the cards: opened, nothing done");
+        rig.press();
         assert_eq!(rig.machine.mode, Mode::FaceView { slot: 1 });
         assert!(Rig::sends(&rig.long()).is_empty());
-        assert_eq!(rig.machine.mode, Mode::FaceView { slot: 1 }, "no hold: a hold does nothing");
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Chooser(2), "no actions: a press goes back to the cards");
+        assert_eq!(rig.machine.mode, Mode::Chooser(2), "a face without actions returns through Back");
     }
 
     #[test]
@@ -4802,7 +5140,11 @@ mod tests {
         assert_eq!(rig.machine.mode, Mode::Chooser(1), "woken to a scene: shown, not run");
         assert!(Rig::sends(&rig.press()).is_empty(), "pressed on the cards: opened, not run");
         assert_eq!(rig.machine.mode, Mode::ActionView { slot: 0 });
-        assert_eq!(Rig::sends(&rig.long()), vec![Command::Run("scene.goodnight".into())], "held on its screen: run");
+        assert_eq!(
+            Rig::sends(&rig.action(Action::Run)),
+            vec![Command::Run("scene.goodnight".into())],
+            "held on its screen: run"
+        );
         assert_eq!(rig.machine.mode, Mode::ActionView { slot: 0 }, "it stays open");
         assert!(rig.machine.ran.is_some_and(|(slot, _)| slot == 0), "its screen says so");
         rig.wait(RAN_SHOWN);
@@ -4822,8 +5164,8 @@ mod tests {
             vec![Command::Snapshot("camera.front_door".into())],
             "a new picture every few seconds"
         );
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Chooser(2), "a press: back to the cards");
+        rig.turn(1);
+        assert_eq!(rig.machine.mode, Mode::Chooser(2), "the ring resumes browsing");
         rig.press();
         rig.wait(CAMERA_IDLE);
         assert_eq!(rig.machine.mode, Mode::Home, "left: the screen times out");
@@ -4848,6 +5190,7 @@ mod tests {
              "position_limits":[0,40]}],"dim_off":false}"#);
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Volume { slot: 0, value: 80 }, "opened as it is, past its highest");
         let out = rig.input_with_clicks(Input::Turn(VALUE_STEP * 3));
         assert!(
@@ -4864,6 +5207,7 @@ mod tests {
 
         rig.machine.go(Mode::Chooser(2), &mut vec![]);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Card(1), target: 16.0 });
         rig.turn(-CLIMATE_STEP * 2);
         assert_eq!(
@@ -4880,6 +5224,7 @@ mod tests {
 
         rig.machine.go(Mode::Chooser(3), &mut vec![]);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 2, light: 0, on: true, value: 5 });
         assert!(rig.input_with_clicks(Input::Turn(-VALUE_STEP)).is_empty(), "under its lowest, turned down: nothing");
         rig.turn(VALUE_STEP);
@@ -4893,6 +5238,7 @@ mod tests {
 
         rig.machine.go(Mode::Chooser(4), &mut vec![]);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::CoverSet { slot: 3, value: 40 });
         assert!(rig.input_with_clicks(Input::Turn(VALUE_STEP)).is_empty(), "at its highest: nothing");
     }
@@ -4930,6 +5276,7 @@ mod tests {
              "temperature_whole":[7,35],"temperature_push":[false,true]}],"dim_off":false}"#);
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         for n in 1..=PUSH_CLICKS as i8 {
             assert!(rig.input_with_clicks(Input::Turn(VALUE_STEP)).contains(&Effect::Click), "a push clicks");
             assert_eq!(rig.machine.mode, Mode::Volume { slot: 0, value: 50 }, "and holds");
@@ -4949,6 +5296,7 @@ mod tests {
 
         rig.machine.go(Mode::Chooser(2), &mut vec![]);
         rig.press();
+        rig.edit_value();
         for _ in 0..PUSH_CLICKS {
             rig.turn(CLIMATE_CLICK);
             assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Card(1), target: 25.0 });
@@ -4970,6 +5318,7 @@ mod tests {
              "temperature_whole":[7,35],"temperature_push":[false,true]}],"dim_off":false}"#);
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.turn(VALUE_STEP * 20);
         assert_eq!(rig.machine.mode, Mode::Volume { slot: 0, value: 50 }, "a spin stops at the limit");
         for _ in 0..30 {
@@ -4990,6 +5339,7 @@ mod tests {
 
         rig.machine.go(Mode::Chooser(2), &mut vec![]);
         rig.press();
+        rig.edit_value();
         for _ in 0..40 {
             rig.turn(CLIMATE_CLICK);
         }
@@ -5027,8 +5377,11 @@ mod tests {
         assert_eq!(rig.machine.position(), Some(1.0));
         rig.turn(-CARD_STEP);
         assert_eq!(rig.machine.mode, Mode::Chooser(0), "a card before it");
-        rig.input(Input::LongPress);
-        assert_eq!(rig.machine.mode, Mode::Home);
+        assert!(Rig::sends(&rig.long()).is_empty());
+        assert!(matches!(rig.machine.mode, Mode::Menu { .. }));
+        rig.long();
+        rig.turn(CARD_STEP);
+        assert_eq!(rig.machine.mode, Mode::Chooser(1));
         assert_eq!(rig.machine.position(), Some(1.0), "the thermostat's dial is its card");
     }
 
@@ -5040,12 +5393,14 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::OptionList { slot: 0, selected: 0 }, "on the current one");
         rig.rows(2);
         assert_eq!(Rig::sends(&rig.press()), vec![Command::Select("select.boost".into(), "1 hour".into())]);
         assert_eq!(rig.machine.mode, Mode::Chooser(1));
         assert!(matches!(&rig.machine.cards.cards[0], Card::Options(c) if c.current.as_deref() == Some("1 hour")));
         rig.press();
+        rig.edit_value();
         rig.rows(9);
         assert!(Rig::sends(&rig.press()).is_empty() && rig.machine.mode == Mode::Chooser(1), "Back: nothing chosen");
     }
@@ -5058,6 +5413,7 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::CoverSet { slot: 0, value: 40 });
         for _ in 0..5 {
             rig.turn(VALUE_STEP);
@@ -5067,7 +5423,7 @@ mod tests {
         rig.rows(2);
         assert_eq!(Rig::sends(&rig.press()), vec![Command::Close("cover.blind".into())], "its menu: Close");
         assert_eq!(
-            Rig::sends(&rig.long()),
+            Rig::sends(&rig.action(Action::Open)),
             vec![Command::Open("cover.blind".into())],
             "held on its own screen: open again, as it's closing"
         );
@@ -5082,6 +5438,7 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::FanSet { slot: 0, on: true, value: 33 });
         rig.turn(VALUE_STEP);
         assert_eq!(rig.machine.mode, Mode::FanSet { slot: 0, on: true, value: 66 });
@@ -5117,6 +5474,7 @@ mod tests {
         for (slot, lowest) in [(0, 1), (1, 33)] {
             rig.machine.go(Mode::Chooser(slot + 1), &mut vec![]);
             rig.press();
+            rig.edit_value();
             rig.now += DETENT * 2;
             assert!(Rig::sends(&rig.turn(-VALUE_STEP)).is_empty());
             assert_eq!(rig.machine.mode, Mode::FanSet { slot, on: true, value: lowest });
@@ -5132,6 +5490,7 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.turn(VALUE_STEP);
         assert_eq!(rig.machine.mode, Mode::FanSet { slot: 0, on: true, value: 41 });
         assert_eq!(Rig::sends(&rig.wait(SEND_EVERY)), vec![Command::Percentage("fan.dc".into(), 41)]);
@@ -5142,9 +5501,10 @@ mod tests {
 
         rig.machine.go(Mode::Chooser(2), &mut vec![]);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::FanSet { slot: 1, on: false, value: 0 });
         assert!(Rig::sends(&rig.turn(VALUE_STEP * 3)).is_empty(), "an on/off fan's ring doesn't set a speed");
-        assert_eq!(Rig::sends(&rig.long()), vec![Command::On("fan.bath".into())]);
+        assert_eq!(Rig::sends(&rig.action(Action::Switch(true))), vec![Command::On("fan.bath".into())]);
         assert_eq!(rig.machine.mode, Mode::FanSet { slot: 1, on: true, value: 0 });
     }
 
@@ -5156,6 +5516,7 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.press();
         let Mode::Menu { actions, .. } = rig.machine.mode.clone() else { panic!("its menu") };
         assert_eq!(
@@ -5302,7 +5663,7 @@ mod tests {
     #[test]
     fn an_alarm_arms_from_its_modes_without_a_code_when_it_wants_none() {
         let mut rig = alarm_rig("disarmed", "");
-        rig.press();
+        rig.edit_menu();
         assert_eq!(rig.machine.mode, Mode::AlarmModes { slot: 0, selected: 0 }, "its modes, on Back");
         rig.rows(5);
         assert_eq!(
@@ -5329,7 +5690,7 @@ mod tests {
     #[test]
     fn an_armed_alarm_disarms_with_its_code_from_the_pad() {
         let mut rig = alarm_rig("armed_away", "");
-        rig.press();
+        rig.edit_menu();
         assert_eq!(rig.machine.mode, Mode::AlarmModes { slot: 0, selected: 0 }, "its options: Back, Disarm");
         rig.rows(5);
         assert_eq!(rig.machine.mode, Mode::AlarmModes { slot: 0, selected: 1 });
@@ -5356,7 +5717,7 @@ mod tests {
     #[test]
     fn a_code_not_accepted_clears_the_pad_and_too_many_lock_it() {
         let mut rig = alarm_rig("armed_home", "");
-        rig.press();
+        rig.edit_menu();
         rig.rows(1);
         rig.press();
         rig.enter("9999");
@@ -5381,7 +5742,7 @@ mod tests {
         let mut rig = deck_of(json.as_bytes());
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         rig.rows(1);
         rig.press();
         rig.enter("12345");
@@ -5424,7 +5785,7 @@ mod tests {
         let mut rig = deck_of(json.as_bytes());
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         rig.rows(1);
         rig.press();
         assert_eq!(rig.machine.mode, pad(Some(0), PAD_START, ""), "a code to arm: the pad");
@@ -5447,19 +5808,24 @@ mod tests {
     }
 
     #[test]
-    fn an_open_card_without_a_switch_ignores_a_hold_and_leaves_by_its_back() {
+    fn a_card_without_a_primary_switch_enters_edit_and_uses_explicit_back() {
         let mut rig = alarm_rig("armed_away", "");
-        assert!(rig.long().is_empty() && rig.machine.mode == Mode::AlarmView { slot: 0 }, "held: nothing");
-        rig.press();
-        assert!(rig.long().iter().all(|e| *e == Effect::Click), "its options: a hold closes them");
+        assert!(Rig::sends(&rig.long()).is_empty());
+        assert_eq!(rig.machine.mode, Mode::AlarmModes { slot: 0, selected: 0 });
+        assert!(rig.machine.editing());
+        rig.long();
         assert_eq!(rig.machine.mode, Mode::AlarmView { slot: 0 });
+        assert!(!rig.machine.editing());
+        rig.edit_menu();
         rig.press();
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Chooser(1), "Back: to the cards");
+        assert_eq!(rig.machine.mode, Mode::Chooser(1));
         let mut rig = deck_of(br#"{"cards":[{"kind":"camera","id":"camera.front","name":"Front"}]}"#);
         rig.turn(CARD_STEP);
         rig.press();
-        assert!(rig.long().is_empty() && rig.machine.mode == Mode::Camera { slot: 0 }, "a camera: nothing");
+        assert!(Rig::sends(&rig.long()).is_empty());
+        assert!(rig.machine.editing());
+        rig.press();
+        assert_eq!(rig.machine.mode, Mode::Chooser(1));
     }
 
     #[test]
@@ -5467,6 +5833,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP * 3);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Volume { slot: 2, value: 30 });
         for _ in 0..10 {
             rig.turn(VALUE_STEP);
@@ -5526,11 +5893,11 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         assert!(
-            matches!(&rig.machine.mode, Mode::Menu { actions, .. } if actions[1..] == [Action::Choose(ClimateChoice::Preset)])
+            matches!(&rig.machine.mode, Mode::Menu { actions, .. } if actions[1..] == [Action::Temperature, Action::Choose(ClimateChoice::Preset)])
         );
-        rig.rows(1);
+        rig.rows(2);
         rig.press();
         assert_eq!(rig.machine.mode, Mode::DialList { of: Dial::Card(0), list: ClimateChoice::Preset, selected: 0 });
         assert_eq!(
@@ -5549,7 +5916,7 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         rig.rows(3);
         assert_eq!(Rig::sends(&rig.press()), vec![Command::Next("media_player.speaker".into())]);
         assert!(matches!(rig.machine.mode, Mode::Volume { .. }), "back to its volume");
@@ -5567,10 +5934,10 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         let Mode::Menu { actions, .. } = rig.machine.mode.clone() else { panic!("its menu") };
-        assert_eq!(actions[1..], ClimateChoice::ALL.map(Action::Choose));
-        rig.rows(2);
+        assert_eq!(actions[2..], ClimateChoice::ALL.map(Action::Choose));
+        rig.rows(3);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -5584,7 +5951,7 @@ mod tests {
         );
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Card(0), target: 22.0 }, "back to its dial");
         rig.press();
-        rig.rows(1);
+        rig.rows(2);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -5602,7 +5969,7 @@ mod tests {
         );
         // Its presets, none among them, on the one it's in.
         rig.press();
-        rig.rows(3);
+        rig.rows(4);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -5618,7 +5985,7 @@ mod tests {
         assert!(matches!(rig.machine.card(0), Some(Card::Climate(c)) if c.active_preset() == Some("away")));
         // Swing and horizontal swing.
         rig.press();
-        rig.rows(4);
+        rig.rows(5);
         rig.press();
         assert_eq!(rig.machine.mode, Mode::DialList { of: Dial::Card(0), list: ClimateChoice::Swing, selected: 0 });
         rig.turn(ROW_STEP);
@@ -5632,7 +5999,7 @@ mod tests {
             "swing_mode"
         );
         rig.press();
-        rig.rows(5);
+        rig.rows(6);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -5649,7 +6016,7 @@ mod tests {
         );
         // Back on the last row: no command.
         rig.press();
-        rig.rows(1);
+        rig.rows(2);
         rig.press();
         rig.turn(10 * ROW_STEP);
         assert!(Rig::sends(&rig.press()).is_empty());
@@ -5664,6 +6031,7 @@ mod tests {
         );
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Card(0), target: 22.0 });
         assert!(Rig::sends(&rig.turn(CLIMATE_STEP * 2)).is_empty(), "nothing sent while the ring turns");
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Card(0), target: 23.0 }, "a step a turn, as the Nest's");
@@ -5673,10 +6041,10 @@ mod tests {
             "the press sends it first"
         );
         assert!(
-            matches!(&rig.machine.mode, Mode::Menu { actions, .. } if actions[1..] == [Action::Choose(ClimateChoice::Mode)])
+            matches!(&rig.machine.mode, Mode::Menu { actions, .. } if actions[1..] == [Action::Temperature, Action::Choose(ClimateChoice::Mode)])
         );
         // Off: a turn asks for a mode; its first row turns it on.
-        rig.rows(1);
+        rig.rows(2);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -5701,19 +6069,17 @@ mod tests {
     #[test]
     fn a_climate_in_a_mode_without_a_temperature_has_nothing_to_turn() {
         let mut rig = deck_of(
-            br#"{"cards":[
-            {"kind":"climate","id":"climate.ac","name":"AC","mode":"fan_only","modes":["off","cool","fan_only"]}]}"#,
+            br#"{"cards":[{"kind":"climate","id":"climate.ac","name":"AC",
+            "mode":"fan_only","modes":["off","cool","fan_only"]}]}"#,
         );
         rig.turn(CARD_STEP);
         rig.press();
-        let before = rig.machine.mode.clone();
-        assert!(Rig::sends(&rig.turn(4 * CLIMATE_STEP)).is_empty());
-        assert_eq!(rig.machine.mode, before);
+        assert!(Rig::sends(&rig.turn(CLIMATE_STEP * 4)).is_empty());
+        assert!(matches!(rig.machine.mode, Mode::Chooser(_)));
         rig.press();
-        assert!(
-            matches!(&rig.machine.mode, Mode::Menu { actions, .. } if actions[1..] == [Action::Choose(ClimateChoice::Mode)]),
-            "only its modes"
-        );
+        rig.edit_menu();
+        assert!(matches!(&rig.machine.mode, Mode::Menu { actions, .. }
+            if *actions == vec![Action::Back, Action::Choose(ClimateChoice::Mode)]));
     }
 
     #[test]
@@ -5723,7 +6089,7 @@ mod tests {
             "members":[{"id":"light.lamp","name":"Lamp","on":true},{"id":"light.ceiling","name":"Ceiling","on":false}]}]}"#);
         rig.turn(CARD_STEP);
         rig.press();
-        rig.press();
+        rig.edit_menu();
         let Mode::Menu { actions, .. } = rig.machine.mode.clone() else { panic!() };
         assert_eq!(actions.last(), Some(&Action::Members));
         rig.rows(actions.len() as i32 - 1);
@@ -5800,11 +6166,15 @@ mod tests {
                 "glance {glance}: the same turn sets nothing"
             );
             rig.wait(GESTURE);
+            assert!(Rig::sends(&rig.turn(CLIMATE_STEP)).is_empty());
+            assert!(matches!(rig.machine.mode, Mode::Chooser(_)), "after waking, turning only browses");
+            rig.press();
+            rig.edit_value();
             rig.turn(CLIMATE_STEP);
             assert_eq!(
                 rig.machine.mode,
                 Mode::Dial { of: Dial::Card(0), target: 19.5 },
-                "glance {glance}: after a pause, a turn sets it"
+                "glance {glance}: after deliberate hold and Temperature choice, a turn sets it"
             );
         }
     }
@@ -6087,15 +6457,16 @@ mod tests {
         rig.lit = false;
         rig.press();
         rig.wait(LIGHTING - Duration::from_millis(100));
-        assert_eq!(rig.machine.mode, Mode::Native, "nor does the thermostat, woken onto");
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
     }
 
     #[test]
     fn waking_to_what_home_assistant_chose() {
         let mut rig = Rig::with(cards_waking(r#""thermostat""#));
         rig.lit = false;
-        assert_eq!(rig.press(), vec![Effect::WakeDisplay, Effect::Hold(false)], "the Nest as it was");
-        assert_eq!(rig.machine.mode, Mode::Native);
+        assert_eq!(rig.press(), vec![Effect::WakeDisplay, Effect::Own(true)], "the thermostat stays read-only");
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+        assert!(!rig.machine.editing());
         let mut rig = Rig::with(cards_waking("1"));
         rig.lit = false;
         assert_eq!(rig.press(), vec![Effect::WakeDisplay, Effect::Own(true)]);
@@ -6144,27 +6515,19 @@ mod tests {
 
     #[test]
     fn a_press_opens_the_card() {
-        let mut rig = Rig::woken();
-        assert_eq!(rig.press(), vec![Effect::Own(false), Effect::Hold(false)], "the thermostat: nlclient's ring");
-        assert_eq!(rig.machine.mode, Mode::Native);
-        assert!(rig.turn(CARD_STEP * 4).is_empty(), "nlclient's turn: the temperature");
-        assert_eq!(rig.long(), vec![Effect::Own(true), Effect::Hold(true)], "a long press: the cards again");
-        assert_eq!(rig.machine.mode, Mode::Chooser(0));
-        rig.press();
-        assert_eq!(
-            rig.input(Input::NativeBack),
-            vec![Effect::Own(true), Effect::Hold(true)],
-            "Back in nlclient's menu: the cards"
-        );
-        assert_eq!(rig.machine.mode, Mode::Chooser(0));
-        assert!(rig.input(Input::NativeBack).is_empty(), "only from nlclient's screens");
-        rig.turn(CARD_STEP);
+        let mut rig = nest_rig();
+        assert!(rig.press().is_empty(), "selecting the thermostat retains input ownership");
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+        assert!(!rig.machine.editing());
+        assert!(Rig::sends(&rig.turn(CARD_STEP)).is_empty());
+        assert_eq!(rig.machine.mode, Mode::Chooser(1));
         rig.press();
         assert_eq!(rig.machine.mode, Mode::LightList { slot: 0, selected: 0 });
-        let mut rig = Rig::woken();
-        rig.turn(CARD_STEP * 4);
-        assert!(rig.press().is_empty(), "Settings: our own, the display kept");
+        assert!(!rig.machine.editing());
+        rig.turn(CARD_STEP * 3);
+        assert!(rig.press().is_empty());
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 0 });
+        assert!(!rig.machine.editing());
     }
 
     #[test]
@@ -6172,6 +6535,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP * 4);
         rig.press();
+        rig.edit_value();
         let more = rig.machine.settings().iter().position(|s| *s == Setting::More).unwrap();
         rig.rows(more as i32);
         assert_eq!(
@@ -6185,11 +6549,19 @@ mod tests {
         rig.input(Input::SettingsDone);
         assert_eq!(rig.machine.mode, Mode::Settings { selected: more }, "left: ours again, on More");
         assert!(!rig.machine.settings_open);
+        assert!(rig.machine.editing(), "returning from explicit native Settings continues the same edit session");
+        rig.long();
+        assert!(!rig.machine.editing());
+        rig.edit_value();
+        rig.rows(more as i32);
+        assert!(rig.press().contains(&Effect::OpenNestSettings));
+        rig.long();
+        assert_eq!(rig.machine.mode, Mode::Settings { selected: more }, "a long press there returns to ours");
+        assert!(rig.machine.editing());
+        let done = rig.machine.settings().iter().position(|row| *row == Setting::Done).unwrap();
+        rig.rows(done as i32 - more as i32);
         rig.press();
-        rig.long();
-        assert_eq!(rig.machine.mode, Mode::Settings { selected: more }, "a long press there: ours too");
-        rig.long();
-        assert_eq!(rig.machine.mode, Mode::Chooser(4), "and back out to the cards");
+        assert_eq!(rig.machine.mode, Mode::Chooser(4), "Done explicitly returns to the cards");
     }
 
     fn nest(extra: serde_json::Value) -> Nest {
@@ -6211,24 +6583,31 @@ mod tests {
     }
 
     #[test]
-    fn heat_cool_uses_the_native_dial_for_its_separate_limits() {
+    fn heat_cool_edits_its_separate_limits_inside_thaw() {
         let mut rig = nest_rig();
         rig.machine.set_nest(nest(serde_json::json!({"mode":"heat_cool", "can_cool":true,
             "target_low":18.0, "target_high":25.0})));
-        assert_eq!(rig.machine.thermostat(), Mode::Native);
         rig.press();
-        assert_eq!(rig.machine.mode, Mode::Native);
-        assert!(sent(&rig.turn(CLIMATE_STEP * 3)).is_empty());
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+        rig.action(Action::HeatingTarget);
+        rig.turn(CLIMATE_STEP);
+        assert_eq!(sent(&rig.wait(SETTLE)), vec![("target_low".into(), "18.5".into())]);
+        rig.action(Action::CoolingTarget);
+        rig.turn(-CLIMATE_STEP);
+        assert_eq!(sent(&rig.wait(SETTLE)), vec![("target_high".into(), "24.5".into())]);
+        assert_ne!(rig.machine.mode, Mode::Native);
     }
 
     #[test]
     fn switching_to_heat_cool_discards_an_unsent_single_target() {
         let mut rig = nest_rig();
         rig.press();
+        rig.edit_value();
         rig.turn(CLIMATE_STEP * 3);
         assert!(rig.machine.pending.is_some());
         rig.machine.set_nest(nest(serde_json::json!({"mode":"heat_cool", "can_cool":true})));
-        assert_eq!(rig.machine.mode, Mode::Native);
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+        assert!(!rig.machine.editing());
         assert!(rig.machine.pending.is_none());
     }
 
@@ -6246,6 +6625,7 @@ mod tests {
     fn the_thermostat_card_sets_its_target_once_the_ring_rests() {
         let mut rig = nest_rig();
         assert!(rig.press().is_empty(), "our own dial: the display and ring kept");
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 });
         rig.turn(CLIMATE_STEP * 3);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 21.5 });
@@ -6254,10 +6634,6 @@ mod tests {
         assert_eq!(rig.machine.nest.as_ref().unwrap().card.target, Some(21.5), "its card shows it at once");
         rig.turn(-CLIMATE_STEP * 40);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 9.0 }, "no lower than the Nest goes");
-        assert!(
-            rig.long().is_empty() && rig.machine.mode == Mode::Dial { of: Dial::Nest, target: 9.0 },
-            "held: nothing, as it has no switch"
-        );
         assert_eq!(sent(&rig.press()), vec![("target".into(), "9".into())], "a press sends it, then its menu");
         rig.press();
         assert_eq!(rig.machine.mode, Mode::Chooser(0), "its menu's Back");
@@ -6267,6 +6643,7 @@ mod tests {
     fn an_open_dial_follows_a_target_set_elsewhere_once_the_ring_rests() {
         let mut rig = nest_rig();
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 });
         // Set from a phone while the dial shows.
         rig.machine.set_nest(nest(serde_json::json!({"target": 23.0})));
@@ -6302,6 +6679,7 @@ mod tests {
         };
         rig.machine.set_cards(lamp(true, 100), &mut vec![]);
         rig.machine.mode = Mode::LightDim { slot: 0, light: 0, on: true, value: 100 };
+        rig.edit_value();
         // The hand turns a little, not a whole step, and lets go.
         rig.turn(-3);
         rig.wait(FOLLOW_AFTER);
@@ -6318,6 +6696,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP * 3);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Volume { slot: 2, value: 30 });
         for _ in 0..10 {
             rig.turn(VALUE_STEP);
@@ -6407,6 +6786,7 @@ mod tests {
             Cards::parse(br#"{"cards":[],"thermostat_limits":{"temperature":[16,22],"unit":"\u00b0C"}}"#).unwrap();
         rig.machine.set_cards(limited, &mut vec![]);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 });
         rig.turn(CLIMATE_STEP * 40);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 22.0 }, "no higher than its limit");
@@ -6423,6 +6803,7 @@ mod tests {
     fn the_thermostat_s_ring_clicks_once_a_step_and_its_mark_follows_the_hand() {
         let mut rig = nest_rig();
         rig.press();
+        rig.edit_value();
         let effects = rig.input_with_clicks(Input::Turn(CLIMATE_CLICK));
         assert!(effects.is_empty(), "between steps: no click, nothing sent: {effects:?}");
         assert_eq!(
@@ -6441,7 +6822,7 @@ mod tests {
     fn a_ring_of_actions_steps_an_icon_at_a_time_however_quick_the_hand() {
         let mut rig = nest_rig();
         rig.press();
-        rig.press();
+        rig.edit_menu();
         assert!(matches!(rig.machine.mode, Mode::Menu { selected: 0, .. }));
         rig.turn(MENU_STEP * 3);
         assert!(
@@ -6470,8 +6851,9 @@ mod tests {
     fn turning_the_thermostat_off_from_its_modes_keeps_it_open() {
         let mut rig = nest_rig();
         rig.press();
+        rig.edit_value();
         rig.press();
-        rig.rows(1);
+        rig.rows(2);
         let Mode::Menu { actions, selected, .. } = rig.machine.mode.clone() else { panic!() };
         assert_eq!(actions[selected], Action::Choose(ClimateChoice::Mode));
         rig.press();
@@ -6491,6 +6873,7 @@ mod tests {
         let mut rig = nest_rig();
         rig.machine.set_nest(nest(serde_json::json!({"mode": "off"})));
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 });
         rig.turn(PROMPT_TURN - 1);
         assert_eq!(
@@ -6500,7 +6883,8 @@ mod tests {
         );
         rig.press();
         rig.input(Input::LongPress);
-        assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 }, "its menu, and out of it");
+        assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 }, "hold finishes editing");
+        rig.edit_value();
         rig.turn(PROMPT_TURN - 1);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 }, "nor what was turned before a press");
         assert!(sent(&rig.turn(1)).is_empty(), "nothing set");
@@ -6525,6 +6909,7 @@ mod tests {
         rig.turn(PROMPT_TURN);
         rig.input(Input::LongPress);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 }, "held: as Cancel");
+        rig.edit_value();
         rig.turn(PROMPT_TURN);
         rig.rows(-3);
         assert_eq!(
@@ -6539,20 +6924,24 @@ mod tests {
     }
 
     #[test]
-    fn while_home_assistant_decides_the_thermostat_only_boosts_hot_water_and_opens_nest_s_dial() {
+    fn home_assistant_heating_control_blocks_temperature_edits_but_allows_hot_water() {
         let mut rig = nest_rig();
-        rig.machine.set_nest(nest(serde_json::json!({"heat_control_phase": "idle"})));
+        rig.machine.set_nest(nest(serde_json::json!({"heat_control_phase":"idle"})));
         rig.press();
-        assert!(sent(&rig.turn(CLIMATE_STEP * 4)).is_empty(), "nothing to set");
-        let Mode::Dial { target, .. } = rig.machine.mode else { panic!("{:?}", rig.machine.mode) };
-        assert!(sent(&rig.press()).is_empty(), "no target to send");
-        let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("{:?}", rig.machine.mode) };
-        assert_eq!(actions, &vec![Action::Back, Action::Choose(ClimateChoice::HotWater), Action::NestDial]);
-        rig.rows(1);
-        rig.press();
+        rig.edit_menu();
+        let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("edit actions") };
+        assert_eq!(
+            actions,
+            &vec![Action::Back, Action::Temperature, Action::Choose(ClimateChoice::HotWater), Action::NestDial]
+        );
+        rig.action(Action::Temperature);
+        let target = rig.machine.mode.clone();
+        assert!(sent(&rig.turn(CLIMATE_STEP * 4)).is_empty());
+        assert_eq!(rig.machine.mode, target, "Home Assistant retains temperature control");
+        rig.action(Action::Choose(ClimateChoice::HotWater));
         rig.rows(1);
         assert_eq!(sent(&rig.press()), vec![("hot_water_boost".into(), "30".into())]);
-        assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target });
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
     }
 
     #[test]
@@ -6560,6 +6949,7 @@ mod tests {
         let mut rig = nest_rig();
         rig.machine.set_nest(nest(serde_json::json!({"preset": "eco"})));
         rig.press();
+        rig.edit_value();
         assert_eq!(sent(&rig.turn(CLIMATE_STEP)), vec![("preset".into(), "none".into())]);
         assert!(!rig.machine.nest.as_ref().unwrap().eco);
         let effects = rig.press();
@@ -6569,6 +6959,7 @@ mod tests {
             actions,
             &vec![
                 Action::Back,
+                Action::Temperature,
                 Action::Choose(ClimateChoice::Mode),
                 Action::Choose(ClimateChoice::Preset),
                 Action::Choose(ClimateChoice::HotWater),
@@ -6576,7 +6967,7 @@ mod tests {
             ],
             "the menu every thermostat has, and its own; no fan, as it has none"
         );
-        rig.rows(2);
+        rig.rows(3);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -6589,7 +6980,7 @@ mod tests {
         assert!(rig.machine.nest.as_ref().unwrap().eco);
         // Its hot water boost: for how long, from a list.
         rig.press();
-        rig.rows(3);
+        rig.rows(4);
         rig.press();
         assert_eq!(
             rig.machine.mode,
@@ -6602,20 +6993,22 @@ mod tests {
         assert_eq!(rig.machine.nest.as_ref().unwrap().hot_water_boost, Some(120));
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.5 }, "still on its dial");
         rig.press();
-        rig.rows(4);
+        rig.rows(5);
         assert_eq!(rig.press(), vec![Effect::Own(false), Effect::Hold(false)], "Nest's own dial");
         assert_eq!(rig.machine.mode, Mode::Native);
     }
 
     #[test]
-    fn nest_s_own_dial_stands_in_for_the_card_when_chosen_or_unknown() {
-        let mut rig = Rig::woken();
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Native, "no state from nlclient yet: its dial");
-        let mut rig = nest_rig();
-        rig.machine.nest_dial = true;
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Native, "chosen in Settings");
+    fn unknown_native_state_or_a_native_theme_preference_cannot_release_the_ring() {
+        for native_preference in [false, true] {
+            let mut rig = Rig::woken();
+            rig.machine.nest_dial = native_preference;
+            rig.press();
+            assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+            assert!(!rig.machine.editing() && rig.machine.held);
+            assert!(Rig::sends(&rig.turn(CARD_STEP)).is_empty());
+            assert_ne!(rig.machine.mode, Mode::Native);
+        }
     }
 
     #[test]
@@ -6623,6 +7016,7 @@ mod tests {
         let mut rig = nest_rig();
         rig.turn(CARD_STEP * 4);
         rig.press();
+        rig.edit_value();
         let rows = rig.machine.settings();
         assert_eq!(
             rows,
@@ -6681,6 +7075,7 @@ mod tests {
     fn all_six_theme_presets_are_reachable_and_bounded_on_the_ring() {
         let mut rig = nest_rig();
         rig.machine.mode = Mode::ThemePick { theme: Theme::Nest };
+        rig.edit_value();
         for theme in Theme::ALL.into_iter().skip(1) {
             rig.rows(1);
             assert_eq!(rig.machine.mode, Mode::ThemePick { theme });
@@ -6703,15 +7098,19 @@ mod tests {
         rig.machine.set_cards(cards(12), &mut vec![]);
         assert_eq!(rig.machine.clock_hours(), 12, "HA is followed before a local choice");
         rig.machine.mode = rig.machine.settings_at(Setting::TimeFormat);
+        rig.edit_value();
         rig.press();
         assert_eq!(rig.machine.mode, Mode::TimeFormatPick { hours: 12 });
         rig.long();
         assert_eq!(rig.machine.time_format, None, "back cancels without pinning a choice");
+        rig.edit_value();
         rig.press();
         assert_eq!(rig.press(), vec![Effect::TimeFormat(12)], "even selecting the current value pins it locally");
+        rig.long();
         rig.machine.set_cards(cards(24), &mut vec![]);
         assert_eq!(rig.machine.clock_hours(), 12);
         rig.machine.mode = rig.machine.settings_at(Setting::TimeFormat);
+        rig.edit_value();
         rig.press();
         rig.rows(1);
         assert_eq!(rig.press(), vec![Effect::TimeFormat(24)]);
@@ -6725,23 +7124,26 @@ mod tests {
         let mut rig = nest_rig();
         rig.machine.set_nest(nest(serde_json::json!({"temperature_scale": "F", "target": 20.0})));
         rig.press();
+        rig.edit_value();
         rig.turn(CLIMATE_STEP * 2);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 70.0 });
         assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21".into())]);
     }
 
     #[test]
-    fn the_lit_dial_opens_on_a_press_and_comes_back_when_home() {
+    fn the_lit_thermostat_is_selected_read_only_and_timeout_keeps_its_ring_guarded() {
         let mut rig = Rig::new();
-        assert_eq!(rig.press(), vec![Effect::Hold(false)]);
-        assert_eq!(rig.machine.mode, Mode::Native);
-        rig.dial = false;
-        assert!(rig.wait(NATIVE_IDLE * 2).is_empty(), "not while nlclient shows something else");
-        rig.dial = true;
-        assert_eq!(rig.wait(Duration::from_millis(100)), vec![Effect::Hold(true)]);
+        assert_eq!(rig.press(), vec![Effect::Own(true)]);
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+        assert!(rig.machine.held && !rig.machine.editing());
+        rig.wait(CARD_IDLE);
+        assert_eq!(rig.machine.mode, Mode::Home);
+        assert!(rig.machine.held);
         rig.press();
         rig.lit = false;
-        assert_eq!(rig.tick(), vec![Effect::Hold(true)], "dark is home too");
+        rig.wait(LIGHTING);
+        assert_eq!(rig.machine.mode, Mode::Home);
+        assert!(rig.machine.held);
     }
 
     #[test]
@@ -6770,6 +7172,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.rows(1);
         assert_eq!(Rig::sends(&rig.press()), vec![Command::On("switch.fan".into())], "on/off: switched in place");
         assert!(matches!(&rig.machine.cards.cards[0], Card::Lights(c) if c.lights[1].on), "shown on at once");
@@ -6778,6 +7181,7 @@ mod tests {
         rig.press();
         assert_eq!(rig.machine.mode, Mode::Chooser(1), "Back: the cards");
         rig.press();
+        rig.edit_value();
         rig.press();
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 0, light: 0, on: true, value: 60 });
         for _ in 0..5 {
@@ -6797,10 +7201,12 @@ mod tests {
         assert_eq!(rig.machine.mode, Mode::LightDim { slot: 0, light: 0, on: false, value: 65 });
         rig.press();
         rig.long();
-        assert!(matches!(rig.machine.mode, Mode::LightDim { .. }), "a long press closes the menu");
+        assert_eq!(rig.machine.mode, Mode::LightList { slot: 0, selected: 0 }, "finish returns to the selected view");
+        assert!(!rig.machine.editing());
+        rig.edit_value();
+        rig.rows(5);
         rig.press();
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Chooser(1), "Back: the cards");
+        assert_eq!(rig.machine.mode, Mode::Chooser(1), "the selected light list's Back returns to the cards");
     }
 
     #[test]
@@ -6808,6 +7214,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.press();
         rig.press();
         let menu = rig.machine.mode.clone();
@@ -6863,14 +7270,10 @@ mod tests {
         rig.machine.set_cards(waking_to("0", "wake"), &mut out);
         rig.turn(1);
         rig.wait(FOLLOW_WAKE * 3);
-        assert_eq!(rig.machine.mode.card_slot(), Some(Slot::Card(1)), "touched: stays");
+        assert_eq!(rig.machine.mode, Mode::Chooser(b), "the hand browses from its read-only selection");
         rig.machine.set_cards(waking_to("\"chooser\"", "wake"), &mut out);
         rig.wait(FOLLOW_WAKE * 3);
-        assert_eq!(
-            rig.machine.mode,
-            Mode::Chooser(rig.machine.place(Slot::Thermostat)),
-            "the chooser, on the thermostat"
-        );
+        assert_eq!(rig.machine.mode, Mode::Chooser(b), "manual browsing remains where the hand left it");
         // The same cards again: nothing moves.
         rig.machine.set_cards(waking_to("\"chooser\"", "wake"), &mut out);
         rig.turn(CARD_STEP);
@@ -7030,6 +7433,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.press();
         rig.press();
         rig.rows(1);
@@ -7043,6 +7447,7 @@ mod tests {
         let mut rig = Rig::woken();
         rig.turn(CARD_STEP * 2);
         rig.press();
+        rig.edit_value();
         rig.turn(CLIMATE_STEP * 3);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Card(1), target: 20.5 });
         assert_eq!(
@@ -7050,9 +7455,12 @@ mod tests {
             vec![Command::Temperature("climate.kitchen".into(), 20.5)],
             "done sends what is still waiting"
         );
+        assert!(matches!(rig.machine.mode, Mode::Menu { .. }));
+        rig.press();
         assert_eq!(rig.machine.mode, Mode::Chooser(2));
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.turn(-VALUE_STEP * 5);
         assert_eq!(rig.machine.mode, Mode::Volume { slot: 2, value: 25 });
         rig.press();
@@ -7086,6 +7494,7 @@ mod tests {
         rig.lit = true;
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Volume { slot: 0, value: 20 });
         rig.press();
         let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("its menu") };
@@ -7117,6 +7526,7 @@ mod tests {
         rig.lit = true;
         rig.turn(CARD_STEP);
         rig.press();
+        rig.edit_value();
         rig.press();
         assert!(matches!(&rig.machine.mode, Mode::Menu { actions, .. } if !actions.contains(&Action::Source)));
         assert_eq!(
@@ -7126,46 +7536,21 @@ mod tests {
     }
 
     #[test]
-    fn a_long_press_switches_a_device_or_goes_back_a_level() {
-        let mut rig = Rig::new();
-        assert!(rig.long().is_empty(), "nothing above the thermostat");
-        let mut rig = Rig::woken();
-        rig.turn(CARD_STEP);
-        assert!(Rig::sends(&rig.long()).is_empty(), "nothing is switched from the cards");
-        assert_eq!(rig.machine.mode, Mode::Home, "held on the cards: back");
-        rig.turn(CARD_STEP);
-        assert_eq!(rig.machine.mode, Mode::Chooser(1));
-        rig.press();
-        rig.press();
+    fn a_long_press_enters_or_finishes_edit_and_actions_require_a_menu_choice() {
+        let mut rig = safety_selected(0);
+        assert!(Rig::sends(&rig.long()).is_empty());
         rig.turn(VALUE_STEP * 3);
+        assert!(rig.machine.pending.is_some());
+        assert!(Rig::sends(&rig.long()).is_empty(), "finishing drops the unsent value");
+        assert!(!rig.machine.editing() && rig.machine.pending.is_none());
+        assert!(Rig::sends(&rig.wait(SEND_EVERY)).is_empty());
+        assert_eq!(Rig::sends(&rig.action(Action::Switch(false))), vec![Command::Off("light.lamp".into())]);
+        let mut rig = safety_selected(2);
+        assert!(Rig::sends(&rig.long()).is_empty(), "a hold cannot play or pause");
         assert_eq!(
-            Rig::sends(&rig.long()),
-            vec![Command::Off("light.lamp".into())],
-            "on its dimmer: off, what was turned dropped"
+            Rig::sends(&rig.action(Action::Play(false))),
+            vec![Command::PlayPause("media_player.speaker".into())]
         );
-        assert_eq!(rig.machine.mode, Mode::LightDim { slot: 0, light: 0, on: false, value: 63 });
-        rig.press();
-        rig.press();
-        assert_eq!(rig.machine.mode, Mode::Chooser(1), "the menu's Back");
-        rig.press();
-        rig.rows(5);
-        rig.long();
-        assert_eq!(rig.machine.mode, Mode::Chooser(1), "the list's Back row, long: back");
-        rig.turn(CARD_STEP);
-        rig.long();
-        assert_eq!(rig.machine.mode, Mode::Home, "a thermostat's card has no switch: back to the dial");
-        rig.lit = false;
-        rig.wait(Duration::from_secs(1));
-        rig.press();
-        rig.lit = true;
-        rig.turn(CARD_STEP * 3);
-        rig.press();
-        assert_eq!(
-            Rig::sends(&rig.long()),
-            vec![Command::PlayPause("media_player.speaker".into())],
-            "on its own screen"
-        );
-        assert!(matches!(&rig.machine.cards.cards[2], Card::Media(m) if m.state == "paused"));
     }
 
     #[test]
@@ -7244,5 +7629,191 @@ mod tests {
         );
         rig.machine.set_nest(nest(serde_json::json!({})));
         assert!(rig.machine.deck().contains(&Slot::Thermostat), "a thermostat again: its card back");
+    }
+    fn safety_device_cards() -> Cards {
+        Cards::parse(br#"{"cards":[
+            {"kind":"lights","name":"Lamp","lights":[{"id":"light.lamp","on":true,"dimmable":true,"brightness":60}]},
+            {"kind":"climate","id":"climate.room","mode":"heat","target":20,"modes":["off","heat"]},
+            {"kind":"media","id":"media_player.speaker","state":"playing","volume":30},
+            {"kind":"cover","id":"cover.blind","state":"open","position":60,"positionable":true},
+            {"kind":"fan","id":"fan.room","on":true,"percentage":40,"speedable":true},
+            {"kind":"action","id":"scene.evening"},
+            {"kind":"options","id":"select.mode","options":["on","off"],"current":"off"},
+            {"kind":"alarm","id":"alarm_control_panel.home","state":"disarmed","modes":[{"mode":"armed_home","name":"Home"}]},
+            {"kind":"focus","id":"plumage_focus.focus"},
+            {"kind":"face","id":"plumage_face.clock","actions":[{"id":"scene.night","kind":"run","name":"Night"}],"hold":0}
+        ],"wake":"chooser"}"#).unwrap()
+    }
+
+    fn safety_selected(slot: usize) -> Rig {
+        let mut rig = Rig::with(safety_device_cards());
+        rig.machine.mode = Mode::Chooser(rig.machine.place(Slot::Card(slot)));
+        assert!(Rig::sends(&rig.press()).is_empty());
+        rig
+    }
+
+    #[test]
+    fn safety_navigation_never_changes_a_selected_device_without_edit() {
+        for slot in 0..safety_device_cards().cards.len() {
+            let mut rig = safety_selected(slot);
+            assert!(!rig.machine.editing());
+            assert!(Rig::sends(&rig.press()).is_empty(), "selected card {slot}");
+            assert!(Rig::sends(&rig.turn(VALUE_STEP * 200)).is_empty(), "ring card {slot}");
+            assert!(matches!(rig.machine.mode, Mode::Chooser(_)), "ring browses card {slot}");
+            assert!(Rig::sends(&rig.wait(SETTLE + SEND_EVERY)).is_empty(), "no queued write card {slot}");
+        }
+    }
+
+    #[test]
+    fn safety_holding_enters_edit_and_never_runs_a_primary_action() {
+        for slot in 0..safety_device_cards().cards.len() {
+            let mut rig = safety_selected(slot);
+            assert!(Rig::sends(&rig.long()).is_empty(), "hold card {slot}");
+            assert!(rig.machine.editing(), "edit card {slot}");
+            assert!(Rig::sends(&rig.long()).is_empty(), "finish card {slot}");
+            assert!(!rig.machine.editing());
+            assert!(Rig::sends(&rig.wait(SEND_EVERY)).is_empty());
+        }
+    }
+
+    #[test]
+    fn safety_brightness_requires_hold_and_finishing_discards_delayed_value() {
+        let mut rig = safety_selected(0);
+        rig.long();
+        rig.turn(VALUE_STEP * 2);
+        assert!(rig.machine.pending.is_some());
+        rig.long();
+        assert!(rig.machine.pending.is_none());
+        assert!(Rig::sends(&rig.wait(SEND_EVERY)).is_empty());
+        rig.long();
+        rig.turn(VALUE_STEP * 2);
+        assert!(Rig::sends(&rig.wait(SEND_EVERY)).iter().any(|c| matches!(c, Command::Brightness(..))));
+    }
+
+    #[test]
+    fn safety_edit_permission_expires_on_sleep_timeout_and_card_replacement() {
+        for interruption in 0..3 {
+            let mut rig = safety_selected(0);
+            rig.long();
+            rig.turn(VALUE_STEP);
+            match interruption {
+                0 => {
+                    rig.lit = false;
+                    rig.now += LIGHTING;
+                    rig.tick();
+                }
+                1 => {
+                    rig.wait(CARD_IDLE);
+                }
+                _ => {
+                    let mut changed = safety_device_cards();
+                    if let Card::Lights(card) = &mut changed.cards[0] {
+                        card.lights[0].id = "light.different".into();
+                    }
+                    rig.machine.set_cards(changed, &mut vec![]);
+                }
+            }
+            assert!(!rig.machine.editing(), "interruption {interruption}");
+            assert!(rig.machine.pending.is_none(), "pending interruption {interruption}");
+            assert!(Rig::sends(&rig.turn(VALUE_STEP * 100)).is_empty());
+        }
+    }
+
+    #[test]
+    fn safety_the_first_input_after_sleep_or_timeout_cannot_use_or_renew_an_old_edit() {
+        for sleep in [false, true] {
+            for input in [Input::Press, Input::LongPress, Input::Turn(VALUE_STEP * 50)] {
+                let mut rig = safety_selected(6);
+                rig.long();
+                rig.now += CARD_IDLE + LIGHTING;
+                rig.lit = !sleep;
+                let effects = rig.input(input);
+                assert!(Rig::sends(&effects).is_empty(), "sleep {sleep}, input {input:?}");
+                assert!(!rig.machine.editing(), "the expired gesture is consumed");
+
+                let mut rig = safety_selected(1);
+                rig.long();
+                let origin = rig.machine.edit_origin.clone().unwrap();
+                rig.machine.act(origin, Action::Temperature, &mut vec![]);
+                rig.turn(CLIMATE_STEP);
+                assert!(rig.machine.pending.is_some());
+                rig.now += CARD_IDLE + LIGHTING;
+                rig.lit = !sleep;
+                assert!(Rig::sends(&rig.input(input)).is_empty(), "pending target cannot flush");
+                assert!(!rig.machine.editing() && rig.machine.pending.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn safety_security_takeover_revokes_an_edit_on_the_same_alarm_card() {
+        let mut rig = safety_selected(7);
+        rig.long();
+        assert!(rig.machine.editing());
+        rig.machine.alarm_takeover = Some(7);
+        assert!(Rig::sends(&rig.tick()).is_empty());
+        assert!(!rig.machine.editing());
+        assert!(Rig::sends(&rig.press()).is_empty());
+    }
+
+    #[test]
+    fn safety_an_empty_controller_still_guards_the_native_temperature_ring() {
+        let now = Instant::now();
+        let mut machine = Machine::new(now);
+        let mut effects = vec![];
+        machine.set_active(true, now, &mut effects);
+        assert_eq!(machine.mode, Mode::Home);
+        assert!(effects.contains(&Effect::Hold(true)));
+        effects.clear();
+        machine.input(Input::Turn(CARD_STEP * 3), now + MS, true, &mut effects);
+        assert!(!effects.iter().any(|effect| matches!(effect, Effect::Send(_))));
+        assert!(machine.held);
+        assert_ne!(machine.mode, Mode::Native);
+    }
+
+    #[test]
+    fn safety_thermostat_modes_and_two_targets_are_edited_inside_thaw() {
+        let mut rig = Rig::with(Cards::default());
+        rig.machine.set_nest(Nest::from_state(
+            &serde_json::from_value(serde_json::json!({
+                "mode":"heat_cool","target_low":18.0,"target_high":25.0,"can_heat":true,"can_cool":true,
+                "has_emer_heat":true,"temperature_scale":"C","acting":true
+            }))
+            .unwrap(),
+        ));
+        rig.machine.mode = Mode::Chooser(0);
+        rig.press();
+        assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
+        assert!(Rig::sends(&rig.turn(CLIMATE_STEP * 2)).is_empty());
+        rig.press();
+        rig.long();
+        let Mode::Menu { ref actions, .. } = rig.machine.mode else { panic!("thermostat edit menu") };
+        assert!(actions.contains(&Action::Choose(ClimateChoice::Mode)));
+        assert!(actions.contains(&Action::HeatingTarget) && actions.contains(&Action::CoolingTarget));
+        let view = rig.machine.edit_origin.clone().unwrap();
+        rig.machine.act(view, Action::HeatingTarget, &mut vec![]);
+        rig.turn(CLIMATE_STEP * 2);
+        let sent = Rig::sends(&rig.wait(SETTLE + SEND_EVERY));
+        assert!(sent.iter().any(|c| matches!(c, Command::Nest(name, _) if name == "target_low")));
+        assert!(!sent.iter().any(|c| matches!(c, Command::Nest(name, _) if name == "target")));
+        assert_ne!(rig.machine.mode, Mode::Native);
+        let mut out = vec![];
+        rig.machine.choose(Dial::Nest, ClimateChoice::Mode, "emergency_heat", &mut out);
+        assert!(Rig::sends(&out).contains(&Command::Nest("emer_heat_enable".into(), "ON".into())));
+    }
+
+    #[test]
+    fn safety_emergency_mode_requires_the_measured_native_capability() {
+        let mut rig = Rig::new();
+        rig.machine.set_nest(Nest::from_state(
+            &serde_json::from_value(serde_json::json!({
+                "mode":"heat","can_heat":true,"has_emer_heat":false,"temperature_scale":"C"
+            }))
+            .unwrap(),
+        ));
+        let mut effects = vec![];
+        rig.machine.choose(Dial::Nest, ClimateChoice::Mode, "emergency_heat", &mut effects);
+        assert!(Rig::sends(&effects).is_empty());
+        assert!(!rig.machine.nest.as_ref().unwrap().card.modes.iter().any(|m| m == "emergency_heat"));
     }
 }

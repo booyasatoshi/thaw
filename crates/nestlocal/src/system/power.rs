@@ -1,14 +1,36 @@
 //! The unit's power: whether it has outside power, from its backplate or
 //! USB, or runs on its battery alone, read where Nest's shutdown daemon
-//! (nlshutdownd) reads it (device::Power); and the battery's charge, from
-//! its voltage, the only measure the unit gives.
+//! (nlshutdownd) reads it (device::Power). Prefer hardware capacity/status
+//! when available; otherwise expose a settled voltage estimate.
 
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(250);
 const SETTLE: Duration = Duration::from_secs(30);
 const STABLE: Duration = Duration::from_secs(5);
+const SAMPLE_GAP: Duration = Duration::from_secs(2);
+const SAVE_EVERY: Duration = Duration::from_secs(5 * 60);
+const ESTIMATE_PATH: &str = "/media/data/thaw-battery-estimate.json";
+
+/// Electrical settling continues while Linux is suspended. This clock is
+/// independent of time synchronization and falls back on older kernels.
+fn elapsed_time() -> Duration {
+    #[cfg(target_os = "linux")]
+    {
+        let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: time is valid writable storage for clock_gettime.
+        if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } == 0
+            && time.tv_sec >= 0
+            && (0..1_000_000_000).contains(&time.tv_nsec)
+        {
+            return Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
+        }
+    }
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
+}
 
 /// A wake-capable device can resume the suspended unit on a USB power edge.
 /// This enables that event source, without holding the processor awake.
@@ -63,16 +85,16 @@ fn usb_wakeup() {
     }
 }
 
-/// The voltages read as an empty and a full battery: at 3.5 V the battery
-/// is critical, and a charged unit on its wiring holds 3.86-3.93 V.
+/// The existing voltage indicator's endpoints. These are not a calibrated
+/// cell-capacity curve or evidence of the charger's Full state.
 pub const EMPTY: f64 = 3.5;
-const FULL: f64 = 3.9;
+const ESTIMATE_HIGH: f64 = 3.9;
 /// Below this the battery is low: the unit starts to shut things down.
 pub const LOW: f64 = 3.6;
 
-/// The battery's charge in whole percent, linear between EMPTY and FULL.
+/// An approximate voltage indicator in whole percent, not measured capacity.
 pub fn percent(volts: f64) -> u8 {
-    ((volts - EMPTY) / (FULL - EMPTY) * 100.0).clamp(0.0, 100.0).round() as u8
+    ((volts - EMPTY) / (ESTIMATE_HIGH - EMPTY) * 100.0).clamp(0.0, 100.0).round() as u8
 }
 
 /// A sysfs line: 1 or on, 0 or off.
@@ -157,12 +179,46 @@ impl BatterySupply {
 #[derive(Default)]
 struct Estimate {
     last: Option<u8>,
-    on_battery: Option<Instant>,
-    stable: Option<(Instant, f64)>,
+    on_battery: Option<Duration>,
+    stable: Option<(Duration, f64)>,
+    sampled: Option<Duration>,
+    settled: Option<SavedEstimate>,
+}
+
+/// Only a settled, directly read battery voltage is saved. This is a last
+/// estimate after restart, never a new observation or a charger-full claim.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+struct SavedEstimate {
+    level: u8,
+    voltage: f64,
+    measured_at: i64,
+}
+
+impl SavedEstimate {
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let saved: Self = serde_json::from_slice(bytes).ok()?;
+        (saved.voltage.is_finite()
+            && (2.0..=5.5).contains(&saved.voltage)
+            && saved.level <= 100
+            && saved.level == percent(saved.voltage)
+            && saved.measured_at >= 0)
+            .then_some(saved)
+    }
 }
 
 impl Estimate {
-    fn sample(&mut self, on_battery: bool, external: bool, hardware: HardwareBattery, now: Instant) -> Battery {
+    fn restored(path: &std::path::Path) -> Self {
+        let saved = std::fs::read(path).ok().and_then(|bytes| SavedEstimate::parse(&bytes));
+        Self { last: saved.map(|saved| saved.level), ..Self::default() }
+    }
+
+    fn sample(&mut self, on_battery: bool, external: bool, hardware: HardwareBattery, now: Duration) -> Battery {
+        if self.sampled.is_some_and(|last| now.saturating_sub(last) > SAMPLE_GAP) {
+            // A reading from before suspend cannot establish post-resume
+            // voltage stability; require fresh ADC samples for STABLE again.
+            self.stable = None;
+        }
+        self.sampled = Some(now);
         let mut battery = Battery { full: hardware.full, charging: hardware.charging, ..Default::default() };
         let measured = hardware.capacity.or_else(|| (external && hardware.full == Some(true)).then_some(100));
         if let Some(level) = measured {
@@ -170,6 +226,7 @@ impl Estimate {
             battery.level = Some(level);
             self.on_battery = None;
             self.stable = None;
+            self.settled = None;
             return battery;
         }
         battery.level = self.last;
@@ -191,11 +248,12 @@ impl Estimate {
                 now
             }
         };
-        if now.duration_since(since) >= SETTLE && now.duration_since(stable) >= STABLE {
+        if now.saturating_sub(since) >= SETTLE && now.saturating_sub(stable) >= STABLE {
             let level = percent(voltage);
             self.last = Some(level);
             battery.level = Some(level);
             battery.last_estimate = false;
+            self.settled = Some(SavedEstimate { level, voltage, measured_at: chrono::Utc::now().timestamp().max(0) });
         }
         battery
     }
@@ -306,7 +364,10 @@ pub fn watch(watch: Arc<Watch>) {
     let read = |path: &str| std::fs::read_to_string(path).ok().as_deref().and_then(line);
     std::thread::spawn(move || {
         let mut samples = Samples::default();
-        let mut estimate = Estimate::default();
+        let mut estimate = Estimate::restored(std::path::Path::new(ESTIMATE_PATH));
+        let mut saved_at: Option<Duration> = None;
+        let mut saved_level = estimate.last;
+        let mut was_external = None;
         let mut battery = BatterySupply::find();
         loop {
             // These are sysfs logical values. Do not invert the backplate
@@ -326,7 +387,30 @@ pub fn watch(watch: Arc<Watch>) {
                 outside(&before) == Some(false) && outside(&after) == Some(false) && reading.external == Some(false);
             let external =
                 outside(&before) == Some(true) && outside(&after) == Some(true) && reading.external == Some(true);
-            reading.battery = estimate.sample(on_battery, external, hardware, Instant::now());
+            let now = elapsed_time();
+            reading.battery = estimate.sample(on_battery, external, hardware, now);
+            if let Some(saved) = estimate.settled {
+                let changed = saved_level != Some(saved.level);
+                let connecting = external && was_external == Some(false);
+                let due = saved_at.is_none_or(|last| now.saturating_sub(last) >= SAVE_EVERY);
+                if due && (changed || saved_at.is_none()) || connecting && changed {
+                    if let Ok(bytes) = serde_json::to_vec(&saved) {
+                        match crate::system::durable::replace(std::path::Path::new(ESTIMATE_PATH), &bytes, 0o600) {
+                            Ok(()) => {
+                                saved_at = Some(now);
+                                saved_level = Some(saved.level);
+                            }
+                            Err(error) => {
+                                // A failed save must not turn polling into
+                                // repeated flash writes or repeated errors.
+                                saved_at = Some(now);
+                                crate::logf!("power: cannot preserve battery estimate: {error}");
+                            }
+                        }
+                    }
+                }
+            }
+            was_external = Some(external);
             watch.set_reading(reading);
             std::thread::sleep(POLL);
         }
@@ -336,6 +420,52 @@ pub fn watch(watch: Arc<Watch>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn volts(voltage: f64) -> HardwareBattery {
+        HardwareBattery { voltage: Some(voltage), ..HardwareBattery::default() }
+    }
+
+    #[test]
+    fn fresh_voltage_settles_on_battery_and_never_becomes_a_usb_charge_measurement() {
+        let mut estimate = Estimate::default();
+        assert_eq!(estimate.sample(false, true, volts(3.95), Duration::ZERO).level, None);
+        for seconds in 1..=31 {
+            let reading = estimate.sample(true, false, volts(3.7), Duration::from_secs(seconds));
+            assert_eq!(reading.level, (seconds == 31).then_some(50));
+            assert_ne!(reading.full, Some(true));
+        }
+        let charging = estimate.sample(false, true, volts(4.1), Duration::from_secs(32));
+        assert_eq!(charging.level, Some(50));
+        assert!(charging.last_estimate);
+        assert_eq!(charging.full, None);
+    }
+
+    #[test]
+    fn suspended_settling_uses_elapsed_time_but_requires_fresh_stable_samples_afterward() {
+        let mut estimate = Estimate::default();
+        estimate.sample(true, false, volts(3.7), Duration::ZERO);
+        for seconds in 100..105 {
+            assert_eq!(estimate.sample(true, false, volts(3.7), Duration::from_secs(seconds)).level, None);
+        }
+        let reading = estimate.sample(true, false, volts(3.7), Duration::from_secs(105));
+        assert_eq!(reading.level, Some(50));
+        assert!(!reading.last_estimate);
+    }
+
+    #[test]
+    fn saved_voltage_estimates_survive_restart_as_explicitly_retained_readings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("estimate.json");
+        let saved = SavedEstimate { level: 50, voltage: 3.7, measured_at: 1_796_850_000 };
+        crate::system::durable::replace(&path, &serde_json::to_vec(&saved).unwrap(), 0o600).unwrap();
+        let mut estimate = Estimate::restored(&path);
+        let reading = estimate.sample(false, true, volts(3.99), Duration::ZERO);
+        assert_eq!(reading.level, Some(50));
+        assert!(reading.last_estimate);
+        assert_eq!(reading.full, None);
+        assert!(SavedEstimate::parse(br#"{"level":100,"voltage":3.7,"measured_at":0}"#).is_none());
+        assert!(SavedEstimate::parse(br#"{"level":50,"voltage":0.0,"measured_at":0}"#).is_none());
+    }
 
     #[test]
     fn usb_wakeup_enables_an_existing_disabled_device_once() {

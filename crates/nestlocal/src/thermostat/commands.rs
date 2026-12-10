@@ -452,6 +452,28 @@ impl Bridge {
 
             "target" | "target_low" | "target_high" => {
                 let t = temperature(arg, SETPOINT)?;
+                let current = self.store.get(&format!("shared.{}", self.serial));
+                if let Some(current) = current.as_ref() {
+                    let range = current.value.get("target_temperature_type").and_then(Value::as_str) == Some("range");
+                    if range && name == "target" {
+                        return Err("heat/cool mode needs a heating or cooling target".into());
+                    }
+                    let other = match name {
+                        "target_low" => Some(("target_temperature_high", true)),
+                        "target_high" => Some(("target_temperature_low", false)),
+                        _ => None,
+                    };
+                    if let Some((key, low)) = other {
+                        if let Some(other) = current.value.get(key).and_then(Value::as_f64) {
+                            let gap = if low { other - t } else { t - other };
+                            if gap < crate::thermostat::schedule::RANGE_GAP - 1e-9 {
+                                return Err("heating and cooling targets need at least 1.5 °C separation".into());
+                            }
+                        } else if range {
+                            return Err("waiting for the other heat/cool target".into());
+                        }
+                    }
+                }
                 let field = match name {
                     "target" => "target_temperature",
                     "target_low" => "target_temperature_low",
@@ -1286,6 +1308,37 @@ mod tests {
             r#"[{"temperature_lock_pin_hash" : "****"},{"temperature_lock_pin_hash":"****"}]"#
         );
         assert_eq!(redact_pin_hash(r#"{"temperature_lock":true}"#), r#"{"temperature_lock":true}"#);
+    }
+
+    #[test]
+    fn range_targets_require_an_explicit_bound_and_preserve_separation() {
+        let b = test_bridge();
+        b.store.merge(
+            "shared.S",
+            &fields! {"target_temperature_type" => "range", "target_temperature_low" => 18.0,
+            "target_temperature_high" => 24.0, "target_temperature" => 21.0},
+            0,
+            0,
+            true,
+        );
+        let before = b.store.get("shared.S").unwrap().value;
+        for (name, value) in [("target", "21"), ("target_low", "23"), ("target_high", "19")] {
+            assert!(b.apply("mqtt", name, value).is_err(), "{name} {value}");
+            assert_eq!(b.store.get("shared.S").unwrap().value, before);
+        }
+        b.apply("mqtt", "target_low", "22.5").unwrap();
+        assert_eq!(b.store.get("shared.S").unwrap().value["target_temperature_low"], json!(22.5));
+        assert!(b.apply("mqtt", "target_high", "23.5").is_err());
+        b.apply("mqtt", "target_high", "25").unwrap();
+        assert_eq!(b.store.get("shared.S").unwrap().value["target_temperature_high"].as_f64(), Some(25.0));
+    }
+
+    #[test]
+    fn range_target_waits_for_the_opposite_bound() {
+        let b = test_bridge();
+        b.store.merge("shared.S", &fields! {"target_temperature_type" => "range"}, 0, 0, true);
+        assert!(b.apply("mqtt", "target_low", "18").is_err());
+        assert!(b.apply("mqtt", "target_high", "24").is_err());
     }
 
     #[test]

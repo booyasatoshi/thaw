@@ -383,6 +383,8 @@ pub trait Sender: Send + Sync + 'static {
     fn power(&self) -> crate::system::power::Reading {
         crate::system::power::Reading::default()
     }
+    /// A measured physical display transition from unlit to lit.
+    fn screen_woke(&self) {}
     /// Actual local firmware update progress, independent of HA availability.
     fn firmware_update(&self) -> Option<crate::update::Progress> {
         None
@@ -527,6 +529,8 @@ pub fn start(ui: Arc<Ui>, sender: Arc<dyn Sender>) {
 struct Runtime {
     /// Supply edges and the short, dismissible confirmation on redocking.
     power_feedback: powerfeedback::Feedback,
+    screen_wake: powerfeedback::ScreenWake,
+    screen_wake_checked: Instant,
     update_feedback: updatefeedback::Feedback,
     update_visible: bool,
     update_saved: Option<device::Frame>,
@@ -536,7 +540,7 @@ struct Runtime {
     update_frame_at: Instant,
     update_kept: Instant,
     battery: Option<u8>,
-    badge_key: Option<Option<u8>>,
+    badge_key: Option<stand::OverlayKey>,
     /// A native screen borrowed just for the charging confirmation.
     charge_saved: Option<device::Frame>,
     charge_button: bool,
@@ -870,6 +874,8 @@ impl Runtime {
         let now = Instant::now();
         Runtime {
             power_feedback: Default::default(),
+            screen_wake: Default::default(),
+            screen_wake_checked: now - Duration::from_secs(1),
             update_feedback: Default::default(),
             update_visible: false,
             update_saved: None,
@@ -1001,6 +1007,19 @@ impl Runtime {
         self.ui.actual_theme.store(kept_theme as u8, std::sync::atomic::Ordering::Release);
         self.sender.theme_changed(kept_theme.name());
         self.sender.visual_pack_changed(&self.ui.visual_pack_status());
+        // Take the ring before the first input wait, including startup without
+        // retained cards. Other display owners keep their own controls.
+        self.nlclient = !crate::pids("nlclient").is_empty();
+        self.elsewhere = device::owned_elsewhere();
+        let mut effects = Vec::new();
+        self.machine.set_active(
+            self.nlclient && !self.elsewhere && !device::doom_playing(),
+            Instant::now(),
+            &mut effects,
+        );
+        for effect in effects {
+            self.apply(effect);
+        }
         let mut visual_revision = visual_pack::revision();
         loop {
             // A frame each 8 ms while anything moves (the cards as fast as the
@@ -1026,6 +1045,12 @@ impl Runtime {
             let mut events = self.input.wait(Duration::from_millis(wait));
             let now = Instant::now();
             self.machine.set_wall(now, unix_now());
+            if now.duration_since(self.screen_wake_checked) >= Duration::from_millis(250) {
+                self.screen_wake_checked = now;
+                if self.screen_wake.observe(device::observed_lit()) {
+                    self.sender.screen_woke();
+                }
+            }
             let dismissing_charge = self.power_feedback.showing() && !events.is_empty();
             powerfeedback::consume_input(&mut events, dismissing_charge, &mut self.charge_button);
             if self.portable_power(now, dismissing_charge) {
@@ -1746,6 +1771,7 @@ impl Runtime {
         let modal = self.update_feedback.showing(now) && self.update_feedback_allowed();
         if modal {
             if !self.update_visible {
+                self.machine.interrupt_edit();
                 self.update_button |= self.pressed.is_some();
                 self.unlight_press();
                 self.pressed = None;
@@ -1964,10 +1990,14 @@ impl Runtime {
             return;
         }
         let resting = self.machine.mode == Mode::Home && self.machine.resting();
-        let key = (self.power_feedback.on_battery() && !resting).then_some(self.battery);
+        let status = stand::OverlayKey {
+            battery: (self.power_feedback.on_battery() && !resting).then_some(self.battery),
+            hint: if !resting && self.machine.owns() { self.machine.interaction_hint() } else { None },
+        };
+        let key = (status.battery.is_some() || status.hint.is_some()).then_some(status);
         if self.badge_key != key {
             self.badge_key = key;
-            self.display.set_overlay(key.map(|level| device::frame(stand::badge_layer(&self.fonts, level))));
+            self.display.set_overlay(key.map(|status| device::frame(stand::status_layer(&self.fonts, status))));
             self.force_draw = true;
         }
     }
@@ -3138,6 +3168,9 @@ impl Runtime {
             Mode::Dial { of: Dial::Nest, .. } if machine.nest.as_ref().is_some_and(|n| n.asked.is_some()) => {
                 Screen::NestCard { nest: Cow::Borrowed(machine.nest.as_ref()?), now: unix_now() }
             }
+            Mode::Dial { of, .. } if !machine.editing() => {
+                Screen::NestCard { nest: Self::dial_nest(machine, *of)?, now: unix_now() }
+            }
             Mode::Dial { of, target } => Screen::NestSet {
                 target: machine::on_step(*target, machine.climate(*of)?.step),
                 nest: Self::dial_nest(machine, *of)?,
@@ -3456,7 +3489,15 @@ impl Runtime {
     /// climate card's as one.
     fn dial_nest(machine: &Machine, of: Dial) -> Option<Cow<'_, Nest>> {
         match of {
-            Dial::Nest => machine.nest.as_ref().map(Cow::Borrowed),
+            Dial::Nest => machine.nest.as_ref().map(|nest| {
+                if machine.editing() && matches!(machine.mode, Mode::Dial { .. }) {
+                    let mut shown = nest.clone();
+                    shown.card.target = machine.target_for(of);
+                    Cow::Owned(shown)
+                } else {
+                    Cow::Borrowed(nest)
+                }
+            }),
             Dial::Card(_) => machine.climate(of).map(|card| Cow::Owned(Nest::of_card(card))),
         }
     }
@@ -4140,6 +4181,10 @@ fn hold_state(hold: bool) {
 fn menu_item(action: Action, now: Option<String>) -> (String, String, String) {
     let (icon, name, under) = match action {
         Action::Back => ("mdi:arrow-left", tr!("list.back"), tr!("list.to_the_cards")),
+        Action::Temperature => ("mdi:thermometer", "Temperature", "Turn to adjust the target"),
+        Action::HeatingTarget => ("mdi:thermometer", "Heating target", "Edit the lower temperature"),
+        Action::CoolingTarget => ("mdi:thermometer", "Cooling target", "Edit the upper temperature"),
+        Action::FocusToggle => ("mdi:play-pause", "Start / pause", "Change the timer state"),
         Action::Switch(true) => ("mdi:power", tr!("menu.turn_on"), tr!("menu.turn_on_hint")),
         Action::Switch(false) => ("mdi:power", tr!("menu.turn_off"), tr!("menu.turn_off_hint")),
         Action::Play(true) => ("mdi:play", tr!("menu.play"), tr!("menu.play_hint")),
