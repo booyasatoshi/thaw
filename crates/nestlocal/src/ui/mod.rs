@@ -262,6 +262,11 @@ impl Ui {
         };
         let pictured = |glance: &mut model::Glance| {
             resolve(&mut glance.visual);
+            if let Some(lines) = &mut glance.lines {
+                for line in lines.iter_mut().take(glance.layout.slots()) {
+                    line.art = model::Pic(line.catalog_key().as_deref().and_then(|key| art.get(key).cloned()));
+                }
+            }
             if let Some(battery) = &mut glance.battery {
                 battery.art = model::Pic(battery.picture.as_deref().and_then(|key| art.get(key).cloned()));
             }
@@ -316,11 +321,20 @@ impl Ui {
     /// Takes a glance to try for a while (<base>/set/glance_try): the
     /// panel's unsaved glance on the real screen; empty ends it.
     pub fn try_glance(&self, payload: &[u8]) -> Result<(), String> {
-        let glance = if payload.iter().all(u8::is_ascii_whitespace) {
+        let mut glance = if payload.iter().all(u8::is_ascii_whitespace) {
             None
         } else {
             Some(serde_json::from_slice::<model::Glance>(payload).map_err(|e| e.to_string())?)
         };
+        if let Some(glance) = &mut glance {
+            self.resolve_visual(&mut glance.visual);
+            let art = self.art.lock().unwrap();
+            if let Some(lines) = &mut glance.lines {
+                for line in lines.iter_mut().take(glance.layout.slots()) {
+                    line.art = model::Pic(line.catalog_key().as_deref().and_then(|key| art.get(key).cloned()));
+                }
+            }
+        }
         let mut held = self.glance_try.lock().unwrap();
         *held = (held.0 + 1, glance);
         Ok(())
@@ -4013,6 +4027,46 @@ mod tests {
         ui.set_art("media_player.speaker", b"").unwrap();
         let (_, cards) = ui.snapshot();
         assert!(matches!(&cards.cards[0], Card::Media(card) if card.art.is_none()), "empty: none");
+    }
+
+    #[test]
+    fn glance_line_artwork_reuses_the_catalog_cache_and_clears_on_removal() {
+        let ui = Ui::default();
+        ui.configure(
+            br#"{"glance":{"layout":"clock","lines":[{"kind":"weather","artwork":"weather-now"},
+            {"text":"Invalid artwork","artwork":"../private"}]},"cards":[
+            {"kind":"face","id":"face.weather","name":"Weather","glance":{"layout":"clock",
+            "lines":[{"kind":"weather","artwork":"weather-now"}]}}]}"#,
+        )
+        .unwrap();
+        let (before, _) = ui.snapshot();
+        ui.set_art("@artwork/weather-now", &png(4, png::ColorType::Rgba, &[240, 64, 8, 128])).unwrap();
+        ui.set_art("@artwork/../private", &png(4, png::ColorType::Rgb, &[1, 2, 3])).unwrap();
+        let (after, cards) = ui.snapshot();
+        assert!(after > before);
+        let lines = cards.glance.as_ref().unwrap().lines.as_ref().unwrap();
+        let art = lines[0].art.0.as_ref().unwrap();
+        assert_eq!(art.rgb[..3], [240, 64, 8]);
+        assert_eq!(art.alpha.as_ref().unwrap()[0], 128);
+        assert!(lines[1].art.0.is_none(), "catalog slugs cannot contain paths");
+        let Card::Face(face) = &cards.cards[0] else { panic!() };
+        let face_art = face.glance.lines.as_ref().unwrap()[0].art.0.as_ref().unwrap();
+        assert!(Arc::ptr_eq(art, face_art), "glance and face lines share the existing decoded image");
+        ui.try_glance(
+            br#"{"layout":"clock","artwork":"weather-now","lines":[{"kind":"weather","artwork":"weather-now"}]}"#,
+        )
+        .unwrap();
+        {
+            let held = ui.glance_try.lock().unwrap();
+            let trial = held.1.as_ref().unwrap();
+            assert!(Arc::ptr_eq(art, trial.visual.art.0.as_ref().unwrap()));
+            assert!(Arc::ptr_eq(art, trial.lines.as_ref().unwrap()[0].art.0.as_ref().unwrap()));
+        }
+        ui.set_art("@artwork/weather-now", b"").unwrap();
+        let (_, cards) = ui.snapshot();
+        assert!(cards.glance.unwrap().lines.unwrap()[0].art.0.is_none());
+        let Card::Face(face) = &cards.cards[0] else { panic!() };
+        assert!(face.glance.lines.as_ref().unwrap()[0].art.0.is_none());
     }
 
     #[test]

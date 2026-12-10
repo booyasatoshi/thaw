@@ -79,6 +79,14 @@ Shared illustrations and photos also arrive through retained MQTT
 and camera images remain supported. Thaw does not substitute a bundled PNG when
 supplied artwork is absent.
 
+Capability `glance_line_artwork: true` also permits an optional `artwork` slug
+on each `glance.lines[]` entry. Publish the matching PNG to
+`set/art/@artwork/<slug>` before the card configuration. Native Main-style glance lines
+render it at 44 by 44 units inside the existing 56-unit icon slot, preserving
+RGB and alpha. Missing or cleared artwork uses the line's existing icon. This
+is a card-protocol extension negotiated by capability; renderer API 1 scene
+fields are unchanged and the firmware contains no weather image catalog.
+
 SHA-256 detects transfer/storage corruption; it is not a publisher signature.
 MQTT authentication and broker ACLs authorize these local data-only commands.
 Firmware updates retain their separate signature verification.

@@ -3078,15 +3078,22 @@ struct Said {
     text: String,
     icon: Option<String>,
     colour: Option<[u8; 3]>,
+    art: model::Pic,
 }
 
 fn said(text: String, icon: Option<&str>, colour: Option<[u8; 3]>) -> Option<Said> {
-    (!text.trim().is_empty()).then(|| Said { text, icon: icon.map(str::to_owned), colour })
+    (!text.trim().is_empty()).then(|| Said { text, icon: icon.map(str::to_owned), colour, art: model::Pic::default() })
 }
 
 /// What a line says: the Nest's own kinds worked out here, Home
 /// Assistant's words as they came; None for nothing to say.
 fn line_said(line: &Line, at: &GlanceIn) -> Option<Said> {
+    let mut said = line_words(line, at)?;
+    said.art = line.art.clone();
+    Some(said)
+}
+
+fn line_words(line: &Line, at: &GlanceIn) -> Option<Said> {
     let Some(kind) = line.kind.as_deref() else {
         return said(line.text.clone().unwrap_or_default(), line.icon.as_deref().filter(|i| !i.is_empty()), None);
     };
@@ -3575,7 +3582,11 @@ fn glance_line(p: &mut Canvas, fonts: &Fonts, slot: Slot, said: &Said, coloured:
         Style::Main => {
             let c = if coloured { WHITE } else { said.colour.unwrap_or(WHITE) };
             let icon_room =
-                if said.icon.as_deref().is_some_and(|name| icons::lookup(name, "").is_some()) { 56.0 } else { 0.0 };
+                if said.art.0.is_some() || said.icon.as_deref().is_some_and(|name| icons::lookup(name, "").is_some()) {
+                    56.0
+                } else {
+                    0.0
+                };
             // Smaller first (down to 24 px), then shortened.
             let room = slot.room - icon_room;
             let full = paint::measure(fonts.regular(), 34.0, &said.text, 0.0);
@@ -3583,7 +3594,18 @@ fn glance_line(p: &mut Canvas, fonts: &Fonts, slot: Slot, said: &Said, coloured:
             let text = paint::fit(fonts.regular(), size, &said.text, 0.0, room);
             let width = paint::measure(fonts.regular(), size, &text, 0.0);
             let left = HALF - (width + icon_room) / 2.0;
-            if let (Some(name), true) = (&said.icon, icon_room > 0.0) {
+            if let Some(art) = &said.art.0 {
+                paint::picture_resized(
+                    p,
+                    &art.rgb,
+                    art.alpha.as_deref(),
+                    art.size,
+                    44.0,
+                    left + 21.0,
+                    slot.y - 12.0,
+                    1.0,
+                );
+            } else if let (Some(name), true) = (&said.icon, icon_room > 0.0) {
                 icon(p, name, "", left + 21.0, slot.y - 12.0, 44.0, c);
             }
             paint::text_at(p, fonts.regular(), size, left + icon_room, slot.y, &text, 0.0, c, 1.0);
@@ -5108,8 +5130,48 @@ mod tests {
     }
 
     #[test]
+    fn glance_line_artwork_keeps_png_color_alpha_and_existing_icon_fallback() {
+        use super::super::{
+            model::{Art, Pic},
+            paint, visual_pack,
+        };
+        visual_pack::with_native_fallback(|| {
+            paint::preview_at(480);
+            let fonts = paint::Fonts::built_in();
+            let mut said = super::said("Weather now".into(), Some("mdi:weather-cloudy"), None).unwrap();
+            let slot = super::slot(352.0, super::Style::Main, 330.0);
+            let background = [16, 32, 48];
+            let mut fallback = paint::canvas(background);
+            super::glance_line(&mut fallback, &fonts, slot, &said, false);
+            said.art = Pic(Some(std::sync::Arc::new(Art {
+                size: 4,
+                rgb: [240, 64, 8].repeat(16),
+                alpha: Some(vec![128; 16]),
+            })));
+            let mut supplied = paint::canvas(background);
+            super::glance_line(&mut supplied, &fonts, slot, &said, false);
+            let width = paint::measure(fonts.regular(), 34.0, &said.text, 0.0);
+            let x = (240.0 - (width + 56.0) / 2.0 + 21.0).round() as u32;
+            assert_eq!(
+                render_pixel(&supplied, x, 340),
+                [128, 48, 28],
+                "PNG color and alpha are retained in the 44px slot"
+            );
+            assert_ne!(supplied.pixmap.data(), fallback.pixmap.data());
+            said.art = Pic::default();
+            let mut cleared = paint::canvas(background);
+            super::glance_line(&mut cleared, &fonts, slot, &said, false);
+            assert_eq!(
+                cleared.pixmap.data(),
+                fallback.pixmap.data(),
+                "missing artwork restores the native icon exactly"
+            );
+        });
+    }
+
+    #[test]
     fn home_assistant_s_lines_come_as_they_are() {
-        let line = Line { icon: Some("mdi:calendar".into()), text: Some("16:30 Dentist".into()), kind: None };
+        let line = Line { icon: Some("mdi:calendar".into()), text: Some("16:30 Dentist".into()), ..Line::default() };
         let g = glance("{}");
         let said = line_said(&line, &GlanceIn { glance: &g, cards: &[], nest: None, now: NOW }).unwrap();
         assert_eq!((said.text.as_str(), said.icon.as_deref()), ("16:30 Dentist", Some("mdi:calendar")));

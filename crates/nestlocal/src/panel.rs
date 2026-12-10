@@ -87,6 +87,7 @@ impl Panel {
             "themes": [],
             "visual_packs": self.enabled(), "renderer_api": 1,
             "native_background_image": true,
+            "glance_line_artwork": true,
             "privacy_report": crate::system::privacy::capability(),
             "configuration_chime": self.enabled().then(|| json!({"schema":1,"command":"configuration_applied"})),
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
