@@ -1,6 +1,6 @@
 {
-  "source": "dont-be-evil-master.png",
-  "source_sha256": "4c0a78637a50ab8a0acf0192134c9a26b091ed4b5e288932e3a024126e13cf77",
+  "source": "thaw-master.png",
+  "source_sha256": "b026dfbd29daea3bc7ffcc2d26acfbd80069d9c251de347849794be9daf53d36",
   "screen": {
     "side": 480,
     "logo_side": 88,
@@ -16,25 +16,25 @@
       "width": 88,
       "height": 88,
       "mode": "P",
-      "sha256": "e24fd7be11e2802667eff2cc7ec15bc8558c398ead10e0da5cef60a72964bfb4"
+      "sha256": "8767dc7c9d9b70474ed2bfd1178249e21f4fc9439510c285b9ff7823aaf2c6f2"
     },
     "boot-animation.png": {
       "width": 658,
       "height": 2256,
       "mode": "P",
-      "sha256": "9c5229a361c704d27ebb371ae1ebf95d86f51afc66401b82cf6508a13766207f"
+      "sha256": "1c97e8e4611ad9a50b2d1faaffb12a076c18a46fa0eeb8dc39ba0ad6f8b8cc3b"
     },
     "recovery-logo.png": {
       "width": 480,
       "height": 480,
       "mode": "RGB",
-      "sha256": "57635b7a18b06a05afe96772615f336505abe4195a6e19e4cf6c67cc60450805"
+      "sha256": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14"
     },
     "boot-screen-preview.png": {
       "width": 480,
       "height": 480,
       "mode": "RGB",
-      "sha256": "57635b7a18b06a05afe96772615f336505abe4195a6e19e4cf6c67cc60450805"
+      "sha256": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14"
     }
   }
 }

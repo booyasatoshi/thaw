@@ -3,37 +3,30 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>unfr0zen</title>
-    <meta name="description" content="Take back control of your Nest thermostat with cloud-free MQTT, Matter (Wi-Fi or Thread), or Zigbee, installed over USB.">
-    <meta property="og:title" content="unfr0zen">
-    <meta property="og:description" content="Take back control of your Nest thermostat with cloud-free MQTT, Matter (Wi-Fi or Thread), or Zigbee.">
-    <meta property="og:image" content="https://unfr0zen.com/assets/logo.png">
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-    <link rel="icon" type="image/png" href="/assets/logo.png" sizes="256x256">
-    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+    <title>Thaw</title>
+    <meta name="description" content="Thaw adds local Home Assistant controls to the Nest Learning Thermostat, built on unfr0zen with the Plumage companion.">
+    <meta property="og:title" content="Thaw">
+    <meta property="og:description" content="Local Nest thermostat control with Thaw and the Plumage Home Assistant companion.">
+    <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" type="image/png" href="./assets/logo.png" sizes="256x256">
+    <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
     <link rel="preconnect" href="https://rsms.me">
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
-    <link rel="preload" href="/assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/style.css">
-    <script type="module" src="/carousel.js"></script>
-    <script async src="https://analytics.unfr0zen.com/js/pa-abmtJ6LBGT69nUpVKESXi.js"></script>
-    <script>
-      window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-      plausible.init({ endpoint: "https://analytics.unfr0zen.com/api/event" })
-    </script>
+    <link rel="preload" href="./assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./carousel.js"></script>
 </head>
 <body>
 <header>
     <div class="wrap">
-        <a href="/" class="brand" aria-label="unfr0zen home"><img src="/assets/logo.png" alt="" width="30" height="30"><span>unfr<span class="zero">0</span>zen</span></a>
+        <a href="./" class="brand" aria-label="Thaw home"><img src="./assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
         <nav>
-            <a href="/install/">Install</a>
-            <a href="/integrations/">Integrations</a>
-            <a href="/protocols/">Protocols</a>
-            <a href="https://github.com/unfr0zen" class="icon" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
-            <a href="https://discord.gg/fBqjAFARYg" class="icon" target="_blank" rel="noopener" aria-label="Discord" title="Discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
+            <a href="./install/">Install</a>
+            <a href="./integrations/">Integrations</a>
+            <a href="./protocols/">Protocols</a>
+            <a href="https://github.com/booyasatoshi/thaw" class="icon" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
         </nav>
-        <a href="/download/" class="btn btn-dark btn-small">Download</a>
+        <a href="./download/" class="btn btn-dark btn-small">Download</a>
     </div>
 </header>
 
@@ -43,18 +36,18 @@
             <div class="hero-body">
                 <div>
                     <h1>Take back control of your Nest thermostat</h1>
-                    <p>unfr0zen removes all cloud dependencies from your Nest thermostat, enabling local control over the communication protocol of your choice: MQTT, Matter (Wi-Fi or Thread), or Zigbee. Installed over USB, it works without internet.</p>
+                    <p>Thaw builds on unfr0zen with local thermostat control, Home Assistant cards and controller visual packs from <a href="https://github.com/booyasatoshi/plumage">Plumage</a>. Current releases provide signed OTA firmware for the third-generation Nest Learning Thermostat.</p>
                 </div>
                 <div class="hero-actions">
                     <div class="buttons">
-                        <a href="/download/" class="btn btn-primary">Download</a>
-                        <a href="https://github.com/unfr0zen" class="btn btn-dark" target="_blank" rel="noopener">View on GitHub</a>
+                        <a href="./download/" class="btn btn-primary">Download</a>
+                        <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark" target="_blank" rel="noopener">View on GitHub</a>
                     </div>
-                    <p class="action-detail">Free and open source. For Windows, macOS and Linux.</p>
+                    <p class="action-detail">Free and open source. Gen3 signed OTA releases; USB tools build from source.</p>
                     <div class="quicklinks">
-                        <a class="link" href="https://github.com/unfr0zen/unfr0zen/releases" target="_blank" rel="noopener">What's new</a>
-                        <a class="link" href="/integrations/">Integrations</a>
-                        <a class="link" href="#devices">Supported thermostats</a>
+                        <a class="link" href="https://github.com/booyasatoshi/thaw/releases" target="_blank" rel="noopener">What's new</a>
+                        <a class="link" href="./integrations/">Integrations</a>
+                        <a class="link" href="#devices">Device coverage</a>
                     </div>
                 </div>
             </div>
@@ -64,7 +57,7 @@
     <section class="features">
         <div class="wrap">
             <h2>More from the thermostat you already own</h2>
-            <p class="section-intro">Keep working hardware useful. The line to Nest's cloud comes out, and three go in to Home Assistant on your own network.</p>
+            <p class="section-intro">Keep working hardware useful with local MQTT and Home Assistant. The inherited Matter and Zigbee implementations remain in the source; validation varies by device and protocol.</p>
             <div class="routes">
                 <svg class="dial" viewBox="0 0 240 240" role="img" aria-label="A thermostat running nestlocal, reading 20.5 degrees">
                     <circle class="dial-body" cx="120" cy="120" r="119"/>
@@ -97,28 +90,28 @@
                         </div>
                     </li>
                     <li class="route">
-                        <h3><a href="/integrations/#mqtt">MQTT</a></h3>
+                        <h3><a href="./integrations/#mqtt">MQTT</a></h3>
                         <div>
                             <p class="route-via">Wi-Fi, to your MQTT broker</p>
                             <p>Home Assistant discovers the thermostat there. Modes, setpoints, eco, humidity, fan, schedule and more.</p>
                         </div>
                     </li>
                     <li class="route">
-                        <h3><a href="/integrations/#matter">Matter</a></h3>
+                        <h3><a href="./integrations/#matter">Matter</a></h3>
                         <div>
                             <p class="route-via">Wi-Fi, to a Matter controller</p>
                             <p>Paired with a code or, on supported 3rd generation units, over Bluetooth.</p>
                         </div>
                     </li>
                     <li class="route">
-                        <h3><a href="/integrations/#zigbee">Zigbee</a></h3>
+                        <h3><a href="./integrations/#zigbee">Zigbee</a></h3>
                         <div>
                             <p class="route-via">The thermostat's own 802.15.4 radio, to your coordinator</p>
                             <p>A Zigbee router for Zigbee2MQTT or ZHA. Needs no Wi-Fi: a new life for a thermostat whose Wi-Fi has failed.</p>
                         </div>
                     </li>
                     <li class="route route-in">
-                        <h3><a href="/integrations/#external-temperature">Temperature</a></h3>
+                        <h3><a href="./integrations/#external-temperature">Temperature</a></h3>
                         <div>
                             <p class="route-via">A reading sent over MQTT, Matter or Zigbee</p>
                             <p>Any thermometer in Home Assistant regulates the heating in place of the thermostat's own sensor.</p>
@@ -178,18 +171,18 @@
 
     <section class="app">
         <div class="wrap">
-            <h2>One app, every OS</h2>
-            <p class="section-intro">One self-contained executable for Windows, macOS and Linux, recovery firmware included. Connect the thermostat with a USB data cable.</p>
-            <div class="shots" role="group" aria-roledescription="carousel" aria-label="The unfr0zen app on macOS">
+            <h2>USB recovery tools</h2>
+            <p class="section-intro">The inherited USB setup and recovery tools build from source for desktop systems. These screenshots show the unfr0zen tool; Thaw does not currently publish desktop installers. See the <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">build guide</a> before connecting a thermostat with a USB data cable.</p>
+            <div class="shots" role="group" aria-roledescription="carousel" aria-label="The inherited unfr0zen USB tool on macOS">
                 <div class="shot-tabs" hidden>
                     <button class="shot-tab" type="button" aria-current="true">Integrations</button>
                     <button class="shot-tab" type="button">Features</button>
                     <button class="shot-tab" type="button">Backups</button>
                 </div>
                 <div class="shot-stack">
-                    <img class="screenshot is-shown" src="/assets/app1.png" width="1192" height="912" alt="The Set up page's Integrations step: MQTT with its broker, and Matter with its pairing code.">
-                    <img class="screenshot" src="/assets/app2.png" width="1192" height="912" aria-hidden="true" alt="The Set up page's Features step: Nest and Google servers blocked with a time server, SSH, the USB console and Doom.">
-                    <img class="screenshot" src="/assets/app3.png" width="1192" height="912" aria-hidden="true" alt="The Backups page: NAND backups of different thermostats, with a map of the selected backup's NAND.">
+                    <img class="screenshot is-shown" src="./assets/app1.png" width="1192" height="912" alt="The Set up page's Integrations step: MQTT with its broker, and Matter with its pairing code.">
+                    <img class="screenshot" src="./assets/app2.png" width="1192" height="912" aria-hidden="true" alt="The Set up page's Features step: Nest and Google servers blocked with a time server, SSH, the USB console and Doom.">
+                    <img class="screenshot" src="./assets/app3.png" width="1192" height="912" aria-hidden="true" alt="The Backups page: NAND backups of different thermostats, with a map of the selected backup's NAND.">
                 </div>
             </div>
         </div>
@@ -197,25 +190,26 @@
 
     <section id="devices">
         <div class="wrap">
-            <h2>Supported thermostats</h2>
+            <h2>Device implementations</h2>
+            <p>Published Thaw firmware currently targets the third-generation Nest Learning Thermostat (<code>diamond3</code>). The table records inherited source implementations, not validation of every combination in a Thaw release. Other generations require separate packaging and testing.</p>
             <div class="table-scroll">
                 <table class="devices">
                     <thead>
                         <tr><th>Device</th><th>Codename</th><th>MQTT</th><th>Matter, Wi-Fi</th><th>Matter, Thread</th><th>Zigbee</th><th>External temperature</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Nest Thermostat E</td><td><code>onyx</code></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td></tr>
-                        <tr><td>Nest Learning Thermostat (3rd generation)</td><td><code>diamond3</code></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td></tr>
-                        <tr><td>Nest Learning Thermostat (2nd generation)</td><td><code>j49</code></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td></tr>
-                        <tr><td>Nest Learning Thermostat (1st generation)</td><td><code>diamond</code></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td><td><span class="mark mark-none" role="img" aria-label="Not available"></span></td><td><span class="mark mark-none" role="img" aria-label="Not available"></span></td><td><span class="mark mark-tested" role="img" aria-label="Supported"></span></td></tr>
+                        <tr><td>Nest Thermostat E</td><td><code>onyx</code></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td></tr>
+                        <tr><td>Nest Learning Thermostat (3rd generation)</td><td><code>diamond3</code></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td></tr>
+                        <tr><td>Nest Learning Thermostat (2nd generation)</td><td><code>j49</code></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td></tr>
+                        <tr><td>Nest Learning Thermostat (1st generation)</td><td><code>diamond</code></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td><td><span class="mark mark-none" role="img" aria-label="Not available"></span></td><td><span class="mark mark-none" role="img" aria-label="Not available"></span></td><td><span class="mark mark-tested" role="img" aria-label="Inherited implementation"></span></td></tr>
                     </tbody>
                 </table>
             </div>
             <ul class="legend">
-                <li><span class="mark mark-tested"></span>Supported</li>
+                <li><span class="mark mark-tested"></span>Inherited implementation</li>
                 <li><span class="mark mark-none"></span>Not available</li>
             </ul>
-            <p><small>No other model is supported: not the Nest Thermostat 4th Generation, any other Nest thermostat, or another make.</small></p>
+            <p><small>No implementation is provided for the Nest Learning Thermostat 4th generation or other models not listed here.</small></p>
         </div>
     </section>
 </main>
@@ -224,21 +218,21 @@
     <div class="wrap">
         <div class="footer-grid">
             <div>
-                <h2><a href="/">unfr<span class="zero">0</span>zen</a></h2>
-                <p>Take back control of the Nest thermostat you own. Local control over MQTT, Matter (Wi-Fi or Thread), or Zigbee, without cloud dependencies.</p>
+                <h2><a href="./">Thaw</a></h2>
+                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Free and open source</h3>
                 <p>No subscriptions or paid unlocks. The code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
-                    <a href="https://github.com/unfr0zen" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://buymeacoffee.com/willtm" class="footer-coffee" target="_blank" rel="noopener"><img src="/assets/buy-me-a-coffee.png" alt="Buy me a coffee" width="545" height="153" loading="lazy"></a>
+                    <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
+                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
                 </div>
             </div>
         </div>
         <div class="footer-bottom">
-            <p>&copy; 2026 unfr0zen team</p>
-            <a href="https://github.com/unfr0zen/unfr0zen/blob/main/LICENSE" target="_blank" rel="noopener">Licensed under GPL-3.0</a>
+            <p>&copy; 2026 unfr0zen team; Thaw contributors. Based on <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>.</p>
+            <a href="https://github.com/booyasatoshi/thaw/blob/main/LICENSE" target="_blank" rel="noopener">Licensed under GPL-3.0</a>
         </div>
     </div>
 </footer>

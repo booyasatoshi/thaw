@@ -40,11 +40,11 @@ fn main() {
         res.set_icon(icon);
         res.set("ProductVersion", &version);
         res.set("FileVersion", &version);
-        res.set("ProductName", "unfr0zen");
+        res.set("ProductName", "Thaw");
         res.set("InternalName", "unfr0zen");
         res.set("OriginalFilename", "unfr0zen.exe");
-        res.set("FileDescription", "unfr0zen");
-        res.set("CompanyName", "unfr0zen");
+        res.set("FileDescription", "Thaw");
+        res.set("CompanyName", "Thaw contributors");
         res.set("LegalCopyright", "Copyright © 2026 unfr0zen team");
         if let Err(error) = res.compile() {
             println!("cargo:warning=could not embed the Windows icon: {error}");

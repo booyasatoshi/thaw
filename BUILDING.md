@@ -1,4 +1,9 @@
-# Building unfr0zen
+# Building Thaw
+
+Thaw retains the `unfr0zen` executable, crate and package-path names for
+compatibility. The product display name and artwork are Thaw. Current Thaw
+releases publish Gen 3 OTA packages, not prebuilt desktop applications; these
+instructions describe building the inherited recovery/setup tools from source.
 
 The first firmware build needs internet access: it downloads busybox, Nest's
 kernel and x-loader sources, the Silicon Labs SDK and OpenThread at pinned

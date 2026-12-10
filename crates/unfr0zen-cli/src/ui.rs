@@ -67,13 +67,14 @@ pub fn help(error: clap::Error) -> ! {
     std::process::exit(0);
 }
 
-/// The snowflake icon in its original colours beside a large name and build version.
+/// The Thaw mark in its original colours beside the name and build version.
 pub fn logo() {
-    const WORDMARK: [&str; 4] = [
-        r"            __      __",
-        r" _  _ _ _  / _|_ _ /  \ ______ _ _",
-        r"| || | ' \|  _| '_| () |_ / -_) ' \",
-        r" \_,_|_||_|_| |_|  \__//__\___|_||_|",
+    const WORDMARK: [&str; 5] = [
+        r" _____ _",
+        r"|_   _| |__   __ ___      __",
+        r"  | | | '_ \ / _` \ \ /\ / /",
+        r"  | | | | | | (_| |\ V  V /",
+        r"  |_| |_| |_|\__,_| \_/\_/",
     ];
     let lines: Vec<&str> = LOGO.lines().collect();
     let width = lines.iter().map(|line| line.chars().count()).max().unwrap_or(0);

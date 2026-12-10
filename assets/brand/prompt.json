@@ -1,0 +1,9 @@
+{
+  "file": "thaw-master.png",
+  "method": "Built-in image_gen edit of the historical rainbow frozen-lettering reference; approved Thaw wordmark",
+  "reference": "Historical Don't be evil rainbow wordmark",
+  "reference_sha256": "4c0a78637a50ab8a0acf0192134c9a26b091ed4b5e288932e3a024126e13cf77",
+  "master_sha256": "9248b2170c3dcc305c06304de4e254821e945c2cc09549cce5004235bcc058ba",
+  "transparent_background": false,
+  "prompt": "Edit the supplied image. Replace the entire three-line text Don't / be / evil with the single word \"Thaw\", capital T and lowercase h a w, spelled exactly T-h-a-w, arranged on ONE horizontal line. Preserve the reference's exact visual identity: the same very chunky slab-serif letter shapes and serifs, polished dimensional letter faces, vivid saturated rainbow colors, pale blue-white crystalline ice caps on the top edges, translucent melting ice and clear dangling water drops, soft dimensional highlights and dark beveled letter edges. This is the same logo design with different lettering, not a new abstract symbol. Make the T vivid blue #4285F4, h vivid red #EA4335, a vivid yellow #FBBC05, and w vivid green #34A853. Set the entire word large, centered, and carefully spaced, occupying about 90 percent of the image width. Keep the solid pure black background and square canvas. Preserve substantial ice detail and beautiful realistic melt droplets, while keeping the word immediately legible. Only the word Thaw appears; no other text, no tagline, no separate icon, no T monogram, no Google G, no circle, no snowflake emblem, no feather, no watermark. The result must look like the same colorful frozen-and-melting lettering from the reference, simply spelling Thaw."
+}

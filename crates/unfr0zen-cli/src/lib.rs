@@ -1,4 +1,4 @@
-//! unfr0zen: recover a Nest over USB, set up its selected root volume, and
+//! Thaw: recover a Nest over USB, set up its selected root volume, and
 //! verify the USB root shell; or back up, verify and restore its whole NAND.
 //! The terminal front end over unfr0zen-host, which the unfr0zen executable
 //! runs when it is given arguments on Linux and macOS.
@@ -28,7 +28,7 @@ fn help_styles() -> clap::builder::Styles {
 }
 
 #[derive(Parser, Debug)]
-#[command(name = "unfr0zen", version = env!("UNFR0ZEN_BUILD_VERSION"), styles = help_styles(), about = "Root and free a Nest Learning Thermostat over USB.\n\n\
+#[command(name = "unfr0zen", version = env!("UNFR0ZEN_BUILD_VERSION"), styles = help_styles(), about = "Thaw: root and free a Nest Learning Thermostat over USB.\n\n\
     Without a command: set up the root volume the unit boots (root0 or root1), then boot it. Nothing else on the NAND \
     is written.", args_conflicts_with_subcommands = true)]
 struct Args {
@@ -88,7 +88,7 @@ struct Args {
     /// the thermostat's name in Home Assistant (--mqtt) and Matter controllers, e.g. "Nest FamRm", at most 32 characters; <serial> stands for the unit's serial (default: the unit's, at first "Nest Thermostat")
     #[arg(long, value_name = "NAME", help_heading = "Root filesystem options")]
     device_name: Option<String>,
-    /// serve the unit over Matter, with or without --mqtt; gen 3 turns off its own Bluetooth for Matter, so real Nest Temperature Sensors stop working
+    /// serve the unit over Matter, with or without --mqtt; gen 3 paired Nest Temperature Sensors pause during Bluetooth commissioning, then resume
     #[arg(long, help_heading = "Root filesystem options")]
     matter: bool,
     /// Matter pairing code to enter on the phone, 11 digits (implies --matter; default: 0347-100-5534)
@@ -312,7 +312,7 @@ pub fn main() {
                     }
                 }
                 Err(error) => {
-                    eprintln!("unfr0zen: {}: {error}", binary.display());
+                    eprintln!("Thaw: {}: {error}", binary.display());
                     std::process::exit(1);
                 }
             }
@@ -322,7 +322,7 @@ pub fn main() {
         match local_nlclient(binary, out, undo.as_deref()) {
             Ok(message) => println!("{message}"),
             Err(error) => {
-                eprintln!("unfr0zen: {error}");
+                eprintln!("Thaw: {error}");
                 std::process::exit(1);
             }
         }
@@ -415,7 +415,7 @@ fn finish(result: unfr0zen_host::Result<String>) -> ! {
         Err(error) => {
             log::error!("{error}");
             let hint = if log_path().is_some() { " (details in the run log)" } else { "" };
-            ui::error(&format!("unfr0zen: {error}{hint}"));
+            ui::error(&format!("Thaw: {error}{hint}"));
             std::process::exit(1);
         }
     }
@@ -484,15 +484,15 @@ fn local_nlclient(
 fn update() -> unfr0zen_host::Result<String> {
     let version = env!("UNFR0ZEN_BUILD_VERSION");
     if update::release_version(version).is_none() {
-        return Ok(format!("unfr0zen {version} is a development build; release builds update themselves"));
+        return Ok(format!("Thaw {version} is a development build; release builds update themselves"));
     }
     ui::waiting("Checking GitHub for a newer release");
     let Some(release) = update::check(update::App::Cli, version)? else {
-        return Ok(format!("unfr0zen {version} is the latest release"));
+        return Ok(format!("Thaw {version} is the latest release"));
     };
-    ui::waiting(&format!("Installing unfr0zen {}", release.tag));
+    ui::waiting(&format!("Installing Thaw {}", release.tag));
     update::install(update::App::Cli, &release)?;
-    Ok(format!("Updated unfr0zen {version} to {}: {}", release.tag, release.url))
+    Ok(format!("Updated Thaw {version} to {}: {}", release.tag, release.url))
 }
 
 #[cfg(test)]

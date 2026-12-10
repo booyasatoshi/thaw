@@ -15,16 +15,39 @@ the second and third generation Nest Learning Thermostat.</p>
 with this option must use a Thaw build containing the native display hooks.
 The existing thermostat, sensor and radio settings remain controlled by the
 unfr0zen setup engine.</p>
-<p>Install the companion from
-<code>integrations/home-assistant/plumage/custom_components/plumage</code> into Home
-Assistant's <code>custom_components/plumage</code> directory. Restart Home Assistant,
-add the Plumage integration and choose the Nest. Existing Fledge installations
-can migrate their entries, saved cards and entity IDs using the companion's
+<p>Install the current companion from the separate
+<a href="https://github.com/booyasatoshi/plumage">Plumage repository</a>, following
+its installation guide for HACS or manual installation. Restart Home Assistant,
+add the Plumage integration and choose the Nest. The copy under
+<code>integrations/home-assistant/plumage</code> is a vendored revision and may
+precede the current companion release. Existing Fledge installations can migrate
+their entries, saved cards and entity IDs using the companion's
 <code>migrate_config.py</code> utility while Home Assistant is stopped.</p>
 <p>The companion selects entities, sends their state to the Nest, and handles
 the actions requested by the ring. It supports lighting, climate, media,
 covers, fans, scenes, locks, alarms, camera stills and sensor cards. Card controls
 require MQTT; the thermostat's Matter and Zigbee interfaces remain available.</p>
+<h2>Physical controls</h2>
+<p>With Thaw 1.5.1, turning the ring browses cards. A short press selects a
+read-only view; another press can open its control menu. Inside Settings and
+other secondary menus or lists, the ring moves between their choices. Use
+<b>Back</b> or <b>Done</b> to leave a list. Browsing and opening a control do not
+change the device.</p>
+<p>Hold the display for about a second to enter <b>EDIT</b>. On a thermostat
+with one temperature target, this opens temperature editing directly; turn the
+ring to adjust it. Other controls offer their relevant edit view or menu.
+Holding alone never switches a device, runs a scene or commits a mode choice.
+A second hold finishes editing and discards unsent values. Sleep, inactivity,
+alerts and replacement controls clear edit permission. The release of a held
+button is consumed, so it cannot also open a menu as a short press.</p>
+<p>The thermostat's control menu offers <b>Mode</b> and <b>Preset</b> where
+available. Browse the choices, hold to authorize editing, then press to apply
+the selected option. Heating and cooling modes follow the native equipment
+capabilities; Emergency heat appears only when the native equipment supports
+it. Heat-Cool uses separate <b>Heating target</b> and <b>Cooling target</b>
+choices and preserves the thermostat's minimum separation between them.
+These controls stay in Thaw; native safety prompts and protected Settings
+remain available.</p>
 <h2>Appearance and artwork</h2>
 <p>Use the Display theme selector for Cobalt, Juniper, Ember, Aurora, Porcelain
 or Nest. Selection is confirmed after the display saves and applies it, and
@@ -39,11 +62,12 @@ fallback when no catalog image is available.</p>
 feathered version in place of the thermostat artwork. Other climate cards can
 use their own area's photo. Removing the photo restores the normal artwork;
 album art and camera pictures keep their separate roles.</p>
-<p>On the thermostat, open <b>Settings → Brightness</b> to choose automatic
-brightness or a manual level. Turn the ring to adjust the manual percentage;
-the backlight changes immediately and the selected level is saved for the next
-startup. An installation with no saved Thaw brightness choice keeps the
-thermostat's existing brightness preference. The settings list also shows the
+<p>On the thermostat, open <b>Settings → Brightness</b>, hold to enter
+<b>EDIT</b>, and choose automatic brightness or a manual level. Turn the ring
+to adjust the manual percentage; the backlight changes immediately while
+editing and the selected level is saved for the next startup. An installation
+with no saved Thaw brightness choice keeps the thermostat's existing brightness
+preference. The settings list also shows the
 Wi-Fi interface's current IPv4 address under <b>Wi-Fi IP</b>.</p>
 <p>To render examples on a development computer without contacting Home
 Assistant or a Nest, run:</p>
@@ -52,13 +76,20 @@ Assistant or a Nest, run:</p>
 the shared catalog examples. <code>THAW_PREVIEW_ROOM_PHOTO</code> can name an
 already feathered square RGBA PNG for the room-photo example. These preview
 inputs are local and are used only by the explicit preview command.</p>
-<p>The release boot artwork spells out “Don't be evil” in colorful, partially
-frozen lettering. It occupies an 88-pixel square centered on the black display.
-The splash and all 168 startup frames carry this design. Rebuild these assets
-from the selected master with
-<code>python3 utils/prepare_boot_artwork.py assets/boot/dont-be-evil-master.png</code>.
-The signed bundle carries boot artwork separately from display themes, so
-future updates retain the release's selected design.</p>
+<p>Controller visual packs use renderer API 1 to supply versioned layouts,
+palettes, fonts and graphics from Plumage. Supported content changes can be
+installed without rebuilding Thaw. Input, device commands, sleep and safety
+remain in the native runtime; a missing scene uses the built-in renderer.
+See <a href="../controller-visual-packs.md">controller visual packs</a> for the
+capability negotiation, content limits and installation protocol.</p>
+<p>The dedicated Thaw mark is the source for future release boot artwork.
+Generate the approved splash and animation assets with
+<code>python3 utils/prepare_boot_artwork.py assets/boot/thaw-master.png</code>.
+The pipeline places the mark in an 88-pixel square centered on black and
+supplies all 168 startup frames. The signed bundle carries these assets
+separately from controller themes. Updating this source prepares future builds;
+existing installations receive it only through a subsequent firmware update.
+Vendor-signed boot components and native procedural graphics remain separate.</p>
 <h2>Saved settings and upgrades</h2>
 <p>Thaw stores controller preferences, the Focus timer, restart history and
 local artwork under <code>thaw-*</code> names in <code>/media/data</code>.
@@ -66,7 +97,7 @@ Startup migrates older files without overwriting existing Thaw settings. If
 both names exist, the older data is archived separately. A migration failure
 keeps the older state available. Porcelain is saved as <code>porcelain</code>;
 older theme values remain readable.</p>
-<p>The bundled Plumage companion also migrates its synthetic face and Focus
+<p>The Plumage companion also migrates its synthetic face and Focus
 card identifiers. Existing Home Assistant entity IDs, device identities, card
 order and user settings remain intact. Compatibility names are accepted only
 at migration boundaries; new state uses Thaw and Plumage names.</p>
@@ -80,15 +111,43 @@ handshake acknowledges actual pin readbacks so sampling begins before the
 first sleep; it does not change relay outputs. Setup discovers
 and verifies the native handlers before applying the reversible patch. The
 real base attachment state and attached HVAC control path remain unchanged.</p>
+<p>Portable power feedback uses confirmed USB transitions for its connection
+chime and temporary charging display. Battery percentage prefers a hardware
+gauge where available; otherwise it is an approximate estimate from stable
+battery-only voltage samples. While plugged in, Thaw retains the last settled
+estimate instead of calculating a new percentage from charging voltage. Until
+there is a trustworthy reading, an unknown percentage and question-mark badge
+are intentional. External power alone does not prove a full battery, and no
+remaining-runtime estimate is promised.</p>
+<p>Motion, nearby presence and ambient light use native hardware reports.
+An unsupported separate infrared-light entity is removed rather than given a
+fabricated value. <b>System resumes</b> counts observed suspend/resume events;
+<b>Screen wakes</b> counts actual backlight transitions from off to on. A wake
+request or motion report alone does not increment Screen wakes, and zero is
+valid before the relevant event occurs. <b>Sunblock enabled</b> is the saved
+setting; <b>Sunblock active</b> reports compensation occurring now.</p>
+<p>The Home Assistant firmware entity shows <b>Thaw</b> and its installed
+version separately from the native Nest software version. Known obsolete
+Fledgeling/duplicate updater records are retired; they do not represent another
+required installed app. New official Nest Temperature Sensor pairing is not
+implemented: existing paired sensors and the optional external thermometer
+retain their separate roles.</p>
 <p>Thaw's updater checks
 <a href="https://github.com/booyasatoshi/thaw/releases">Thaw releases</a> and
 verifies setup bundles with the Thaw release key enrolled during installation.
 The packaging tools produce matching MQTT, Matter and Zigbee update images
-from the signed bundle.</p>
+from the signed bundle. Thaw 1.4.1 and later also report measured HTTP download
+bytes and actual verification, installation and restart stages, with matching
+Plumage support. Unknown download sizes stay indeterminate; lost contact does
+not establish completion or failure. See
+<a href="../update-progress.md">firmware update progress</a>.</p>
 <h2>Compatibility</h2>
-<p>Thaw and Plumage use card protocol 22 and advertise supported capabilities
-separately. Home Assistant heating-demand automation and the Act as a thermostat
-override are unavailable; Plumage hides these controls.
+<p>Current Thaw advertises card protocol 23 and renderer API 1, with supported
+capabilities negotiated separately. The controller panel is enabled only for
+second- and third-generation Nest Learning Thermostats; inherited platform
+support for other models does not establish controller support or hardware
+validation for them. Home Assistant heating-demand automation and the
+Act as a thermostat override are unavailable; Plumage hides these controls.
 The thermostat's existing operating modes and safety controls remain available.</p>
 <p>Host rendering and protocol checks do not establish hardware validation.
 Display handoff, ring response, sleep and wake, and a signed update on a spare

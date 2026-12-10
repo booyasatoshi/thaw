@@ -3,33 +3,27 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Install · unfr0zen</title>
-    <meta name="description" content="Install unfr0zen on a supported Nest thermostat, step by step.">
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-    <link rel="icon" type="image/png" href="/assets/logo.png" sizes="256x256">
-    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+    <title>Install · Thaw</title>
+    <meta name="description" content="Thaw signed Gen3 firmware and source-built USB setup: installation, backups and recovery references.">
+    <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" type="image/png" href="../assets/logo.png" sizes="256x256">
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
     <link rel="preconnect" href="https://rsms.me">
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
-    <link rel="preload" href="/assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/style.css">
-    <script async src="https://analytics.unfr0zen.com/js/pa-abmtJ6LBGT69nUpVKESXi.js"></script>
-    <script>
-      window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-      plausible.init({ endpoint: "https://analytics.unfr0zen.com/api/event" })
-    </script>
+    <link rel="preload" href="../assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header>
     <div class="wrap">
-        <a href="/" class="brand" aria-label="unfr0zen home"><img src="/assets/logo.png" alt="" width="30" height="30"><span>unfr<span class="zero">0</span>zen</span></a>
+        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
         <nav>
-            <a href="/install/" class="active" aria-current="page">Install</a>
-            <a href="/integrations/">Integrations</a>
-            <a href="/protocols/">Protocols</a>
-            <a href="https://github.com/unfr0zen" class="icon" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
-            <a href="https://discord.gg/fBqjAFARYg" class="icon" target="_blank" rel="noopener" aria-label="Discord" title="Discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
+            <a href="../install/" class="active" aria-current="page">Install</a>
+            <a href="../integrations/">Integrations</a>
+            <a href="../protocols/">Protocols</a>
+            <a href="https://github.com/booyasatoshi/thaw" class="icon" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
         </nav>
-        <a href="/download/" class="btn btn-dark btn-small">Download</a>
+        <a href="../download/" class="btn btn-dark btn-small">Download</a>
     </div>
 </header>
 
@@ -39,14 +33,14 @@
             <h1>Install</h1>
             <ul class="toc" aria-label="On this page">
                 <li><a href="#before">Before you start</a></li>
-                <li><a href="#app">Get the app</a></li>
+                <li><a href="#app">Build the USB tools</a></li>
                 <li><a href="#gen23">2nd &amp; 3rd generation and Thermostat E</a></li>
                 <li><a href="#gen1">1st generation</a></li>
                 <li><a href="#after">After setting up</a></li>
                 <li><a href="#trouble">Troubleshooting</a></li>
                 <li><a href="#credits">Credits</a></li>
             </ul>
-            <p class="lede">unfr0zen sets up the thermostat over USB from your computer: Nest's own software stays, and local control is added to it. About ten minutes and no tools on a 2nd or 3rd generation; a 1st generation has to be opened up.</p>
+            <p class="lede">Thaw adds local controls while keeping Nest's own thermostat software. Current published firmware is signed Gen3 OTA; initial USB setup uses the source-built <code>unfr0zen</code> recovery tools. The generation-specific steps below are inherited reference instructions, not a promise of prebuilt Thaw installers or validated packages for every model.</p>
             <div class="note">Your heating doesn't run while the display is off its base. Pick a time when you can do without it for half an hour.</div>
 
             <h2 id="before"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Before you start</h2>
@@ -82,39 +76,14 @@
                 <li><b>Some charge in the battery.</b> If the thermostat has been sitting unpowered, leave it on its base or on USB for a while first: it restarts several times during a run.</li>
                 <li><b>A computer</b> running Windows 10 or later, macOS 13 or later, or Linux.</li>
             </ul>
-            <div class="note">Update the thermostat to Nest's latest firmware first if you can. unfr0zen supports many older versions, but not every one, and the latest is the most tested: it gives the setup the best chance of going smoothly.</div>
+            <div class="note">Back up the NAND before initial setup. Compatibility depends on verified native software structures; an unsupported layout must stop setup before it writes changes. The inherited device list does not establish Thaw release validation for every vendor firmware.</div>
 
-            <h2 id="app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Get the app</h2>
+            <h2 id="app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Build the USB tools</h2>
             <p>Do this once, on the computer you'll plug the thermostat into.</p>
 
-            <h3 class="stage"><span>1</span>Download it</h3>
-            <ol class="steps">
-                <li>Open the <a href="/download/">download page</a>. It picks your computer's system for you; if it's wrong, click <b>macOS</b>, <b>Windows</b> or <b>Linux</b>.</li>
-                <li>Click the first button:
-                    <ul>
-                        <li><b>macOS (Universal)</b> works on every Mac.</li>
-                        <li><b>Windows (x86_64)</b> is right for almost every PC. Choose <b>Windows (arm64)</b> only if the PC has a Snapdragon processor.</li>
-                    </ul>
-                </li>
-                <li>The file lands in your <b>Downloads</b> folder.</li>
-            </ol>
-
-            <h3 class="stage"><span>2</span>Open it the first time</h3>
-            <p><b>On a Mac:</b></p>
-            <ol class="steps">
-                <li>Open <b>Downloads</b> in Finder and double-click the <code>.zip</code> file. <b>unfr0zen</b> appears next to it. You can drag it into <b>Applications</b>.</li>
-                <li>Double-click <b>unfr0zen</b>. macOS says it can't check the app for malicious software, because the app isn't registered with Apple. Click <b>Done</b>.</li>
-                <li>Open the Apple menu → <b>System Settings</b> → <b>Privacy &amp; Security</b>, scroll down to <b>Security</b>, and click <b>Open Anyway</b> next to the message about unfr0zen. Enter your Mac's password if it asks.</li>
-                <li>Double-click <b>unfr0zen</b> again and click <b>Open Anyway</b>. From now on it opens like any other app.</li>
-            </ol>
-            <p><b>On Windows:</b></p>
-            <ol class="steps">
-                <li>Open <b>Downloads</b>, right-click the <code>.zip</code> file and choose <b>Extract All…</b>, then <b>Extract</b>.</li>
-                <li>In the folder that opens, double-click <b>unfr0zen</b>.</li>
-                <li>If a blue box says <b>Windows protected your PC</b>, click <b>More info</b>, then <b>Run anyway</b>. The app isn't signed by a company Windows knows, so it warns once.</li>
-                <li>For a 1st or 2nd generation thermostat, Windows asks <b>Do you want to allow this app to make changes to your device?</b> the first time: click <b>Yes</b>. This installs the driver the app needs to talk to the thermostat.</li>
-            </ol>
-            <p><b>On Linux:</b> unpack the download, run <code>./unfr0zen</code>, and add the USB rule shown on the <a href="/download/">download page</a> once, so the app can reach the thermostat.</p>
+            <p>Thaw does not currently publish Windows, macOS or Linux desktop installers. Follow <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">BUILDING.md</a> for source, firmware assets, dependencies and the USB setup tool. The executable and compatible file paths retain their <code>unfr0zen</code> names.</p>
+            <p>The <a href="../download/">download page</a> lists signed Gen3 OTA assets for an existing installation with Thaw's release key enrolled. A stock thermostat needs initial USB setup; an OTA package is not a desktop installer. A unit using a different signing key needs an explicitly verified transition, rather than assuming an upstream installer will accept Thaw releases.</p>
+            <p>Upstream <a href="https://github.com/unfr0zen/unfr0zen/releases">unfr0zen releases</a> and <a href="https://unfr0zen.com/install/">installation instructions</a> describe upstream software. They are useful reference material and are not Thaw desktop downloads.</p>
 
             <h2 id="gen23"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/></svg>2nd &amp; 3rd generation and Thermostat E</h2>
             <p>The app walks you through these steps. You don't need any tools. Allow about half an hour.</p>
@@ -140,12 +109,12 @@
                     <figcaption>Off its base, the display's USB port is on its back.</figcaption>
                 </figure>
                 <figure>
-                    <img class="app" src="/assets/install/app-connect-waiting.png" width="1192" height="912" loading="lazy" alt="The app's Connect step: three numbered instructions, and a ring saying Plug in, with a data cable above Looking for your thermostat.">
+                    <img class="app" src="../assets/install/app-connect-waiting.png" width="1192" height="912" loading="lazy" alt="The app's Connect step: three numbered instructions, and a ring saying Plug in, with a data cable above Looking for your thermostat.">
                     <figcaption>Before the thermostat is plugged in, the app is looking for it.</figcaption>
                 </figure>
             </div>
             <ol class="steps">
-                <li>Open unfr0zen. It starts on the <b>Set up</b> page, at <b>Connect</b>.</li>
+                <li>Open the source-built <code>unfr0zen</code> tool. It starts on the <b>Set up</b> page, at <b>Connect</b>.</li>
                 <li>Hold the thermostat's display by its ring and pull it straight towards you, off the wall. The heating stays off until you put it back.</li>
                 <li>Turn it over to find the small USB port on the back.</li>
                 <li>Plug the small end of the cable into it, and the other end into the computer.</li>
@@ -153,7 +122,7 @@
 
             <h3 class="stage"><span>2</span>Check the app has found it</h3>
             <figure class="wide">
-                <img class="app" src="/assets/install/app-connect.png" width="1192" height="912" loading="lazy" alt="The Connect step with the thermostat found: a ring reading 3rd Gen Learning Thermostat, a green Found your thermostat label, and Continue at the bottom right.">
+                <img class="app" src="../assets/install/app-connect.png" width="1192" height="912" loading="lazy" alt="The Connect step with the thermostat found: a ring reading 3rd Gen Learning Thermostat, a green Found your thermostat label, and Continue at the bottom right.">
                 <figcaption>Found: the ring names the generation. Click <b>Continue</b>.</figcaption>
             </figure>
             <ol class="steps">
@@ -165,23 +134,23 @@
             <h3 class="stage"><span>3</span>Choose what to add</h3>
             <div class="figures">
                 <figure>
-                    <img class="app" src="/assets/app1.png" width="1192" height="912" loading="lazy" alt="The Integrations step: MQTT on with its broker address, and Matter on with its pairing code.">
+                    <img class="app" src="../assets/app1.png" width="1192" height="912" loading="lazy" alt="The Integrations step: MQTT on with its broker address, and Matter on with its pairing code.">
                     <figcaption><b>Integrations</b>: how your smart home talks to the thermostat.</figcaption>
                 </figure>
                 <figure>
-                    <img class="app" src="/assets/app2.png" width="1192" height="912" loading="lazy" alt="The Features step: Nest and Google servers blocked with a time server, and Doom on.">
+                    <img class="app" src="../assets/app2.png" width="1192" height="912" loading="lazy" alt="The Features step: Nest and Google servers blocked with a time server, and Doom on.">
                     <figcaption><b>Features</b>: extras for the thermostat itself.</figcaption>
                 </figure>
             </div>
             <ol class="steps">
-                <li>On <b>Integrations</b>, switch on the ones your smart home uses and fill in what each asks for. <a href="/integrations/">Integrations</a> explains each one. Not sure? Leave them all off: you can run the setup again later.</li>
+                <li>On <b>Integrations</b>, switch on the ones your smart home uses and fill in what each asks for. <a href="../integrations/">Integrations</a> explains each one. Not sure? Leave them all off: you can run the setup again later.</li>
                 <li>Click <b>Continue</b>.</li>
                 <li>On <b>Features</b>, do the same, then click <b>Continue</b>.</li>
             </ol>
 
             <h3 class="stage"><span>4</span>Start, with a backup</h3>
             <figure class="wide">
-                <img class="app" src="/assets/install/app-review.png" width="1192" height="912" loading="lazy" alt="The Review step, Ready to set up: the chosen options with an Edit link each, Back up, then set up selected as Recommended, and the Back up and set up button at the bottom right.">
+                <img class="app" src="../assets/install/app-review.png" width="1192" height="912" loading="lazy" alt="The Review step, Ready to set up: the chosen options with an Edit link each, Back up, then set up selected as Recommended, and the Back up and set up button at the bottom right.">
                 <figcaption>Leave <b>Back up, then set up</b> selected and click <b>Back up and set up</b>.</figcaption>
             </figure>
             <ol class="steps">
@@ -193,7 +162,7 @@
             <h3 class="stage"><span>5</span>Press and hold the display</h3>
             <div class="figures">
                 <figure>
-                    <img class="app" src="/assets/install/app-download-mode.png" width="1192" height="912" loading="lazy" alt="A window over the app titled Enter USB download mode: a ring counting down from 2 minutes, the instruction to hold the front panel button for 10 seconds, and Cancel.">
+                    <img class="app" src="../assets/install/app-download-mode.png" width="1192" height="912" loading="lazy" alt="A window over the app titled Enter USB download mode: a ring counting down from 2 minutes, the instruction to hold the front panel button for 10 seconds, and Cancel.">
                     <figcaption>The app asks, and counts down 2 minutes.</figcaption>
                 </figure>
                 <figure>
@@ -226,7 +195,7 @@
 
             <h3 class="stage"><span>6</span>Wait</h3>
             <figure class="wide">
-                <img class="app" src="/assets/install/app-running.png" width="1192" height="912" loading="lazy" alt="Setting up your thermostat: a ring at 41 percent labelled Backing up, and a checklist from Waiting for download mode to Restarting.">
+                <img class="app" src="../assets/install/app-running.png" width="1192" height="912" loading="lazy" alt="Setting up your thermostat: a ring at 41 percent labelled Backing up, and a checklist from Waiting for download mode to Restarting.">
                 <figcaption>The ring shows how far the current step is; the list shows the steps.</figcaption>
             </figure>
             <ol class="steps">
@@ -237,7 +206,7 @@
 
             <h3 class="stage"><span>7</span>Put it back</h3>
             <figure class="wide">
-                <img class="app" src="/assets/install/app-done.png" width="1192" height="912" loading="lazy" alt="Your thermostat is ready: the backup's file name with an Open Backups link, and What's next cards for putting it back on its base and the chosen integrations.">
+                <img class="app" src="../assets/install/app-done.png" width="1192" height="912" loading="lazy" alt="Your thermostat is ready: the backup's file name with an Open Backups link, and What's next cards for putting it back on its base and the chosen integrations.">
                 <figcaption>Done. <b>What's next</b> lists the steps for the integrations you chose.</figcaption>
             </figure>
             <ol class="steps">
@@ -253,11 +222,11 @@
             <h3 class="stage"><span>1</span>Open the display</h3>
             <div class="figures">
                 <figure>
-                    <img src="/assets/install/gen1-back.jpg" width="983" height="1000" loading="lazy" alt="The back of a 1st generation display: Phillips screws in the grey plastic, the mini-USB port on the left and the base connector at the bottom.">
+                    <img src="../assets/install/gen1-back.jpg" width="983" height="1000" loading="lazy" alt="The back of a 1st generation display: Phillips screws in the grey plastic, the mini-USB port on the left and the base connector at the bottom.">
                     <figcaption>The back of the display. Photo: SparkFun, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</figcaption>
                 </figure>
                 <figure>
-                    <img src="/assets/install/gen1-opened.jpg" width="1000" height="873" loading="lazy" alt="A 1st generation display taken apart: the outer ring, the front with its ribbon cable, and the main board with the battery on top.">
+                    <img src="../assets/install/gen1-opened.jpg" width="1000" height="873" loading="lazy" alt="A 1st generation display taken apart: the outer ring, the front with its ribbon cable, and the main board with the battery on top.">
                     <figcaption>Opened: the ring, the front, and the board with its battery. Photo: SparkFun, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</figcaption>
                 </figure>
             </div>
@@ -270,11 +239,11 @@
             <h3 class="stage"><span>2</span>Unplug the battery and lift the shield</h3>
             <div class="figures">
                 <figure>
-                    <img src="/assets/install/gen1-battery.jpg" width="1000" height="952" loading="lazy" alt="The board with its battery on top; the battery's red, yellow and black wires run to a small connector at the top left, next to the mini-USB port.">
+                    <img src="../assets/install/gen1-battery.jpg" width="1000" height="952" loading="lazy" alt="The board with its battery on top; the battery's red, yellow and black wires run to a small connector at the top left, next to the mini-USB port.">
                     <figcaption>The battery's red, yellow and black wires end in a connector at the top left. Photo: SparkFun, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</figcaption>
                 </figure>
                 <figure>
-                    <img src="/assets/install/gen1-shield.jpg" width="626" height="579" loading="lazy" alt="Close-up of the corner of the metal shield under the battery, circled in red, next to the front button.">
+                    <img src="../assets/install/gen1-shield.jpg" width="626" height="579" loading="lazy" alt="Close-up of the corner of the metal shield under the battery, circled in red, next to the front button.">
                     <figcaption>Start lifting the shield at this corner. Photo: <a href="https://github.com/guyman70718/cuckoo_loader_gen1" target="_blank" rel="noopener">guyman70718</a>.</figcaption>
                 </figure>
             </div>
@@ -286,7 +255,7 @@
 
             <h3 class="stage"><span>3</span>Find the two points</h3>
             <figure class="wide">
-                <img src="/assets/install/gen1-contacts.jpg" width="1000" height="1000" loading="lazy" alt="The main board with its shield removed. A red circle near the middle is enlarged above it: a yellow dot marks one end of a small resistor, and a black dot a point just above it.">
+                <img src="../assets/install/gen1-contacts.jpg" width="1000" height="1000" loading="lazy" alt="The main board with its shield removed. A red circle near the middle is enlarged above it: a yellow dot marks one end of a small resistor, and a black dot a point just above it.">
                 <figcaption>Yellow: the end of the resistor to bridge. Black: ground. Photo: <a href="https://github.com/guyman70718/cuckoo_loader_gen1" target="_blank" rel="noopener">guyman70718</a>.</figcaption>
             </figure>
             <p>The red circle on the board is enlarged at the top left. You'll touch the yellow and black points with the two tips of a pair of metal tweezers, so find them before the next step.</p>
@@ -298,7 +267,7 @@
                 <li>Leave <b>Back up, then set up</b> selected and click <b>Back up and set up</b>. The app waits for the thermostat in USB download mode.</li>
             </ol>
             <figure class="wide">
-                <img class="app" src="/assets/install/app-developer.png" width="1192" height="912" loading="lazy" alt="The Review step with Developer options open and Device set to diamond.">
+                <img class="app" src="../assets/install/app-developer.png" width="1192" height="912" loading="lazy" alt="The Review step with Developer options open and Device set to diamond.">
                 <figcaption>On <b>Review</b>: <b>Developer options</b> → <b>Device</b> → <b>diamond</b>.</figcaption>
             </figure>
 
@@ -315,9 +284,9 @@
             <h2 id="after"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>After setting up</h2>
             <ul>
                 <li>For MQTT or Matter, join the thermostat to Wi-Fi from its own menu (Settings → Network) if it isn't already. The network doesn't need internet access.</li>
-                <li>Set up Home Assistant, a Matter controller or Zigbee as described under <a href="/integrations/">Integrations</a>.</li>
+                <li>Set up Home Assistant, a Matter controller or Zigbee as described under <a href="../integrations/">Integrations</a>.</li>
                 <li>The setup replaces the Nest cloud connection: the Nest and Google Home apps no longer control the thermostat.</li>
-                <li>To change options, run the setup again. To undo it, restore your backup from the app's <b>Backups</b> page (<a href="/integrations/#backup">Backup &amp; restore</a>).</li>
+                <li>To change options, run the setup again. To undo it, restore your backup from the app's <b>Backups</b> page (<a href="../integrations/#backup">Backup &amp; restore</a>).</li>
             </ul>
 
             <h2 id="trouble"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>Troubleshooting</h2>
@@ -326,7 +295,7 @@
                 <li>Use a cable that carries data. Many cables only charge, and they're the most common reason a thermostat isn't found.</li>
                 <li>Plug into the USB port on the back of the display itself, not the power port of a Nest stand or a Heat Link.</li>
                 <li>Plug straight into the computer, not into a hub or a screen.</li>
-                <li><b>Linux:</b> add the USB rule from the <a href="/download/">download page</a>, then unplug the thermostat and plug it in again.</li>
+                <li><b>Linux:</b> add the USB rule from the <a href="../download/">download page</a>, then unplug the thermostat and plug it in again.</li>
                 <li><b>Windows, 1st or 2nd generation:</b> the app needs its USB driver, installed after the administrator prompt on the first run. Check that prompt was accepted with <b>Yes</b>.</li>
             </ul>
 
@@ -340,7 +309,7 @@
             </ol>
 
             <h3>macOS won't open the app</h3>
-            <p>Allow it once under System Settings → Privacy &amp; Security, as in <a href="#app">Get the app</a>. In Terminal, this does the same:</p>
+            <p>Allow it once under System Settings → Privacy &amp; Security, as in <a href="#app">Build the USB tools</a>. In Terminal, this does the same:</p>
             <pre><code>xattr -dr com.apple.quarantine unfr0zen.app</code></pre>
 
             <h3>2nd or 3rd generation or Thermostat E: it doesn't enter USB download mode</h3>
@@ -353,10 +322,10 @@
             <p>Unplug, let the thermostat start, and run the setup again. If it doesn't start, restore your backup from the <b>Backups</b> page, which puts it back as it was.</p>
 
             <h3>The thermostat shows error H71 or H74</h3>
-            <p>A Heat Link model stops on these errors once its wireless Heat Link can no longer connect, which happens with Zigbee or Thread on. Set up with Zigbee or Thread, the thermostat skips its Heat Link wiring errors; if it still shows one, set it up again with the current version. See <a href="/integrations/#zigbee">Zigbee</a> for what changes.</p>
+            <p>A Heat Link model stops on these errors once its wireless Heat Link can no longer connect, which happens with Zigbee or Thread on. Set up with Zigbee or Thread, the thermostat skips its Heat Link wiring errors; if it still shows one, set it up again with the current version. See <a href="../integrations/#zigbee">Zigbee</a> for what changes.</p>
 
             <h3>Home Assistant shows the thermostat as unavailable</h3>
-            <p>It shows as available only while the thermostat's software is talking to unfr0zen on the thermostat, and unfr0zen is connected to your MQTT broker. Check that:</p>
+            <p>It shows as available only while the thermostat's software is talking to nestlocal on the thermostat, and nestlocal is connected to your MQTT broker. Check that:</p>
             <ul>
                 <li>the thermostat is on Wi-Fi (Settings → Network on the thermostat);</li>
                 <li>the broker address you gave can be reached from that network;</li>
@@ -364,15 +333,16 @@
             </ul>
 
             <h3>Still stuck?</h3>
-            <p>Open an <a href="https://github.com/unfr0zen/unfr0zen/issues" target="_blank" rel="noopener">issue</a> or ask on the <a href="https://discord.gg/fBqjAFARYg" target="_blank" rel="noopener">Discord</a>, with:</p>
+            <p>See the <a href="https://github.com/booyasatoshi/thaw/blob/main/CONTRIBUTING.md">contribution guide</a> and current <a href="https://github.com/booyasatoshi/thaw">Thaw repository</a> for project information. Before sharing diagnostics, remove credentials, pairing keys and private identifiers. Useful evidence includes:</p>
             <ul>
                 <li>how you ran it: the app or the command line (with its options), and your computer's system;</li>
-                <li>the run's full log, from the app's <b>Logs</b> page, which keeps every run's;</li>
+                <li>the run's redacted log, from the app's <b>Logs</b> page, which keeps every run's;</li>
                 <li>for a problem on the thermostat once it runs, with SSH or the USB console on: nestlocal's log, <code>/media/data/nestlocal.log</code> and the older <code>nestlocal.log.1</code>, which survive a restart;</li>
                 <li>what the thermostat's screen showed.</li>
             </ul>
 
             <h2 id="credits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>Credits</h2>
+            <p>Setup and recovery tooling derive from <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>; its original notices and component credits are retained.</p>
             <ul>
                 <li>The 1st generation's download-mode method and the photos of its shield and contact points: <a href="https://github.com/guyman70718/cuckoo_loader_gen1" target="_blank" rel="noopener">cuckoo_loader_gen1</a> by guyman70718.</li>
                 <li>The photos of the opened 1st generation: SparkFun's <a href="https://learn.sparkfun.com/tutorials/nest-thermostat-teardown-/all" target="_blank" rel="noopener">Nest Thermostat Teardown</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, resized here.</li>
@@ -385,24 +355,24 @@
     <div class="wrap">
         <div class="footer-grid">
             <div>
-                <h2><a href="/">unfr<span class="zero">0</span>zen</a></h2>
-                <p>Take back control of the Nest thermostat you own. Local control over MQTT, Matter (Wi-Fi or Thread), or Zigbee, without cloud dependencies.</p>
+                <h2><a href="../">Thaw</a></h2>
+                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Open source</h3>
                 <p>Free and open source: no subscriptions or paid unlocks. The GPL-3.0 code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
-                    <a href="https://github.com/unfr0zen" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://buymeacoffee.com/willtm" class="footer-coffee" target="_blank" rel="noopener"><img src="/assets/buy-me-a-coffee.png" alt="Buy me a coffee" width="545" height="153" loading="lazy"></a>
+                    <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
+                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
                 </div>
             </div>
         </div>
         <div class="footer-bottom">
-            <p>&copy; 2026 unfr0zen team</p>
-            <a href="https://github.com/unfr0zen/unfr0zen/blob/main/LICENSE" target="_blank" rel="noopener">Licensed under GPL-3.0</a>
+            <p>&copy; 2026 unfr0zen team; Thaw contributors. Based on <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>.</p>
+            <a href="https://github.com/booyasatoshi/thaw/blob/main/LICENSE" target="_blank" rel="noopener">Licensed under GPL-3.0</a>
         </div>
     </div>
 </footer>
-<script src="/toc.js"></script>
+<script src="../toc.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=unfr0zen
-Comment=diamond3 USB recovery
+Name=Thaw
+Comment=USB recovery and local control for Nest thermostats
 Exec=unfr0zen
 Icon=dev.unfr0zen.gui
 Terminal=false
