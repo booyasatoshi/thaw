@@ -251,6 +251,23 @@ pub const MEDIA: [u8; 3] = [63, 209, 195];
 pub const SELECT: [u8; 3] = [26, 115, 232];
 
 thread_local! { static LITERAL_COLORS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+thread_local! { static PHOTO_FOREGROUND: std::cell::Cell<Option<[u8; 3]>> = const { std::cell::Cell::new(None) }; }
+
+/// Photo controls use literal ink and a small glyph shadow over their image.
+pub fn photo_foreground<T>(photo: bool, draw: impl FnOnce() -> T) -> T {
+    if !photo {
+        return draw();
+    }
+    struct Restore(Option<[u8; 3]>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PHOTO_FOREGROUND.with(|ink| ink.set(self.0));
+        }
+    }
+    let ink = super::visual_pack::active().and_then(|pack| pack.color("photo_text")).unwrap_or(WHITE);
+    let _restore = Restore(PHOTO_FOREGROUND.with(|state| state.replace(Some(ink))));
+    literal_colors(true, draw)
+}
 
 /// External scene colours are literal RGB; native layers use semantic mapping.
 pub fn literal_colors<T>(literal: bool, draw: impl FnOnce() -> T) -> T {
@@ -1636,6 +1653,9 @@ fn text_with(
 ) -> f32 {
     // Laid out in pixels, at the canvas's scale.
     let s = canvas.scale();
+    let photo = PHOTO_FOREGROUND.with(|ink| ink.get());
+    let shadow = if photo.is_some() { ((if size >= 60.0 { 2.0 } else { 1.0 }) * s).round().max(1.0) as i32 } else { 0 };
+    let c = photo.unwrap_or(c);
     let (size, spacing) = (larger(size) * s, spacing * s);
     let scaled = font.as_scaled(PxScale::from(size));
     let mut x = x * s;
@@ -1650,9 +1670,12 @@ fn text_with(
         let quarter = ((x - whole) * 4.0) as u8;
         let g = glyph(font, id, size, quarter);
         let (gx, gy) = (whole as i32 + g.left, baseline + g.top);
+        if shadow > 0 {
+            blend_mask(canvas, gx + shadow, gy + shadow, g.width, &g.coverage, BLACK, opacity * 0.8);
+        }
         blend_mask(canvas, gx, gy, g.width, &g.coverage, c, opacity);
         if g.width > 0 {
-            glyphs.push((gx, gy, g.width, g.coverage.len() / g.width));
+            glyphs.push((gx, gy, g.width + shadow as usize, g.coverage.len() / g.width + shadow as usize));
         }
         x += scaled.h_advance(id);
         previous = Some(id);
@@ -1770,15 +1793,13 @@ pub fn icon(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, c: Col
     let mask = cached_icon_mask(&icon, size);
     let side = mask.0;
     let u = c.to_color_u8();
-    blend_mask(
-        canvas,
-        (cx - side as f32 / 2.0).round() as i32,
-        (cy - side as f32 / 2.0).round() as i32,
-        side,
-        &mask.1,
-        [u.red(), u.green(), u.blue()],
-        u.alpha() as f32 / 255.0,
-    );
+    let (x, y) = ((cx - side as f32 / 2.0).round() as i32, (cy - side as f32 / 2.0).round() as i32);
+    let photo = PHOTO_FOREGROUND.with(|ink| ink.get());
+    if photo.is_some() {
+        let shadow = s.round().max(1.0) as i32;
+        blend_mask(canvas, x + shadow, y + shadow, side, &mask.1, BLACK, u.alpha() as f32 / 255.0 * 0.8);
+    }
+    blend_mask(canvas, x, y, side, &mask.1, photo.unwrap_or([u.red(), u.green(), u.blue()]), u.alpha() as f32 / 255.0);
 }
 
 fn cached_icon_mask(icon: &Icon, size: f32) -> Mask {

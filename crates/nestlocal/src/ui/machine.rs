@@ -1,12 +1,11 @@
 //! What the ring and button do, as a state machine apart from the unit: it
 //! takes turns, presses and time, and says what should happen (Effect).
 //!
-//! The ring browses cards until an explicit hold opens a primary value for
-//! editing. Lists and menus select their entries with a short press, which
-//! also opens a selected value for editing. Edit permission ends on sleep,
-//! inactivity, replacement or an interrupting screen. Native safety prompts
-//! and explicit native Settings
-//! retain their own interaction rules.
+//! The ring browses cards; a press opens a primary control ready to adjust.
+//! Another press finishes, and a hold opens its optional actions. Automatic
+//! wake and interrupting screens never authorize an edit. Edit permission ends
+//! on sleep, inactivity or replacement. Native prompts and Settings retain
+//! their own interaction rules.
 
 use std::time::{Duration, Instant};
 
@@ -712,6 +711,17 @@ impl Mode {
         )
     }
 
+    fn primary_control(&self) -> bool {
+        matches!(
+            self,
+            Mode::LightDim { .. }
+                | Mode::CoverSet { .. }
+                | Mode::FanSet { .. }
+                | Mode::Volume { .. }
+                | Mode::Dial { .. }
+        )
+    }
+
     /// The card a device's own screen belongs to.
     pub fn card_slot(&self) -> Option<Slot> {
         match self {
@@ -814,8 +824,8 @@ pub struct Machine {
     native_access: bool,
     native_safety: bool,
     target_bound: Option<TargetBound>,
-    /// A dimmer that reached its lowest turning down, and when: turning on
-    /// down from there after DETENT turns it off (B2).
+    /// A fan that reached its lowest turning down, and when: continuing
+    /// down from there after DETENT turns it off.
     floor: Option<(usize, usize, Instant)>,
     /// A limit being pushed on: which end, the clicks so far, the last one.
     push: Option<(i8, u8, Instant)>,
@@ -1685,6 +1695,57 @@ impl Machine {
         self.editing
     }
 
+    fn begin_primary_edit(&mut self) {
+        self.pending = None;
+        self.editing = true;
+        self.selected_edit = false;
+        if self.edit_origin.is_none() {
+            self.edit_origin = Some(self.mode.clone());
+        }
+        self.turn = 0;
+        self.floor = None;
+        self.push = None;
+        self.dial_offset = 0.0;
+        self.dirty = true;
+    }
+
+    fn flush_pending(&mut self, out: &mut Vec<Effect>) {
+        if let Some(command) = self.pending.take() {
+            self.last_sent = self.last_input;
+            self.sent_target(&command);
+            out.push(Effect::Send(command));
+        }
+    }
+
+    fn finish_primary_edit(&mut self, out: &mut Vec<Effect>) {
+        let back = match self.edit_origin.as_ref() {
+            Some(origin @ Mode::LightList { .. }) => origin.clone(),
+            _ => Mode::Chooser(self.place(self.mode.card_slot().unwrap_or(Slot::Thermostat))),
+        };
+        self.flush_pending(out);
+        self.clear_edit();
+        self.go(back, out);
+    }
+
+    fn primary_adjustable(&self) -> bool {
+        match self.mode {
+            Mode::LightDim { slot, light, .. } => {
+                matches!(self.card(slot), Some(Card::Lights(card)) if card.lights[light].dimmable || self.cards.dim_off())
+            }
+            Mode::CoverSet { slot, .. } => matches!(self.card(slot), Some(Card::Cover(card)) if card.positionable),
+            Mode::FanSet { slot, .. } => matches!(self.card(slot), Some(Card::Fan(card)) if card.speedable),
+            Mode::Dial { of, .. } => {
+                self.target_for(of).is_some()
+                    && !(of == Dial::Nest
+                        && (self.asked()
+                            || (self.target_bound.is_none()
+                                && self.climate(of).is_some_and(|card| card.mode == "heat_cool"))))
+            }
+            Mode::Volume { .. } => true,
+            _ => false,
+        }
+    }
+
     /// Shared with the status overlay, including external visual packs.
     pub fn interaction_hint(&self) -> Option<&'static str> {
         if matches!(
@@ -1701,7 +1762,19 @@ impl Machine {
         ) {
             return None;
         }
-        Some(if self.mode.navigating() {
+        Some(if self.mode.primary_control() && !self.editing {
+            "Press to control"
+        } else if self.mode.primary_control() {
+            if self.primary_adjustable() {
+                match self.target_bound {
+                    Some(TargetBound::Heating) => "Turn to set heat · Press when done",
+                    Some(TargetBound::Cooling) => "Turn to set cool · Press when done",
+                    None => "Turn to adjust · Press when done",
+                }
+            } else {
+                "Press done · Hold for more"
+            }
+        } else if self.mode.navigating() {
             "Turn to choose · Press to select"
         } else if self.selected_edit {
             match self.target_bound {
@@ -1715,8 +1788,13 @@ impl Machine {
                 Some(TargetBound::Cooling) => "EDIT cooling target · Hold to finish",
                 None => "EDIT · Hold to finish",
             }
+        } else if matches!(
+            self.mode,
+            Mode::ActionView { .. } | Mode::FaceView { .. } | Mode::FocusView { .. } | Mode::AlarmView { .. }
+        ) {
+            "Press for actions"
         } else {
-            "Hold to edit · Turn to browse"
+            return None;
         })
     }
 
@@ -1766,6 +1844,28 @@ impl Machine {
     /// Returns true when the safety policy has completely handled this input.
     fn safe_input(&mut self, input: Input, out: &mut Vec<Effect>) -> bool {
         match input {
+            Input::Press if self.mode.primary_control() => {
+                out.push(Effect::Click);
+                if self.editing {
+                    self.finish_primary_edit(out);
+                } else {
+                    self.begin_primary_edit();
+                    self.sync(out);
+                }
+                true
+            }
+            Input::LongPress if self.mode.primary_control() => {
+                if !self.editing {
+                    self.begin_primary_edit();
+                }
+                self.selected_edit = false;
+                self.flush_pending(out);
+                // The existing primary-screen press handlers build its
+                // optional actions; this hold never executes an action.
+                self.press(out);
+                self.sync(out);
+                true
+            }
             Input::LongPress => {
                 out.push(Effect::Click);
                 if self.editing {
@@ -2358,25 +2458,15 @@ impl Machine {
                 let ring = card.lights[light].brightness_ring();
                 // Its lowest: under a limit that gives way, the lowest it goes at all.
                 let low = if ring.pushes(-1) { ring.whole[0] } else { ring.ends[0] };
-                if dim_off && on && steps < 0 && start + steps < low {
-                    // Past the lowest: it holds there for a moment, then
-                    // turning on down turns it off.
-                    let now = self.last_input;
-                    match self.floor {
-                        Some((s, l, at)) if (s, l) == (slot, light) && start <= low => {
-                            if now.duration_since(at) >= DETENT {
-                                self.floor = None;
-                                self.pending = None;
-                                out.push(Effect::ClickLow);
-                                self.switch_light(slot, light, false, out);
-                                self.mode = Mode::LightDim { slot, light, on: false, value: 1 };
-                            }
-                            return;
-                        }
-                        _ => self.floor = Some((slot, light, now)),
-                    }
-                } else if !(on && start <= low && steps < 0) {
+                if dim_off && on && steps < 0 && start <= low {
+                    // A spin from above lands at the lowest brightness.
+                    // Continuing down turns it off without a timed hold.
                     self.floor = None;
+                    self.pending = None;
+                    out.push(Effect::ClickLow);
+                    self.switch_light(slot, light, false, out);
+                    self.mode = Mode::LightDim { slot, light, on: false, value: low.max(1) as u8 };
+                    return;
                 }
                 if !(dim_off && on && steps < 0) && stepped(start, steps, &ring) == Step::Stop {
                     // At an end, or past one that holds and turned on out: nothing.
@@ -2663,8 +2753,16 @@ impl Machine {
             Mode::Home => {
                 let mode = self.thermostat();
                 self.go(mode, out);
+                if self.mode.primary_control() {
+                    self.begin_primary_edit();
+                }
             }
-            Mode::Chooser(index) => self.open(index, out),
+            Mode::Chooser(index) => {
+                self.open(index, out);
+                if self.mode.primary_control() {
+                    self.begin_primary_edit();
+                }
+            }
             Mode::LightList { slot, selected } => {
                 let Some(Card::Lights(card)) = self.card(slot) else { return };
                 match card.lights.get(selected).cloned() {
@@ -2676,6 +2774,7 @@ impl Machine {
                             on: light.on,
                             value: light.brightness.unwrap_or(100),
                         };
+                        self.begin_primary_edit();
                     }
                     Some(light) => self.switch_light(slot, selected, !light.on, out),
                 }

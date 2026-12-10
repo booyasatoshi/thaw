@@ -1301,7 +1301,9 @@ fn climate_moving(
         if let Some(t) = target.filter(|_| card.mode != "off") {
             let digits = if card.step < 1.0 && t.fract().abs() >= 0.05 { format!("{t:.1}") } else { format!("{t:.0}") };
             let unit = if card.unit.is_empty() { "°" } else { &card.unit };
-            card_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
+            paint::photo_foreground(true, || {
+                card_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
+            });
         }
         return;
     }
@@ -1949,32 +1951,29 @@ fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bo
     paint::picture_over(&mut p, &photo.rgb, photo.alpha.as_deref(), photo.size, 480, HALF, HALF);
     paint::photo_title_contrast(&mut p);
     let title = paint::fit(fonts.medium(), 30.0, &card.name, 0.0, 330.0);
-    // Photo foregrounds are literal, independent of the surrounding surface's ink.
-    let ink = super::visual_pack::active().and_then(|pack| pack.color("photo_text")).unwrap_or(WHITE);
-    paint::literal_colors(true, || {
-        paint::text(&mut p, fonts.medium(), 30.0, HALF, 74.0, &title, 0.0, [1, 1, 1]);
-        paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, ink);
+    paint::photo_foreground(true, || {
+        paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, WHITE);
+        climate_status(&mut p, fonts, nest, setting);
+        let words = if card.mode == "off" {
+            Some(tr!("state.off").to_owned())
+        } else if target.is_none() {
+            Some(climate_mode(card))
+        } else {
+            None
+        };
+        if let Some(words) = words {
+            let words = paint::fit(fonts.medium(), 60.0, &words, 0.0, 300.0);
+            paint::text(&mut p, fonts.medium(), 60.0, HALF, 398.0, &words, 0.0, climate_ink());
+        }
+        let foot = if let Some(edge) = parked {
+            edge.limit
+        } else if let Some(minutes) = nest.hot_water_boost {
+            tr!("nest.hot_water_boost_for", minutes = minutes)
+        } else {
+            room_reading(card).unwrap_or_default()
+        };
+        card_footer(&mut p, fonts, &foot);
     });
-    climate_status(&mut p, fonts, nest, setting);
-    let words = if card.mode == "off" {
-        Some(tr!("state.off").to_owned())
-    } else if target.is_none() {
-        Some(climate_mode(card))
-    } else {
-        None
-    };
-    if let Some(words) = words {
-        let words = paint::fit(fonts.medium(), 60.0, &words, 0.0, 300.0);
-        paint::text(&mut p, fonts.medium(), 60.0, HALF, 398.0, &words, 0.0, climate_ink());
-    }
-    let foot = if let Some(edge) = parked {
-        edge.limit
-    } else if let Some(minutes) = nest.hot_water_boost {
-        tr!("nest.hot_water_boost_for", minutes = minutes)
-    } else {
-        room_reading(card).unwrap_or_default()
-    };
-    card_footer(&mut p, fonts, &foot);
     p
 }
 
@@ -2198,8 +2197,10 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
             let custom = paint::custom() || card.visual.photo.0.is_some();
             let tint = if custom { climate_ink() } else { WHITE };
             let y = if custom { 292.0 } else { 240.0 };
-            paint::text(&mut p, fonts.medium(), 48.0, HALF, y, &format!("Heat {}", shown(low)), 0.0, tint);
-            paint::text(&mut p, fonts.medium(), 48.0, HALF, y + 60.0, &format!("Cool {}", shown(high)), 0.0, tint);
+            paint::photo_foreground(card.visual.photo.0.is_some(), || {
+                paint::text(&mut p, fonts.medium(), 48.0, HALF, y, &format!("Heat {}", shown(low)), 0.0, tint);
+                paint::text(&mut p, fonts.medium(), 48.0, HALF, y + 60.0, &format!("Cool {}", shown(high)), 0.0, tint);
+            });
             return p;
         }
     }
@@ -2208,7 +2209,9 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
     let mut p = nest_still(fonts, nest, target, false, now, None);
     if nest.eco && card.mode != "off" && (paint::custom() || card.visual.photo.0.is_some()) {
         if card.visual.photo.0.is_some() {
-            paint::text(&mut p, fonts.medium(), 64.0, HALF, 398.0, tr!("nest.eco"), 0.0, climate_ink());
+            paint::photo_foreground(true, || {
+                paint::text(&mut p, fonts.medium(), 64.0, HALF, 398.0, tr!("nest.eco"), 0.0, climate_ink());
+            });
         } else {
             card_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
         }
@@ -2660,9 +2663,7 @@ fn lights_listed(fonts: &Fonts, name: &str, lights: &[Light], selected: usize, l
     p
 }
 
-/// A light's dimmer (and its card) without the ring and number: its icon
-/// and name, Off, and what holding (a press, for one that only switches)
-/// does.
+/// A light's dimmer (and its card) without the ring and number.
 fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = card_light_accent(light);
@@ -2684,12 +2685,8 @@ fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked:
         }
         let hint = if let Some(edge) = parked.as_ref() {
             edge.limit.as_str()
-        } else if opened && (light.hues || light.kelvins.is_some()) {
-            "Press for color"
-        } else if opened && on {
-            tr!("hint.hold_turn_off")
         } else if opened {
-            tr!("hint.hold_turn_on")
+            tr!("hint.hold_more")
         } else {
             ""
         };
@@ -2705,14 +2702,8 @@ fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked:
         let words = if on { tr!("state.on") } else { tr!("state.off") };
         paint::text(&mut p, fonts.regular(), 96.0, HALF, NUMBER_BASELINE - 8.0, words, 0.0, WHITE);
     }
-    let hint = match (light.dimmable, on) {
-        (true, true) => tr!("hint.hold_turn_off"),
-        (true, false) => tr!("hint.hold_turn_on"),
-        (false, true) => tr!("hint.hold_turn_off"),
-        (false, false) => tr!("hint.hold_turn_on"),
-    };
     if !parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) && opened {
-        line(&mut p, fonts, 366.0, hint, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
@@ -2926,18 +2917,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
             Some(&card.visual),
         );
         card_chip(&mut p, fonts, &capitalise(&card.state), accent);
-        let hint = parked.as_ref().map_or_else(
-            || {
-                if card.can_turn_on && matches!(card.state.as_str(), "off" | "standby") {
-                    tr!("hint.hold_turn_on")
-                } else if card.state == "playing" {
-                    tr!("media.hold_pause")
-                } else {
-                    tr!("media.hold_play")
-                }
-            },
-            |edge| edge.limit.as_str(),
-        );
+        let hint = parked.as_ref().map_or(tr!("hint.hold_more"), |edge| edge.limit.as_str());
         card_footer(&mut p, fonts, hint);
         return p;
     }
@@ -2945,8 +2925,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
     let mut p = paint::face(BLACK);
     label(&mut p, fonts, 150.0, &card.name, MEDIA);
     if !parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) {
-        let action = if card.state == "playing" { tr!("media.hold_pause") } else { tr!("media.hold_play") };
-        line(&mut p, fonts, 366.0, action, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
@@ -4001,8 +3980,7 @@ fn cover_card(fonts: &Fonts, card: &CoverCard) -> Canvas {
     p
 }
 
-/// `opened`: its own screen, which says what a hold does; among the cards,
-/// no hint.
+/// The edit overlay describes the primary action; holding opens additional controls.
 fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_COVER;
@@ -4031,10 +4009,8 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
                     } else {
                         ""
                     }
-                } else if open {
-                    tr!("cover.hold_close")
                 } else {
-                    tr!("cover.hold_open")
+                    tr!("hint.hold_more")
                 }
             },
             |edge| edge.limit.as_str(),
@@ -4057,8 +4033,7 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
     }
     if parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) {
     } else if opened {
-        let open = card.state == "open" || card.state == "opening";
-        line(&mut p, fonts, 366.0, if open { tr!("cover.hold_close") } else { tr!("cover.hold_open") }, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
@@ -4129,7 +4104,7 @@ fn fan_card(fonts: &Fonts, card: &FanCard) -> Canvas {
     p
 }
 
-/// `opened`: its own screen, which says what a hold does.
+/// The edit overlay describes the primary action; holding opens additional controls.
 fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_FAN;
@@ -4154,10 +4129,8 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
             || {
                 if !opened {
                     ""
-                } else if on {
-                    tr!("fan.hold_off")
                 } else {
-                    tr!("fan.hold_on")
+                    tr!("hint.hold_more")
                 }
             },
             |edge| edge.limit.as_str(),
@@ -4181,7 +4154,7 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
     }
     if parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, GREY)) {
     } else if opened {
-        line(&mut p, fonts, 366.0, if on { tr!("fan.hold_off") } else { tr!("fan.hold_on") }, GREY);
+        line(&mut p, fonts, 366.0, tr!("hint.hold_more"), GREY);
     }
     p
 }
