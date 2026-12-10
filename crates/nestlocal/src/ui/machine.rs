@@ -1,10 +1,11 @@
 //! What the ring and button do, as a state machine apart from the unit: it
 //! takes turns, presses and time, and says what should happen (Effect).
 //!
-//! The ring browses cards until an explicit hold opens edit mode. A short
-//! press selects a card without changing its device; a second hold leaves
-//! edit mode. Edit permission ends on sleep, inactivity, replacement or an
-//! interrupting screen. Native safety prompts and explicit native Settings
+//! The ring browses cards until an explicit hold opens a primary value for
+//! editing. Lists and menus select their entries with a short press, which
+//! also opens a selected value for editing. Edit permission ends on sleep,
+//! inactivity, replacement or an interrupting screen. Native safety prompts
+//! and explicit native Settings
 //! retain their own interaction rules.
 
 use std::time::{Duration, Instant};
@@ -361,6 +362,14 @@ pub enum Setting {
     EarlyOn,
     Sunblock,
     HotWaterSchedule,
+    EmergencyHeat,
+    AuxHeat,
+    FanCapabilities,
+    HeatPumpBalance,
+    AuxLockout,
+    AuxLockoutTemperature,
+    CompressorLockout,
+    CompressorLockoutTemperature,
     /// How the screens look: the Nest's own, or Thaw's.
     Theme,
     /// Automatic display brightness, or a manual percentage.
@@ -395,6 +404,13 @@ impl Setting {
             Setting::EcoHigh => {
                 Some(c(crate::thermostat::commands::ECO_HIGH.0, crate::thermostat::commands::ECO_HIGH.1))
             }
+            Setting::AuxLockoutTemperature => {
+                Some(c(crate::thermostat::commands::AUX_LOCKOUT.0, crate::thermostat::commands::AUX_LOCKOUT.1))
+            }
+            Setting::CompressorLockoutTemperature => Some(c(
+                crate::thermostat::commands::COMPRESSOR_LOCKOUT.0,
+                crate::thermostat::commands::COMPRESSOR_LOCKOUT.1,
+            )),
             _ => None,
         }
     }
@@ -598,6 +614,9 @@ pub enum Mode {
     TimeFormatPick {
         hours: u8,
     },
+    HeatPumpBalancePick {
+        balance: u8,
+    },
     BrightnessPick {
         automatic: bool,
     },
@@ -693,6 +712,7 @@ impl Mode {
                 | Mode::Settings { .. }
                 | Mode::ThemePick { .. }
                 | Mode::TimeFormatPick { .. }
+                | Mode::HeatPumpBalancePick { .. }
                 | Mode::BrightnessPick { .. }
                 | Mode::Prompt { .. }
                 | Mode::Menu { .. }
@@ -800,6 +820,8 @@ pub struct Machine {
     movement: i32,
     pending: Option<Command>,
     editing: bool,
+    /// A list-selected value ends editing when pressed back to its menu.
+    selected_edit: bool,
     edit_origin: Option<Mode>,
     native_access: bool,
     native_safety: bool,
@@ -929,6 +951,7 @@ impl Machine {
             movement: 0,
             pending: None,
             editing: false,
+            selected_edit: false,
             edit_origin: None,
             native_access: false,
             native_safety: false,
@@ -1144,10 +1167,27 @@ impl Machine {
         nest.card.visual.picture = self.cards.thermostat_picture.clone();
         nest.card.visual.photo = self.cards.thermostat_art.clone();
         if self.nest.as_ref() != Some(&nest) {
+            let scale_changed = self.nest.as_ref().is_some_and(|old| old.fahrenheit != nest.fahrenheit);
+            let setting_detail = match self.mode {
+                Mode::SettingSet { setting, .. } => Some(setting),
+                Mode::HeatPumpBalancePick { .. } => Some(Setting::HeatPumpBalance),
+                _ => None,
+            };
             if self.editing && self.nest.as_ref().is_some_and(|old| old.card.mode != nest.card.mode) {
                 self.clear_edit();
             }
             self.nest = Some(nest);
+            if let Some(setting) = setting_detail {
+                if scale_changed || !self.settings().contains(&setting) {
+                    // A remotely changed unit or equipment configuration
+                    // cannot leave an old numeric editor ready to commit.
+                    self.clear_edit();
+                    self.mode = self.settings_at(setting);
+                }
+            } else if scale_changed && self.mode.card_slot() == Some(Slot::Thermostat) {
+                self.clear_edit();
+                self.mode = self.dial_at(Dial::Nest);
+            }
             self.dirty = true;
             // No longer a thermostat: off its screens, to rest.
             if !self.thermostat_card() && self.mode.card_slot() == Some(Slot::Thermostat) {
@@ -1182,6 +1222,21 @@ impl Machine {
         }
         if nest.is_some_and(|n| n.hot_water) {
             rows.push(Setting::HotWaterSchedule);
+        }
+        if nest.is_some_and(|n| n.heat_pump || n.emergency_heat_available) {
+            rows.push(Setting::EmergencyHeat);
+        }
+        if nest.is_some_and(|n| n.aux_heat) {
+            rows.push(Setting::AuxHeat);
+        }
+        if nest.is_some_and(|n| !n.card.fan_modes.is_empty()) {
+            rows.push(Setting::FanCapabilities);
+        }
+        if nest.is_some_and(|n| n.heat_pump) {
+            if nest.is_some_and(|n| n.aux_heat) {
+                rows.extend([Setting::HeatPumpBalance, Setting::AuxLockout, Setting::AuxLockoutTemperature]);
+            }
+            rows.extend([Setting::CompressorLockout, Setting::CompressorLockoutTemperature]);
         }
         rows.push(Setting::Theme);
         rows.push(Setting::Brightness);
@@ -1610,6 +1665,7 @@ impl Machine {
     /// No physical value edit survives a different interaction context.
     fn clear_edit(&mut self) {
         self.editing = false;
+        self.selected_edit = false;
         self.edit_origin = None;
         self.pending = None;
         self.target_bound = None;
@@ -1662,80 +1718,66 @@ impl Machine {
         ) {
             return None;
         }
-        Some(if self.editing {
+        Some(if self.mode.navigating() {
+            "Turn to choose · Press to select"
+        } else if self.selected_edit {
+            match self.target_bound {
+                Some(TargetBound::Heating) => "EDIT heating target · Press to finish",
+                Some(TargetBound::Cooling) => "EDIT cooling target · Press to finish",
+                None => "EDIT · Press to finish",
+            }
+        } else if self.editing {
             match self.target_bound {
                 Some(TargetBound::Heating) => "EDIT heating target · Hold to finish",
                 Some(TargetBound::Cooling) => "EDIT cooling target · Hold to finish",
                 None => "EDIT · Hold to finish",
             }
-        } else if self.mode.navigating() {
-            "Turn to choose · Hold to edit"
         } else {
             "Hold to edit · Turn to browse"
         })
     }
 
-    /// A read-only press may navigate, but cannot commit an entity or
-    /// configuration change. Back rows remain usable without an edit lease.
-    fn read_only_press(&self) -> bool {
+    /// Selecting a value in a list is already a deliberate request to edit
+    /// it. The primary card still requires a hold before its ring changes it.
+    fn press_starts_edit(&self) -> bool {
         match &self.mode {
-            Mode::LightList { .. }
-            | Mode::LightDim { .. }
-            | Mode::LightWarmth { .. }
-            | Mode::LightHue { .. }
-            | Mode::Volume { .. }
-            | Mode::Camera { .. }
-            | Mode::CoverSet { .. }
-            | Mode::FanSet { .. }
-            | Mode::Dial { .. }
-            | Mode::BrightnessSet { .. }
-            | Mode::ActionView { .. }
-            | Mode::FaceView { .. }
-            | Mode::FocusView { .. } => true,
-            Mode::Settings { selected } => self.settings().get(*selected).is_some_and(|setting| {
-                matches!(
-                    setting,
-                    Setting::EcoLow
-                        | Setting::EcoHigh
-                        | Setting::Theme
-                        | Setting::Brightness
-                        | Setting::WifiAddress
-                        | Setting::TimeFormat
-                        | Setting::Done
-                )
-            }),
+            Mode::Settings { selected } => {
+                self.settings().get(*selected).is_some_and(|setting| setting.range(false).is_some())
+            }
             Mode::Menu { actions, selected, .. } => actions.get(*selected).is_some_and(|action| {
                 matches!(
                     action,
-                    Action::Back
-                        | Action::Temperature
+                    Action::Temperature
                         | Action::HeatingTarget
                         | Action::CoolingTarget
                         | Action::Warmth
                         | Action::Colour
-                        | Action::Source
-                        | Action::Choose(_)
-                        | Action::Members
-                        | Action::Presets
                 )
             }),
-            Mode::OptionList { slot, selected } => {
-                matches!(self.card(*slot), Some(Card::Options(card)) if *selected >= card.options.len())
+            Mode::LightList { slot, selected } => {
+                matches!(self.card(*slot), Some(Card::Lights(card)) if card.lights.get(*selected).is_some_and(|light| light.dimmable))
             }
-            Mode::DialList { of, list, selected } => *selected >= self.choices(*of, *list).0.len(),
-            Mode::Members { slot, selected } => {
-                matches!(self.card(*slot), Some(Card::Lights(card)) if *selected >= card.members.len())
-            }
-            Mode::Sources { slot, selected } => {
-                matches!(self.card(*slot), Some(Card::Media(card)) if *selected >= card.sources.len())
-            }
-            Mode::FanList { slot, selected } => {
-                matches!(self.card(*slot), Some(Card::Fan(card)) if *selected >= card.presets.len())
-            }
-            Mode::AlarmModes { selected, .. } => *selected == 0,
-            Mode::Prompt { selected, .. } => *selected != PROMPT_ON,
+            Mode::BrightnessPick { automatic } => !automatic,
             _ => false,
         }
+    }
+
+    /// Lists commit only an explicitly pressed choice. Primary views may
+    /// open their menus without authorizing changes from the ring.
+    fn press_allowed(&self) -> bool {
+        self.mode.navigating()
+            || matches!(
+                self.mode,
+                Mode::LightDim { .. }
+                    | Mode::Volume { .. }
+                    | Mode::Camera { .. }
+                    | Mode::CoverSet { .. }
+                    | Mode::FanSet { .. }
+                    | Mode::Dial { .. }
+                    | Mode::ActionView { .. }
+                    | Mode::FaceView { .. }
+                    | Mode::FocusView { .. }
+            )
     }
 
     /// Returns true when the safety policy has completely handled this input.
@@ -1764,6 +1806,7 @@ impl Machine {
                         Mode::SettingSet { setting, .. } => self.settings_at(setting),
                         Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
                         Mode::TimeFormatPick { .. } => self.settings_at(Setting::TimeFormat),
+                        Mode::HeatPumpBalancePick { .. } => self.settings_at(Setting::HeatPumpBalance),
                         Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => {
                             self.settings_at(Setting::Brightness)
                         }
@@ -1808,6 +1851,12 @@ impl Machine {
                 false
             }
             Input::Press if !self.editing => {
+                if self.press_starts_edit() {
+                    self.edit_origin = Some(self.mode.clone());
+                    self.editing = true;
+                    self.selected_edit = true;
+                    return false;
+                }
                 match self.mode {
                     Mode::SettingSet { setting, .. } => {
                         self.mode = self.settings_at(setting);
@@ -1821,7 +1870,7 @@ impl Machine {
                     }
                     _ => {}
                 }
-                if !matches!(self.mode, Mode::Home | Mode::Chooser(_)) && !self.read_only_press() {
+                if !matches!(self.mode, Mode::Home | Mode::Chooser(_)) && !self.press_allowed() {
                     self.dirty = true;
                     return true;
                 }
@@ -2061,6 +2110,7 @@ impl Machine {
                     | Mode::Settings { .. }
                     | Mode::ThemePick { .. }
                     | Mode::TimeFormatPick { .. }
+                    | Mode::HeatPumpBalancePick { .. }
                     | Mode::BrightnessPick { .. }
                     | Mode::Prompt { .. }
                     | Mode::AlarmPad { .. }
@@ -2520,6 +2570,10 @@ impl Machine {
                 let selected = (theme.index() as i32 + steps).clamp(0, Theme::ALL.len() as i32 - 1);
                 self.mode = Mode::ThemePick { theme: Theme::at(selected as usize) };
             }
+            Mode::HeatPumpBalancePick { balance } => {
+                let last = crate::thermostat::commands::HEAT_PUMP_BALANCE.len() as i32;
+                self.mode = Mode::HeatPumpBalancePick { balance: (i32::from(balance) + steps).clamp(0, last) as u8 };
+            }
             Mode::BrightnessPick { automatic } => {
                 let selected = (i32::from(!automatic) + steps).clamp(0, 1);
                 self.mode = Mode::BrightnessPick { automatic: selected == 0 };
@@ -2621,6 +2675,9 @@ impl Machine {
     }
 
     fn press(&mut self, out: &mut Vec<Effect>) {
+        // A value opened from a list is done when pressed. Its permission
+        // never carries over into the primary card's ring afterwards.
+        let finish_selection = self.selected_edit && !self.mode.navigating();
         out.push(Effect::Click);
         // What the ring had turned is spent: it doesn't carry on past a press.
         self.turn = 0;
@@ -2635,7 +2692,7 @@ impl Machine {
                 let Some(Card::Lights(card)) = self.card(slot) else { return };
                 match card.lights.get(selected).cloned() {
                     None => self.go(Mode::Chooser(self.place(Slot::Card(slot))), out),
-                    Some(light) if light.dimmable || !self.editing => {
+                    Some(light) if light.dimmable => {
                         self.mode = Mode::LightDim {
                             slot,
                             light: selected,
@@ -2902,6 +2959,15 @@ impl Machine {
                 }
                 self.mode = self.settings_at(Setting::TimeFormat);
             }
+            Mode::HeatPumpBalancePick { balance } => {
+                if let Some(value) = crate::thermostat::commands::HEAT_PUMP_BALANCE.get(usize::from(balance)) {
+                    self.nest_command("heatpump_savings", *value, out);
+                    if let Some(nest) = &mut self.nest {
+                        nest.heat_pump_balance = (*value).into();
+                    }
+                }
+                self.mode = self.settings_at(Setting::HeatPumpBalance);
+            }
             Mode::BrightnessPick { automatic } => {
                 if automatic {
                     self.set_brightness(None, out);
@@ -2916,17 +2982,36 @@ impl Machine {
             Mode::SettingSet { setting, value } => {
                 if let Some(nest) = &mut self.nest {
                     let celsius = nest.celsius(value);
-                    let name =
-                        if setting == Setting::EcoHigh { "away_temperature_high" } else { "away_temperature_low" };
-                    match setting {
-                        Setting::EcoHigh => nest.eco_high = Some(value),
-                        _ => nest.eco_low = Some(value),
-                    }
+                    // Whole Fahrenheit endpoints can round beyond the
+                    // command's Celsius bounds (90 °F rounds up from 32 °C).
+                    let celsius = setting.range(false).map_or(celsius, |(low, high, _)| celsius.clamp(low, high));
+                    let name = match setting {
+                        Setting::EcoHigh => {
+                            nest.eco_high = Some(value);
+                            "away_temperature_high"
+                        }
+                        Setting::AuxLockoutTemperature => {
+                            nest.aux_lockout_temperature = Some(value);
+                            nest.heat_pump_balance = "off".into();
+                            "heat_pump_aux_threshold"
+                        }
+                        Setting::CompressorLockoutTemperature => {
+                            nest.compressor_lockout_temperature = Some(value);
+                            "heat_pump_comp_threshold"
+                        }
+                        _ => {
+                            nest.eco_low = Some(value);
+                            "away_temperature_low"
+                        }
+                    };
                     self.nest_command(name, celsius.to_string(), out);
                 }
                 self.mode = self.settings_at(setting);
             }
             Mode::Idle | Mode::Native | Mode::Alert { .. } | Mode::Glance => {}
+        }
+        if finish_selection {
+            self.clear_edit();
         }
         self.dirty = true;
     }
@@ -2957,12 +3042,59 @@ impl Machine {
         };
         let switch = |on: bool| if on { "OFF" } else { "ON" };
         match setting {
-            Setting::EcoLow | Setting::EcoHigh => {
+            Setting::EcoLow
+            | Setting::EcoHigh
+            | Setting::AuxLockoutTemperature
+            | Setting::CompressorLockoutTemperature => {
                 let fahrenheit = nest.fahrenheit;
                 let (low, high, _) = setting.range(fahrenheit).expect("a temperature");
-                let now = if setting == Setting::EcoLow { nest.eco_low } else { nest.eco_high };
+                let now = match setting {
+                    Setting::EcoLow => nest.eco_low,
+                    Setting::EcoHigh => nest.eco_high,
+                    Setting::AuxLockoutTemperature => nest.aux_lockout_temperature,
+                    _ => nest.compressor_lockout_temperature,
+                };
                 let value = now.unwrap_or(if setting == Setting::EcoLow { low } else { high }).clamp(low, high);
                 self.mode = Mode::SettingSet { setting, value };
+            }
+            Setting::AuxHeat => {}
+            Setting::FanCapabilities => self.open_nest_settings(out),
+            Setting::EmergencyHeat => {
+                if !nest.emergency_heat_available {
+                    self.open_nest_settings(out);
+                    return;
+                }
+                if nest.card.emergency_heat || nest.card.mode == "emergency_heat" {
+                    self.nest_command("emer_heat_enable", "OFF", out);
+                    if let Some(nest) = &mut self.nest {
+                        nest.card.emergency_heat = false;
+                        if nest.card.mode == "emergency_heat" {
+                            nest.card.mode = "heat".into();
+                        }
+                    }
+                } else {
+                    self.choose(Dial::Nest, ClimateChoice::Mode, "emergency_heat", out);
+                }
+            }
+            Setting::HeatPumpBalance => {
+                let balance = crate::thermostat::commands::HEAT_PUMP_BALANCE
+                    .iter()
+                    .position(|level| *level == nest.heat_pump_balance)
+                    .unwrap_or(0) as u8;
+                self.mode = Mode::HeatPumpBalancePick { balance };
+            }
+            Setting::AuxLockout => {
+                self.nest_command("heat_pump_aux_threshold_enabled", switch(nest.aux_lockout), out);
+                if let Some(nest) = &mut self.nest {
+                    nest.aux_lockout = !nest.aux_lockout;
+                    nest.heat_pump_balance = "off".into();
+                }
+            }
+            Setting::CompressorLockout => {
+                self.nest_command("heat_pump_comp_threshold_enabled", switch(nest.compressor_lockout), out);
+                if let Some(nest) = &mut self.nest {
+                    nest.compressor_lockout = !nest.compressor_lockout;
+                }
             }
             Setting::HomeAway => {
                 self.nest_command("auto_away_enable", switch(nest.home_away), out);
@@ -3486,6 +3618,7 @@ impl Machine {
                 }
                 if let Some(nest) = &mut self.nest {
                     match choice {
+                        ClimateChoice::Mode => nest.card.emergency_heat = option == "emergency_heat",
                         ClimateChoice::Preset => nest.eco = option == "eco",
                         ClimateChoice::HotWater => nest.hot_water_boost = option.parse().ok(),
                         _ => {}
@@ -3798,6 +3931,7 @@ impl Machine {
             Mode::SettingSet { setting, .. } => self.settings_at(setting),
             Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
             Mode::TimeFormatPick { .. } => self.settings_at(Setting::TimeFormat),
+            Mode::HeatPumpBalancePick { .. } => self.settings_at(Setting::HeatPumpBalance),
             Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => self.settings_at(Setting::Brightness),
             mode => match mode.card_slot() {
                 Some(slot) => Mode::Chooser(self.place(slot)),
@@ -7791,8 +7925,8 @@ mod tests {
     }
 
     #[test]
-    fn safety_navigation_never_changes_a_selected_device_without_edit() {
-        for slot in 0..safety_device_cards().cards.len() {
+    fn primary_cards_require_a_deliberate_action_before_changing_a_device() {
+        for slot in (0..safety_device_cards().cards.len()).filter(|slot| *slot != 6) {
             let mut rig = safety_selected(slot);
             assert!(!rig.machine.editing());
             assert!(Rig::sends(&rig.press()).is_empty(), "selected card {slot}");
@@ -7804,19 +7938,20 @@ mod tests {
     }
 
     #[test]
-    fn settings_lists_and_details_navigate_locally_before_edit_is_authorized() {
+    fn settings_rows_select_with_one_press_and_value_edits_finish_at_the_list() {
         let mut rig = nest_rig();
         rig.turn(CARD_STEP * 4);
         rig.press();
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 0 });
+        assert_eq!(rig.machine.interaction_hint(), Some("Turn to choose · Press to select"));
         assert!(!rig.machine.editing());
         let rows = rig.machine.settings();
         let learning = rows.iter().position(|row| *row == Setting::Learning).unwrap();
         rig.rows(learning as i32);
-        assert_eq!(rig.machine.mode, Mode::Settings { selected: learning });
         let was_learning = rig.machine.nest.as_ref().unwrap().learning;
-        assert!(sent(&rig.press()).is_empty(), "selecting a toggle cannot change it without hold");
-        assert_eq!(rig.machine.nest.as_ref().unwrap().learning, was_learning);
+        assert_eq!(sent(&rig.press()), vec![("learning_mode".into(), if was_learning { "OFF" } else { "ON" }.into())]);
+        assert_eq!(rig.machine.nest.as_ref().unwrap().learning, !was_learning);
+        assert!(!rig.machine.editing(), "a toggle does not authorize the primary ring");
 
         let theme = rows.iter().position(|row| *row == Setting::Theme).unwrap();
         rig.rows(theme as i32 - learning as i32);
@@ -7824,54 +7959,206 @@ mod tests {
         assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Nest });
         assert!(rig.rows(1).is_empty(), "browsing themes does not apply them");
         assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Porcelain });
-        assert!(rig.press().is_empty(), "applying the selected theme still requires hold");
-        assert_eq!(rig.machine.theme, Theme::Nest);
-        rig.long();
-        rig.long();
-        assert_eq!(rig.machine.mode, Mode::Settings { selected: theme }, "finishing the detail returns to Settings");
+        assert!(rig.press().contains(&Effect::Theme { theme: Theme::Porcelain }));
+        assert_eq!(rig.machine.theme, Theme::Porcelain);
+        assert_eq!(rig.machine.mode, Mode::Settings { selected: theme });
         assert!(!rig.machine.editing());
 
         rig.rows(-(theme as i32));
-        rig.press();
+        assert!(sent(&rig.press()).is_empty());
         assert!(matches!(rig.machine.mode, Mode::SettingSet { setting: Setting::EcoLow, .. }));
-        assert!(sent(&rig.press()).is_empty(), "a read-only temperature detail returns without writing");
+        assert!(rig.machine.editing(), "selecting the temperature authorizes its editor");
+        assert_eq!(rig.machine.interaction_hint(), Some("EDIT · Press to finish"));
+        rig.turn(CLIMATE_STEP);
+        assert_eq!(sent(&rig.press()), vec![("away_temperature_low".into(), "12.5".into())]);
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 0 });
+        assert!(!rig.machine.editing(), "finishing a selected value returns to browsing");
         let done = rows.iter().position(|row| *row == Setting::Done).unwrap();
         rig.rows(done as i32);
         assert!(sent(&rig.press()).is_empty());
-        assert_eq!(rig.machine.mode, Mode::Chooser(4), "Done leaves Settings without an edit lease");
+        assert_eq!(rig.machine.mode, Mode::Chooser(4));
     }
 
     #[test]
-    fn thermostat_hold_edits_temperature_and_its_read_only_menu_keeps_mode_choices_local() {
+    fn thermostat_menu_choices_and_temperature_select_with_one_press() {
         let mut rig = nest_rig();
         rig.machine.set_nest(nest(serde_json::json!({"can_cool":true})));
         rig.press();
-        assert!(Rig::sends(&rig.long()).is_empty());
-        assert!(rig.machine.editing());
-        assert_eq!(
-            rig.machine.mode,
-            Mode::Dial { of: Dial::Nest, target: 20.0 },
-            "hold edits the displayed target directly"
-        );
-        rig.turn(CLIMATE_STEP * 3);
-        assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21.5".into())]);
-        rig.long();
-        assert!(!rig.machine.editing());
+        assert!(Rig::sends(&rig.turn(CLIMATE_STEP)).is_empty());
+        rig.machine.mode = rig.machine.dial_at(Dial::Nest);
         rig.press();
-        let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("read-only thermostat menu") };
+        let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("thermostat menu") };
         let mode = actions.iter().position(|action| *action == Action::Choose(ClimateChoice::Mode)).unwrap();
         rig.rows(mode as i32);
         assert!(Rig::sends(&rig.press()).is_empty());
         assert!(matches!(rig.machine.mode, Mode::DialList { list: ClimateChoice::Mode, selected: 1, .. }));
         rig.rows(1);
-        assert!(matches!(rig.machine.mode, Mode::DialList { selected: 2, .. }));
-        assert!(sent(&rig.press()).is_empty(), "browsing to Cool and pressing cannot change it before hold");
-        assert_eq!(rig.machine.nest.as_ref().unwrap().card.mode, "heat");
-        assert!(sent(&rig.long()).is_empty(), "authorizing the selected choice performs no action");
         assert_eq!(sent(&rig.press()), vec![("mode".into(), "cool".into())]);
         assert_eq!(rig.machine.nest.as_ref().unwrap().card.mode, "cool");
-        assert_ne!(rig.machine.mode, Mode::Native);
+        assert!(!rig.machine.editing(), "choosing a mode leaves the primary ring read-only");
+
+        rig.press();
+        rig.rows(1);
+        assert!(sent(&rig.press()).is_empty());
+        assert!(rig.machine.editing(), "Temperature explicitly enters its editor");
+        rig.turn(CLIMATE_STEP * 3);
+        assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21.5".into())]);
+        rig.press();
+        assert!(matches!(rig.machine.mode, Mode::Menu { .. }));
+        assert!(!rig.machine.editing());
+    }
+
+    #[test]
+    fn option_lists_commit_only_the_pressed_choice_without_a_hold() {
+        let mut rig = safety_selected(6);
+        assert!(matches!(rig.machine.mode, Mode::OptionList { selected: 1, .. }));
+        assert!(Rig::sends(&rig.rows(-1)).is_empty());
+        assert_eq!(Rig::sends(&rig.press()), vec![Command::Select("select.mode".into(), "on".into())]);
+        assert!(!rig.machine.editing() && rig.machine.pending.is_none());
+    }
+
+    #[test]
+    fn list_selected_value_edits_expire_and_holding_cancels_without_committing() {
+        for expire in [false, true] {
+            let mut rig = nest_rig();
+            rig.machine.mode = rig.machine.settings_at(Setting::EcoLow);
+            rig.press();
+            rig.turn(CLIMATE_STEP * 2);
+            let effects = if expire { rig.wait(CARD_IDLE) } else { rig.long() };
+            assert!(sent(&effects).is_empty(), "an unfinished value is never committed");
+            assert!(!rig.machine.editing() && !rig.machine.selected_edit);
+            if expire {
+                assert_eq!(rig.machine.mode, Mode::Home, "inactivity rests the screen");
+            } else {
+                assert!(matches!(rig.machine.mode, Mode::Settings { .. }), "hold returns to the list");
+            }
+        }
+    }
+
+    #[test]
+    fn heat_pump_settings_explain_auxiliary_heat_and_gate_emergency_heat() {
+        let mut rig = nest_rig();
+        rig.machine.set_nest(nest(serde_json::json!({
+            "has_heat_pump":true,"has_aux_heat":true,"has_emer_heat":false,
+            "has_fan":true,"fan_mode":"auto","fan_capabilities":"stage1",
+            "heatpump_savings":"balanced","heat_pump_aux_threshold_enabled":false,
+            "heat_pump_aux_threshold":10.0,"heat_pump_comp_threshold_enabled":false,
+            "heat_pump_comp_threshold":-10.0
+        })));
+        let rows = rig.machine.settings();
+        for setting in [
+            Setting::EmergencyHeat,
+            Setting::AuxHeat,
+            Setting::FanCapabilities,
+            Setting::HeatPumpBalance,
+            Setting::AuxLockout,
+            Setting::AuxLockoutTemperature,
+            Setting::CompressorLockout,
+            Setting::CompressorLockoutTemperature,
+        ] {
+            assert!(rows.contains(&setting), "{setting:?}");
+        }
+        for setting in [Setting::EmergencyHeat, Setting::AuxHeat, Setting::FanCapabilities] {
+            rig.machine.mode = rig.machine.settings_at(setting);
+            let effects = rig.press();
+            assert!(sent(&effects).is_empty(), "{setting:?} cannot send an unsupported equipment command");
+            if setting != Setting::AuxHeat {
+                assert!(effects.contains(&Effect::OpenNestSettings), "equipment setup remains accessible");
+            }
+        }
+        rig.machine.mode = rig.machine.settings_at(Setting::AuxLockout);
+        assert_eq!(sent(&rig.press()), vec![("heat_pump_aux_threshold_enabled".into(), "ON".into())]);
+        assert_eq!(rig.machine.nest.as_ref().unwrap().heat_pump_balance, "off");
+        assert!(rig.machine.nest.as_ref().unwrap().aux_lockout);
+        rig.machine.mode = rig.machine.settings_at(Setting::HeatPumpBalance);
+        assert!(sent(&rig.press()).is_empty());
+        rig.rows(2);
+        assert_eq!(sent(&rig.press()), vec![("heatpump_savings".into(), "balanced".into())]);
+        assert!(!rig.machine.editing());
+        rig.press();
+        rig.rows(20);
+        assert_eq!(rig.machine.mode, Mode::HeatPumpBalancePick { balance: 4 });
+        assert!(sent(&rig.press()).is_empty(), "Back leaves the selected balance unchanged");
+
+        rig.machine.mode = rig.machine.settings_at(Setting::AuxLockoutTemperature);
+        assert!(sent(&rig.press()).is_empty());
+        rig.turn(CLIMATE_STEP);
+        assert_eq!(sent(&rig.press()), vec![("heat_pump_aux_threshold".into(), "10.5".into())]);
+        assert_eq!(rig.machine.nest.as_ref().unwrap().heat_pump_balance, "off");
+        assert!(!rig.machine.editing());
+        rig.machine.mode = rig.machine.settings_at(Setting::CompressorLockout);
+        assert_eq!(sent(&rig.press()), vec![("heat_pump_comp_threshold_enabled".into(), "ON".into())]);
+        rig.machine.mode = rig.machine.settings_at(Setting::CompressorLockoutTemperature);
+        rig.press();
+        rig.turn(-CLIMATE_STEP);
+        assert_eq!(sent(&rig.press()), vec![("heat_pump_comp_threshold".into(), "-10.5".into())]);
+        assert!(!rig.machine.editing());
+    }
+
+    #[test]
+    fn emergency_heat_setting_uses_the_configured_native_command() {
+        let mut rig = nest_rig();
+        rig.machine.set_nest(nest(serde_json::json!({"has_emer_heat":true})));
+        rig.machine.mode = rig.machine.settings_at(Setting::EmergencyHeat);
+        assert_eq!(sent(&rig.press()), vec![("emer_heat_enable".into(), "ON".into())]);
+        assert_eq!(sent(&rig.press()), vec![("emer_heat_enable".into(), "OFF".into())]);
+        assert!(!rig.machine.editing());
+        rig.machine
+            .set_nest(nest(serde_json::json!({"has_heat_pump":false,"has_aux_heat":false,"has_emer_heat":false})));
+        assert!(!rig.machine.settings().contains(&Setting::EmergencyHeat));
+        assert!(!rig.machine.settings().contains(&Setting::AuxHeat));
+        assert!(!rig.machine.settings().contains(&Setting::HeatPumpBalance));
+        assert!(!rig.machine.settings().contains(&Setting::CompressorLockout));
+    }
+
+    #[test]
+    fn selected_lockout_temperature_converts_fahrenheit_and_obeys_its_range() {
+        let mut rig = nest_rig();
+        rig.machine.set_nest(nest(serde_json::json!({
+            "has_heat_pump":true,"has_aux_heat":true,"temperature_scale":"F",
+            "heat_pump_aux_threshold":10.0
+        })));
+        rig.machine.mode = rig.machine.settings_at(Setting::AuxLockoutTemperature);
+        rig.press();
+        assert_eq!(rig.machine.mode, Mode::SettingSet { setting: Setting::AuxLockoutTemperature, value: 50.0 });
+        rig.turn(CLIMATE_STEP * 1000);
+        assert_eq!(sent(&rig.press()), vec![("heat_pump_aux_threshold".into(), "32".into())]);
+        rig.machine.mode = rig.machine.settings_at(Setting::CompressorLockoutTemperature);
+        rig.press();
+        rig.turn(-CLIMATE_STEP * 1000);
+        assert_eq!(sent(&rig.press()), vec![("heat_pump_comp_threshold".into(), "-31.5".into())]);
+    }
+
+    #[test]
+    fn native_setting_editors_cancel_when_units_or_equipment_change() {
+        let configured = serde_json::json!({
+            "has_heat_pump":true,"has_aux_heat":true,"temperature_scale":"F",
+            "heat_pump_aux_threshold":10.0,"heatpump_savings":"balanced"
+        });
+        for setting in [Setting::AuxLockoutTemperature, Setting::CompressorLockoutTemperature, Setting::HeatPumpBalance]
+        {
+            let mut rig = nest_rig();
+            rig.machine.set_nest(nest(configured.clone()));
+            rig.machine.mode = rig.machine.settings_at(setting);
+            rig.press();
+            rig.rows(1);
+            rig.machine.set_nest(nest(serde_json::json!({"has_heat_pump":false,"has_aux_heat":false})));
+            assert!(!rig.machine.editing());
+            assert!(matches!(rig.machine.mode, Mode::Settings { .. }));
+            assert!(sent(&rig.press()).is_empty(), "the removed equipment's stale setting cannot commit");
+        }
+        let mut rig = nest_rig();
+        rig.machine.set_nest(nest(configured.clone()));
+        rig.machine.mode = rig.machine.settings_at(Setting::AuxLockoutTemperature);
+        rig.press();
+        rig.turn(CLIMATE_STEP * 3);
+        let mut celsius = configured;
+        celsius["temperature_scale"] = serde_json::json!("C");
+        rig.machine.set_nest(nest(celsius));
+        assert!(!rig.machine.editing());
+        assert!(matches!(rig.machine.mode, Mode::Settings { .. }));
+        assert!(sent(&rig.press()).is_empty());
+        assert_eq!(rig.machine.mode, Mode::SettingSet { setting: Setting::AuxLockoutTemperature, value: 10.0 });
     }
 
     #[test]

@@ -45,6 +45,11 @@ enum {
     SECTION_SCHEDULE = 16,
 };
 #define CUSTOM_SCREENS 5
+/* The controller has its own theme picker; its native-settings handover
+ * uses the stock dial rather than the independent Lua home-dial themes. */
+static inline unsigned int custom_menu_sections(unsigned int sections, int controller) {
+    return (sections & (controller ? ~(unsigned int)SECTION_THEMES : ~0u)) | SECTION_SCHEDULE;
+}
 /* The `i`th own screen's section bit and name. A function rather than a
  * table: the payload has no data relocations. */
 static inline unsigned int custom_screen_section(unsigned int i) {

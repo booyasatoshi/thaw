@@ -1974,8 +1974,9 @@ __attribute__((used, noinline)) static void custom_menu_insert(u32 *registers) {
     }
     if (!custom_menu_insert_before((const char *)registers[1], after_temperature))
         return;
+    unsigned int sections = custom_menu_sections(SECTIONS, file_exists(RUN "ui.controller"));
     for (unsigned int i = 0; i < CUSTOM_SCREENS; i++)
-        if ((SECTIONS | SECTION_SCHEDULE) & custom_screen_section(i))
+        if (sections & custom_screen_section(i))
             menu_insert(registers, menu, custom_screen_name(i));
 }
 /* Preserve the lookup arguments and caller's live registers. The legacy

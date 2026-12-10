@@ -3239,6 +3239,23 @@ impl Runtime {
             }
             Mode::ThemePick { theme } => Screen::ThemePick { theme: *theme },
             Mode::TimeFormatPick { hours } => Screen::TimeFormatPick { hours: *hours },
+            Mode::HeatPumpBalancePick { balance } => Screen::OptionList {
+                card: Cow::Owned(OptionsCard {
+                    visual: model::Visual::default(),
+                    id: "heat-pump-balance".into(),
+                    name: tr!("settings.heat_pump_balance").into(),
+                    icon: "mdi:heat-pump".into(),
+                    options: crate::thermostat::commands::HEAT_PUMP_BALANCE
+                        .into_iter()
+                        .map(|choice| screens::heat_pump_balance_word(choice).to_owned())
+                        .collect(),
+                    current: machine
+                        .nest
+                        .as_ref()
+                        .map(|nest| screens::heat_pump_balance_word(&nest.heat_pump_balance).to_owned()),
+                }),
+                selected: *balance as usize,
+            },
             Mode::BrightnessPick { automatic } => Screen::BrightnessPick {
                 automatic: *automatic,
                 percent: machine.nest.as_ref().and_then(|n| n.screen_brightness).unwrap_or(66).clamp(1, 100),
@@ -3771,6 +3788,7 @@ fn depth(mode: &Mode, machine: &Machine) -> u8 {
         | Mode::DialList { .. }
         | Mode::SettingSet { .. }
         | Mode::ThemePick { .. }
+        | Mode::HeatPumpBalancePick { .. }
         | Mode::BrightnessPick { .. }
         | Mode::BrightnessSet { .. }
         | Mode::Prompt { .. }

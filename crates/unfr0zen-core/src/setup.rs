@@ -704,7 +704,10 @@ pub fn prepare_screen(
         [
             (settings.zigbee, crate::nlclient::menu::Section::Zigbee),
             (settings.matter.is_some(), crate::nlclient::menu::Section::Matter),
-            (themes && crate::nlclient::theme::supported(source), crate::nlclient::menu::Section::Themes),
+            (
+                themes && !settings.panel && crate::nlclient::theme::supported(source),
+                crate::nlclient::menu::Section::Themes,
+            ),
             (settings.doom, crate::nlclient::menu::Section::Doom),
         ]
         .into_iter()
@@ -2531,6 +2534,36 @@ esac
         assert!(seed(&mut volume, "common/new.lua"));
         assert!(seed(&mut volume, "new/theme.lua"));
         assert_eq!(std::fs::read(path.join("common/existing.lua")).unwrap(), b"custom");
+    }
+
+    #[test]
+    fn controller_panel_hides_native_theme_picker_without_removing_theme_support() {
+        let firmware = std::env::var_os("NLCLIENT_FIRMWARE_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("UNFR0ZEN_ROOT")).join(".work/firmware"));
+        let Ok(stock_nlclient) = std::fs::read(firmware.join("nlclient-gen3-6.5-14")) else {
+            assert!(std::env::var_os("NLCLIENT_REQUIRE_FIRMWARE").is_none(), "strict checks need the gen 3 sample");
+            return;
+        };
+        let pki = nestlocal::generate_pki().unwrap();
+        for panel in [false, true] {
+            let mut volume = nestlocal_unit(Some(&pki));
+            volume.files.insert(crate::nlclient::BINARY.into(), ("0:0".into(), 0o755, stock_nlclient.clone()));
+            let options = Options { panel, mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }), ..options() };
+            let prepared = prepare_screen(
+                &mut volume,
+                Device::Diamond3,
+                &crate::bundle::Settings::new(&options, Some(&pki)),
+                true,
+                b"",
+                &|source, sections| {
+                    assert_eq!(sections.contains(&crate::nlclient::menu::Section::Themes), !panel);
+                    Ok(crate::nlclient::tests::journal(source, &[source, b"screen"].concat()))
+                },
+            )
+            .unwrap();
+            assert!(prepared.themes, "disabling the panel can restore the saved native theme");
+        }
     }
 
     #[test]

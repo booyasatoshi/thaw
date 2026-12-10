@@ -76,10 +76,20 @@ fn parse_schedule_request(text: &str) -> Option<(String, String)> {
     valid.then(|| (name.to_owned(), value.to_owned()))
 }
 
-pub fn init(matter: bool, zigbee: bool, doom: bool, theme: bool) -> std::io::Result<()> {
+pub fn init(matter: bool, zigbee: bool, doom: bool, theme: bool, panel: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(DIR)?;
     std::fs::set_permissions(DIR, std::fs::Permissions::from_mode(0o700))?;
+    // The controller draws its own themes. Native settings and the native
+    // dial stay stock while it runs; the separate Lua theme choice is kept.
+    if panel {
+        publish("ui.controller", b"1")?;
+    } else {
+        match std::fs::remove_file(Path::new(DIR).join("ui.controller")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     // Publish configured features independently of service/radio readiness.
     let features = (matter as u8) | ((zigbee as u8) << 1) | ((doom as u8) << 2) | ((theme as u8) << 3);
     publish("features", format!("{features:x}").as_bytes())?;

@@ -8,6 +8,12 @@ A theme draws in nlclient's own GLES2 context, on the GPU, at the panel's rate
 while it moves, or on the CPU where nlclient draws there. nlclient keeps the
 ring, the button, the menus and the setpoints.
 
+When Thaw's controller panel is enabled (`--panel`), its own Theme setting
+controls the controller's appearance. The native Lua theme renderer is
+suspended and its duplicate Themes entry is hidden: opening More Nest
+settings or choosing Nest's native dial shows the stock display. The saved
+Lua theme and installed files remain available if the panel is disabled.
+
 | Part                                                 | What it does                                                                                                                                                                                                                                                                                         |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `theme.c` → `/nestlabs/lib/libunfr0zen-theme.so`     | Preloaded into nlclient beside `liblocalcloud.so`. Hooks the dial's, its figures', the background's and the thermostat screen's vtable slots, replaces the dial's draw with the theme's, and asks nlclient for a redraw each frame while the theme moves, about once a second while it stands still. |

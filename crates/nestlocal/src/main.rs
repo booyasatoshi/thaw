@@ -100,11 +100,20 @@ fn exit_on_panic() {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--validate-visual-pack") {
-        let result = if args.len() == 2 { ui::validate_visual_pack(std::path::Path::new(&args[1])) }
-            else { Err("usage: nestlocal --validate-visual-pack PATH".into()) };
+        let result = if args.len() == 2 {
+            ui::validate_visual_pack(std::path::Path::new(&args[1]))
+        } else {
+            Err("usage: nestlocal --validate-visual-pack PATH".into())
+        };
         match result {
-            Ok(summary) => { println!("{summary}"); return; }
-            Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+            Ok(summary) => {
+                println!("{summary}");
+                return;
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
         }
     }
     if args.first().is_some_and(|arg| arg == "--validate-theme") {
@@ -433,7 +442,7 @@ async fn run(config: flags::Config) {
             move || busy.as_ref().is_some_and(|b| b.holds_awake()),
         );
     }
-    if let Err(e) = settings_ui::init(config.matter, config.zigbee, config.doom, config.themes) {
+    if let Err(e) = settings_ui::init(config.matter, config.zigbee, config.doom, config.themes, config.panel) {
         logf!("settings UI: {e}");
     }
     if let Some(bridge) = &bridge {
