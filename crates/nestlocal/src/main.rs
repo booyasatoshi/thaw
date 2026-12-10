@@ -362,6 +362,11 @@ async fn run(config: flags::Config) {
         )
     });
     let integration = bridge.clone().filter(|_| integrated);
+    if !config.mqtt.is_empty() {
+        if let Some(bridge) = &bridge {
+            system::privacy::start(bridge, &config);
+        }
+    }
     if let Some(bridge) = &bridge {
         power::watch(bridge.power.clone());
         panel::presence::start(bridge.panel.ui.clone(), bridge.hardware_sensors.clone());
@@ -379,6 +384,9 @@ async fn run(config: flags::Config) {
         let updates =
             update::Updates::new(device::current().name, &config.releases, std::path::Path::new(&config.update_store));
         bridge.attach_updates(updates.clone());
+        if config.panel && updates.take_completion_chime() {
+            bridge.panel.ui.configuration_chime();
+        }
         tokio::spawn(updates.keep_checking());
     }
     if let Some(bridge) = &integration {

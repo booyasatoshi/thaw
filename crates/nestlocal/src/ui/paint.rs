@@ -153,9 +153,58 @@ pub fn select() -> [u8; 3] {
     ui_colour(SURFACE_MIST)
 }
 
-/// A flat control surface. Visual-pack scenes supply their own backgrounds.
+thread_local! { static NATIVE_BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(true) }; }
+
+/// Runtime prompts retain their existing palette and geometry without pack imagery.
+pub fn without_native_background<T>(draw: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NATIVE_BACKGROUND.with(|state| state.set(self.0));
+        }
+    }
+    let _restore = Restore(NATIVE_BACKGROUND.with(|state| state.replace(false)));
+    draw()
+}
+
+/// A native control surface, optionally backed by an external pack image.
 pub fn face(background: [u8; 3]) -> Canvas {
+    if let Some(pack) = super::visual_pack::active().filter(|_| NATIVE_BACKGROUND.with(|state| state.get())) {
+        if let Some(image) = pack.image("native-background") {
+            let mut canvas = canvas(pack.color("background").unwrap_or(BLACK));
+            if image.size >= canvas.side {
+                picture_over(&mut canvas, &image.rgb, image.alpha.as_deref(), image.size, SIZE, CENTRE, CENTRE);
+            } else {
+                picture_resized(
+                    &mut canvas,
+                    &image.rgb,
+                    image.alpha.as_deref(),
+                    image.size,
+                    SIZE as f32,
+                    CENTRE,
+                    CENTRE,
+                    1.0,
+                );
+            }
+            return canvas;
+        }
+    }
     canvas(ui_colour(background))
+}
+
+/// Photo headings keep contrast independently of the surrounding palette.
+pub fn photo_title_contrast(canvas: &mut Canvas) {
+    let (scale, side, panel) = (canvas.scale(), canvas.side, canvas.panel);
+    let data = canvas.pixmap.data_mut();
+    for y in 0..(170.0 * scale).ceil().min(side as f32) as u32 {
+        let opacity = 0.64 * ((170.0 - y as f32 / scale) / 74.0).clamp(0.0, 1.0);
+        for x in 0..side {
+            let at = 4 * if panel { x * side + side - 1 - y } else { y * side + x } as usize;
+            for channel in &mut data[at..at + 3] {
+                *channel = (*channel as f32 * (1.0 - opacity)).round() as u8;
+            }
+        }
+    }
 }
 
 /// A soft radial glow of `c` round (cx, cy), `radius` out, `strength` (0..1)

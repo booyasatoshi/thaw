@@ -37,6 +37,7 @@ pub struct Bridge {
     themes: OnceLock<Arc<crate::nlclient::theme::Catalog>>,
     /// unfr0zen's versions and updates (update/).
     updates: OnceLock<Arc<crate::update::Updates>>,
+    pub(crate) privacy: OnceLock<Arc<crate::system::privacy::Monitor>>,
     /// Motion seen lately, from nlclient's event log (occupancy.rs).
     pub occupancy: Arc<Occupancy>,
     /// Real approach and ambient-light reports, independent of screen policy.
@@ -95,6 +96,7 @@ impl Bridge {
             #[cfg(test)]
             themes: OnceLock::new(),
             updates: OnceLock::new(),
+            privacy: OnceLock::new(),
             occupancy: Arc::new(Occupancy::default()),
             hardware_sensors: Arc::default(),
             opentherm: Arc::new(crate::thermostat::opentherm::Watch::default()),

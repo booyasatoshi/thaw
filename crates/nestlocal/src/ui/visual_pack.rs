@@ -410,6 +410,10 @@ impl Pack {
         self.palette.get(token).copied()
     }
 
+    pub fn image(&self, key: &str) -> Option<&Art> {
+        self.images.get(key).map(AsRef::as_ref)
+    }
+
     fn node_color(&self, node: &Node) -> [u8; 3] {
         node.color
             .strip_prefix('$')
@@ -420,6 +424,21 @@ impl Pack {
 }
 
 thread_local! { static NATIVE_FALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+#[cfg(test)]
+thread_local! { static TEST_PACK: std::cell::RefCell<Option<Arc<Pack>>> = const { std::cell::RefCell::new(None) }; }
+
+#[cfg(test)]
+pub(super) fn with_test_pack<T>(pack: Pack, draw: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Arc<Pack>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_PACK.with(|state| state.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(TEST_PACK.with(|state| state.replace(Some(Arc::new(pack)))));
+    draw()
+}
 
 /// Draw neutral controls for safety overlays, previews and validation while an
 /// installed pack remains active for the surrounding screen and other threads.
@@ -438,6 +457,10 @@ pub fn with_native_fallback<T>(draw: impl FnOnce() -> T) -> T {
 pub fn active() -> Option<Arc<Pack>> {
     if NATIVE_FALLBACK.with(|state| state.get()) {
         return None;
+    }
+    #[cfg(test)]
+    if let Some(pack) = TEST_PACK.with(|state| state.borrow().clone()) {
+        return Some(pack);
     }
     ACTIVE.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -821,7 +844,7 @@ fn context<'a>(screen: &'a Screen<'_>) -> Context<'a> {
 /// recursively re-entering this renderer. Missing scenes retain native output.
 pub fn render(fonts: &Fonts, screen: &Screen<'_>, native: impl FnOnce() -> Canvas) -> Option<Canvas> {
     if runtime_prompt(screen) {
-        return None;
+        return Some(paint::without_native_background(native));
     }
     let pack = active()?;
     let scene = pack.scenes.get(scene_name(screen))?;

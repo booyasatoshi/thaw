@@ -3487,6 +3487,7 @@ dependencies = [
  "png",
  "rand",
  "ring",
+ "roxmltree",
  "rs-matter",
  "rustls",
  "rustls-native-certs",

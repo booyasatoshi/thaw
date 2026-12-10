@@ -25,17 +25,21 @@ pub struct Visual {
 
 impl Visual {
     pub fn catalog_key(&self) -> Option<String> {
-        let slug = self.artwork.as_deref()?.trim();
-        (!slug.is_empty()
-            && slug.len() <= 80
-            && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
-        .then(|| format!("@artwork/{slug}"))
+        artwork_key(self.artwork.as_deref())
     }
 
     /// Area photos win over catalog artwork; missing data keeps the normal fallback.
     pub fn shown(&self) -> Option<&Arc<Art>> {
         self.photo.0.as_ref().or(self.art.0.as_ref())
     }
+}
+
+fn artwork_key(artwork: Option<&str>) -> Option<String> {
+    let slug = artwork?.trim();
+    (!slug.is_empty()
+        && slug.len() <= 80
+        && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    .then(|| format!("@artwork/{slug}"))
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -328,9 +332,18 @@ pub struct Line {
     pub icon: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
+    /// Catalog image for the native main line's icon slot; the icon is its fallback.
+    #[serde(default)]
+    pub artwork: Option<String>,
+    #[serde(skip)]
+    pub art: Pic,
 }
 
 impl Line {
+    pub fn catalog_key(&self) -> Option<String> {
+        artwork_key(self.artwork.as_deref())
+    }
+
     pub fn kind(kind: &str) -> Line {
         Line { kind: Some(kind.to_owned()), ..Line::default() }
     }

@@ -17,6 +17,15 @@ circles, lines, text, SVG paths, named icons, images and native-scene compositio
 on a canonical 480-unit canvas. Font roles, alignment, tracking, colors, sizes
 and positions are pack data; packs can include custom TTFs, PNGs and glyph paths.
 
+From Thaw 1.7.0, capability `native_background_image: true` adds a reserved
+optional `images["native-background"]` resource using the existing API 1 PNG
+format and limits. Native scenes composite it over `palette.background` across
+the 480-unit canvas before native controls and alpha-faded room photos. The
+image comes entirely from the external pack. Full-photo thermostat titles use
+optional `palette.photo_text` (near-white fallback) over a generic dark top
+contrast fade. Other labels keep the pack's text colors. No theme names,
+background images or appearance palettes are compiled into Thaw.
+
 ## Runtime boundary
 
 Packs draw an existing controller scene from its read-only display bindings.
@@ -69,6 +78,14 @@ Shared illustrations and photos also arrive through retained MQTT
 `set/art/<key>` messages. Card artwork bindings, area photos, media album art
 and camera images remain supported. Thaw does not substitute a bundled PNG when
 supplied artwork is absent.
+
+Capability `glance_line_artwork: true` also permits an optional `artwork` slug
+on each `glance.lines[]` entry. Publish the matching PNG to
+`set/art/@artwork/<slug>` before the card configuration. Native Main-style glance lines
+render it at 44 by 44 units inside the existing 56-unit icon slot, preserving
+RGB and alpha. Missing or cleared artwork uses the line's existing icon. This
+is a card-protocol extension negotiated by capability; renderer API 1 scene
+fields are unchanged and the firmware contains no weather image catalog.
 
 SHA-256 detects transfer/storage corruption; it is not a publisher signature.
 MQTT authentication and broker ACLs authorize these local data-only commands.
