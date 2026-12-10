@@ -679,6 +679,27 @@ impl Mode {
         !matches!(self, Mode::Idle | Mode::Native)
     }
 
+    /// These screens contain choices to browse, rather than a device value
+    /// that turning would change. Their ring stays within the current list.
+    fn navigating(&self) -> bool {
+        matches!(
+            self,
+            Mode::LightList { .. }
+                | Mode::OptionList { .. }
+                | Mode::DialList { .. }
+                | Mode::Members { .. }
+                | Mode::Sources { .. }
+                | Mode::FanList { .. }
+                | Mode::Settings { .. }
+                | Mode::ThemePick { .. }
+                | Mode::TimeFormatPick { .. }
+                | Mode::BrightnessPick { .. }
+                | Mode::Prompt { .. }
+                | Mode::Menu { .. }
+                | Mode::AlarmModes { .. }
+        )
+    }
+
     /// The card a device's own screen belongs to.
     pub fn card_slot(&self) -> Option<Slot> {
         match self {
@@ -1232,11 +1253,15 @@ impl Machine {
         self.dirty = true;
     }
 
+    /// Whether a retained update replaces a physical input target or its PIN.
+    /// Ordinary device state reports do not invalidate a gesture in progress.
+    pub fn targets_changed(&self, cards: &Cards) -> bool {
+        card_identities(cards) != card_identities(&self.cards) || cards.settings_lock() != self.cards.settings_lock()
+    }
+
     /// New cards from Home Assistant: keeps the mode if what it shows exists.
     pub fn set_cards(&mut self, cards: Cards, out: &mut Vec<Effect>) {
-        let replaced = card_identities(&cards) != card_identities(&self.cards)
-            || cards.settings_lock() != self.cards.settings_lock();
-        if replaced {
+        if self.targets_changed(&cards) {
             self.clear_edit();
             if self.mode == Mode::Native && !self.settings_open && !self.native_safety {
                 self.native_access = false;
@@ -1643,9 +1668,74 @@ impl Machine {
                 Some(TargetBound::Cooling) => "EDIT cooling target · Hold to finish",
                 None => "EDIT · Hold to finish",
             }
+        } else if self.mode.navigating() {
+            "Turn to choose · Hold to edit"
         } else {
             "Hold to edit · Turn to browse"
         })
+    }
+
+    /// A read-only press may navigate, but cannot commit an entity or
+    /// configuration change. Back rows remain usable without an edit lease.
+    fn read_only_press(&self) -> bool {
+        match &self.mode {
+            Mode::LightList { .. }
+            | Mode::LightDim { .. }
+            | Mode::LightWarmth { .. }
+            | Mode::LightHue { .. }
+            | Mode::Volume { .. }
+            | Mode::Camera { .. }
+            | Mode::CoverSet { .. }
+            | Mode::FanSet { .. }
+            | Mode::Dial { .. }
+            | Mode::BrightnessSet { .. }
+            | Mode::ActionView { .. }
+            | Mode::FaceView { .. }
+            | Mode::FocusView { .. } => true,
+            Mode::Settings { selected } => self.settings().get(*selected).is_some_and(|setting| {
+                matches!(
+                    setting,
+                    Setting::EcoLow
+                        | Setting::EcoHigh
+                        | Setting::Theme
+                        | Setting::Brightness
+                        | Setting::WifiAddress
+                        | Setting::TimeFormat
+                        | Setting::Done
+                )
+            }),
+            Mode::Menu { actions, selected, .. } => actions.get(*selected).is_some_and(|action| {
+                matches!(
+                    action,
+                    Action::Back
+                        | Action::Temperature
+                        | Action::HeatingTarget
+                        | Action::CoolingTarget
+                        | Action::Warmth
+                        | Action::Colour
+                        | Action::Source
+                        | Action::Choose(_)
+                        | Action::Members
+                        | Action::Presets
+                )
+            }),
+            Mode::OptionList { slot, selected } => {
+                matches!(self.card(*slot), Some(Card::Options(card)) if *selected >= card.options.len())
+            }
+            Mode::DialList { of, list, selected } => *selected >= self.choices(*of, *list).0.len(),
+            Mode::Members { slot, selected } => {
+                matches!(self.card(*slot), Some(Card::Lights(card)) if *selected >= card.members.len())
+            }
+            Mode::Sources { slot, selected } => {
+                matches!(self.card(*slot), Some(Card::Media(card)) if *selected >= card.sources.len())
+            }
+            Mode::FanList { slot, selected } => {
+                matches!(self.card(*slot), Some(Card::Fan(card)) if *selected >= card.presets.len())
+            }
+            Mode::AlarmModes { selected, .. } => *selected == 0,
+            Mode::Prompt { selected, .. } => *selected != PROMPT_ON,
+            _ => false,
+        }
     }
 
     /// Returns true when the safety policy has completely handled this input.
@@ -1670,12 +1760,27 @@ impl Machine {
                         return true;
                     }
                     self.pending = None;
-                    self.edit_origin = Some(self.mode.clone());
+                    self.edit_origin = Some(match self.mode {
+                        Mode::SettingSet { setting, .. } => self.settings_at(setting),
+                        Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
+                        Mode::TimeFormatPick { .. } => self.settings_at(Setting::TimeFormat),
+                        Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => {
+                            self.settings_at(Setting::Brightness)
+                        }
+                        _ => self.mode.clone(),
+                    });
                     self.editing = true;
-                    self.target_bound = None;
                     self.turn = 0;
                     match self.mode {
-                        Mode::Dial { .. } | Mode::ActionView { .. } | Mode::FaceView { .. } => self.press(out),
+                        Mode::Dial { of, .. }
+                            if (of == Dial::Nest
+                                && self.climate(of).is_some_and(|card| card.mode == "heat_cool")
+                                && self.target_bound.is_none())
+                                || self.target_for(of).is_none() =>
+                        {
+                            self.press(out)
+                        }
+                        Mode::ActionView { .. } | Mode::FaceView { .. } => self.press(out),
                         Mode::AlarmView { slot } => self.mode = Mode::AlarmModes { slot, selected: 0 },
                         _ => {}
                     }
@@ -1684,14 +1789,43 @@ impl Machine {
                 }
                 true
             }
-            Input::Turn(_) if !self.editing && !matches!(self.mode, Mode::Home | Mode::Chooser(_)) => {
+            Input::Turn(_)
+                if !self.editing && matches!(self.mode, Mode::SettingSet { .. } | Mode::BrightnessSet { .. }) =>
+            {
+                let setting = match self.mode {
+                    Mode::SettingSet { setting, .. } => setting,
+                    _ => Setting::Brightness,
+                };
+                self.mode = self.settings_at(setting);
+                self.turn = 0;
+                false
+            }
+            Input::Turn(_)
+                if !self.editing && !self.mode.navigating() && !matches!(self.mode, Mode::Home | Mode::Chooser(_)) =>
+            {
                 let slot = self.mode.card_slot().unwrap_or(Slot::Settings);
                 self.go(Mode::Chooser(self.place(slot)), out);
                 false
             }
-            Input::Press if !self.editing && !matches!(self.mode, Mode::Home | Mode::Chooser(_)) => {
-                self.dirty = true;
-                true
+            Input::Press if !self.editing => {
+                match self.mode {
+                    Mode::SettingSet { setting, .. } => {
+                        self.mode = self.settings_at(setting);
+                        self.dirty = true;
+                        return true;
+                    }
+                    Mode::AlarmView { slot } => {
+                        self.mode = Mode::AlarmModes { slot, selected: 0 };
+                        self.dirty = true;
+                        return true;
+                    }
+                    _ => {}
+                }
+                if !matches!(self.mode, Mode::Home | Mode::Chooser(_)) && !self.read_only_press() {
+                    self.dirty = true;
+                    return true;
+                }
+                false
             }
             _ => false,
         }
@@ -2501,7 +2635,7 @@ impl Machine {
                 let Some(Card::Lights(card)) = self.card(slot) else { return };
                 match card.lights.get(selected).cloned() {
                     None => self.go(Mode::Chooser(self.place(Slot::Card(slot))), out),
-                    Some(light) if light.dimmable => {
+                    Some(light) if light.dimmable || !self.editing => {
                         self.mode = Mode::LightDim {
                             slot,
                             light: selected,
@@ -6524,6 +6658,10 @@ mod tests {
         rig.press();
         assert_eq!(rig.machine.mode, Mode::LightList { slot: 0, selected: 0 });
         assert!(!rig.machine.editing());
+        rig.rows(3);
+        assert_eq!(rig.machine.mode, Mode::LightList { slot: 0, selected: 2 });
+        rig.press();
+        assert_eq!(rig.machine.mode, Mode::Chooser(1));
         rig.turn(CARD_STEP * 3);
         assert!(rig.press().is_empty());
         assert_eq!(rig.machine.mode, Mode::Settings { selected: 0 });
@@ -7659,8 +7797,138 @@ mod tests {
             assert!(!rig.machine.editing());
             assert!(Rig::sends(&rig.press()).is_empty(), "selected card {slot}");
             assert!(Rig::sends(&rig.turn(VALUE_STEP * 200)).is_empty(), "ring card {slot}");
-            assert!(matches!(rig.machine.mode, Mode::Chooser(_)), "ring browses card {slot}");
+            assert!(!rig.machine.editing() && rig.machine.pending.is_none(), "read-only card {slot}");
+            assert_ne!(rig.machine.mode, Mode::Native);
             assert!(Rig::sends(&rig.wait(SETTLE + SEND_EVERY)).is_empty(), "no queued write card {slot}");
+        }
+    }
+
+    #[test]
+    fn settings_lists_and_details_navigate_locally_before_edit_is_authorized() {
+        let mut rig = nest_rig();
+        rig.turn(CARD_STEP * 4);
+        rig.press();
+        assert_eq!(rig.machine.mode, Mode::Settings { selected: 0 });
+        assert!(!rig.machine.editing());
+        let rows = rig.machine.settings();
+        let learning = rows.iter().position(|row| *row == Setting::Learning).unwrap();
+        rig.rows(learning as i32);
+        assert_eq!(rig.machine.mode, Mode::Settings { selected: learning });
+        let was_learning = rig.machine.nest.as_ref().unwrap().learning;
+        assert!(sent(&rig.press()).is_empty(), "selecting a toggle cannot change it without hold");
+        assert_eq!(rig.machine.nest.as_ref().unwrap().learning, was_learning);
+
+        let theme = rows.iter().position(|row| *row == Setting::Theme).unwrap();
+        rig.rows(theme as i32 - learning as i32);
+        assert!(Rig::sends(&rig.press()).is_empty());
+        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Nest });
+        assert!(rig.rows(1).is_empty(), "browsing themes does not apply them");
+        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Porcelain });
+        assert!(rig.press().is_empty(), "applying the selected theme still requires hold");
+        assert_eq!(rig.machine.theme, Theme::Nest);
+        rig.long();
+        rig.long();
+        assert_eq!(rig.machine.mode, Mode::Settings { selected: theme }, "finishing the detail returns to Settings");
+        assert!(!rig.machine.editing());
+
+        rig.rows(-(theme as i32));
+        rig.press();
+        assert!(matches!(rig.machine.mode, Mode::SettingSet { setting: Setting::EcoLow, .. }));
+        assert!(sent(&rig.press()).is_empty(), "a read-only temperature detail returns without writing");
+        assert_eq!(rig.machine.mode, Mode::Settings { selected: 0 });
+        let done = rows.iter().position(|row| *row == Setting::Done).unwrap();
+        rig.rows(done as i32);
+        assert!(sent(&rig.press()).is_empty());
+        assert_eq!(rig.machine.mode, Mode::Chooser(4), "Done leaves Settings without an edit lease");
+    }
+
+    #[test]
+    fn thermostat_hold_edits_temperature_and_its_read_only_menu_keeps_mode_choices_local() {
+        let mut rig = nest_rig();
+        rig.machine.set_nest(nest(serde_json::json!({"can_cool":true})));
+        rig.press();
+        assert!(Rig::sends(&rig.long()).is_empty());
+        assert!(rig.machine.editing());
+        assert_eq!(
+            rig.machine.mode,
+            Mode::Dial { of: Dial::Nest, target: 20.0 },
+            "hold edits the displayed target directly"
+        );
+        rig.turn(CLIMATE_STEP * 3);
+        assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21.5".into())]);
+        rig.long();
+        assert!(!rig.machine.editing());
+        rig.press();
+        let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("read-only thermostat menu") };
+        let mode = actions.iter().position(|action| *action == Action::Choose(ClimateChoice::Mode)).unwrap();
+        rig.rows(mode as i32);
+        assert!(Rig::sends(&rig.press()).is_empty());
+        assert!(matches!(rig.machine.mode, Mode::DialList { list: ClimateChoice::Mode, selected: 1, .. }));
+        rig.rows(1);
+        assert!(matches!(rig.machine.mode, Mode::DialList { selected: 2, .. }));
+        assert!(sent(&rig.press()).is_empty(), "browsing to Cool and pressing cannot change it before hold");
+        assert_eq!(rig.machine.nest.as_ref().unwrap().card.mode, "heat");
+        assert!(sent(&rig.long()).is_empty(), "authorizing the selected choice performs no action");
+        assert_eq!(sent(&rig.press()), vec![("mode".into(), "cool".into())]);
+        assert_eq!(rig.machine.nest.as_ref().unwrap().card.mode, "cool");
+        assert_ne!(rig.machine.mode, Mode::Native);
+    }
+
+    #[test]
+    fn physical_queued_and_timer_holds_match_direct_thermostat_editing_without_a_release_press() {
+        use super::super::button::{Button, HOLD};
+
+        let mut direct = nest_rig();
+        direct.press();
+        direct.long();
+        direct.turn(CLIMATE_STEP);
+        let expected = sent(&direct.wait(SETTLE));
+        assert_eq!(expected, vec![("target".into(), "20.5".into())]);
+
+        for timer_delivered in [false, true] {
+            let mut rig = nest_rig();
+            rig.press();
+            let mut button = Button::default();
+            let down = rig.now;
+            assert!(button.begin(down, rig.lit));
+            // The runtime advances the recognizer before each queued event.
+            // A late release must retain its original physical hold duration.
+            let held_at = down + HOLD + if timer_delivered { Duration::ZERO } else { MS * 50 };
+            let was_lit = button.advance(held_at).expect("one recognized physical hold");
+            rig.now = held_at;
+            let mut effects = vec![];
+            rig.machine.input(Input::LongPress, rig.now, was_lit, &mut effects);
+            assert!(Rig::sends(&effects).is_empty());
+            assert!(rig.machine.editing());
+            assert_eq!(
+                rig.machine.mode,
+                Mode::Dial { of: Dial::Nest, target: 20.0 },
+                "hold stays on the editable target"
+            );
+
+            if timer_delivered {
+                rig.turn(CLIMATE_STEP);
+            }
+            assert_eq!(button.advance(rig.now + MS), None, "a recognized hold is never repeated");
+            assert_eq!(button.release(rig.now + MS * 2), None, "release cannot emit the press that opens a menu");
+            if !timer_delivered {
+                rig.turn(CLIMATE_STEP);
+            }
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.5 });
+            assert!(rig.machine.pending.is_some(), "release cannot flush the authorized pending target");
+            assert_eq!(sent(&rig.wait(SETTLE)), expected);
+            assert_eq!(rig.machine.mode, direct.machine.mode);
+            assert_eq!(rig.machine.editing(), direct.machine.editing());
+        }
+    }
+
+    #[test]
+    fn read_only_primary_value_screens_browse_the_deck_until_held() {
+        for slot in [0, 1, 2, 3, 4, 5, 8, 9] {
+            let mut rig = safety_selected(slot);
+            assert!(Rig::sends(&rig.turn(CARD_STEP)).is_empty());
+            assert!(matches!(rig.machine.mode, Mode::Chooser(_)), "value screen {slot} resumes browsing");
+            assert!(!rig.machine.editing() && rig.machine.pending.is_none());
         }
     }
 
