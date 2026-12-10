@@ -85,3 +85,24 @@ They provide no packet payloads, byte counts, historical traffic, firewall
 allow/deny verdicts or proof of no Google contact. Empty rows must not become
 "zero traffic" or "no Google traffic observed during an interval." Fixed
 `limitations` codes make these constraints machine-readable.
+
+## Confirmation sound
+
+When `ui/capabilities.configuration_chime` advertises
+`{"schema":1,"command":"configuration_applied"}`, a companion can send
+nonretained `<base>/set/configuration_applied` with `{"id":"unique-action-id"}`
+after an intentional save or complete pack activation succeeds. The ID is
+1–64 ASCII letters, digits, hyphens, underscores, dots or colons. Thaw rejects
+extra fields, payloads over 256 bytes and retained replay, remembers 64 recent
+IDs per daemon run, and limits confirmation sounds to one per two seconds.
+The existing two-note chime sounds independently of ring-click preferences,
+without changing the current screen. Pending rapid confirmations coalesce.
+The companion must group asset chunks and wait for the actual completion
+acknowledgement; routine sensor/state refreshes should not request this sound.
+The sound is a companion-requested confirmation, not a device acknowledgement
+that every saved option was rendered or every external action succeeded.
+
+Native firmware installation owns its separate completion boundary: it requests
+one sound when a persisted pending restart matches the installed target version
+and the completed milestone is saved durably. Cached completed history, normal
+startup, failed/interrupted updates and version mismatches do not request it.

@@ -82,6 +82,7 @@ pub struct Updates {
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
     progress: Mutex<(Progress, Instant)>,
     progress_store: PathBuf,
+    completion_chime: AtomicBool,
 }
 
 /// The version in VERSION_FILE's "unfr0zen VERSION".
@@ -237,10 +238,8 @@ impl Updates {
         let _ = std::fs::remove_file(DOWNLOAD);
         let installed = std::fs::read_to_string(VERSION_FILE).ok().as_deref().and_then(installed);
         let progress_store = store.with_extension("progress.json");
-        let progress = Progress::load(&progress_store, installed.as_deref());
-        if progress.phase != "idle" {
-            progress.save(&progress_store);
-        }
+        let (progress, completed_restart) = Progress::load(&progress_store, installed.as_deref());
+        let progress_saved = progress.phase == "idle" || progress.save(&progress_store);
         Arc::new(Updates {
             device,
             installed,
@@ -253,6 +252,7 @@ impl Updates {
             on_change: OnceLock::new(),
             progress: Mutex::new((progress, Instant::now())),
             progress_store,
+            completion_chime: AtomicBool::new(completed_restart && progress_saved),
         })
     }
 
@@ -264,6 +264,11 @@ impl Updates {
     /// Whether an update is being installed, which keeps the unit awake.
     pub fn installing(&self) -> bool {
         self.installing.load(Ordering::Relaxed)
+    }
+
+    /// Only the verified transition from a pending restart, never cached history.
+    pub fn take_completion_chime(&self) -> bool {
+        self.completion_chime.swap(false, Ordering::AcqRel)
     }
 
     /// The version the unit runs.

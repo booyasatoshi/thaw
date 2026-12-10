@@ -154,6 +154,7 @@ pub struct Ui {
     /// how many times it asked to wake it (<base>/set/screen_wake).
     keep_on: std::sync::atomic::AtomicBool,
     wakes: std::sync::atomic::AtomicU64,
+    configuration_chime: std::sync::atomic::AtomicBool,
     /// Home Assistant's latest notification (<base>/set/alert), counted.
     alert: Mutex<(u64, Option<Alert>)>,
     /// Its latest answer to an alarm command (<base>/set/alarm_result), counted.
@@ -239,6 +240,11 @@ impl Ui {
     /// Wakes the display onto what it wakes to, as a turn would.
     pub fn wake(&self) {
         self.wakes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Confirms a companion save without changing the display or ring setting.
+    pub fn configuration_chime(&self) {
+        self.configuration_chime.store(true, std::sync::atomic::Ordering::Release);
     }
 
     fn generation(&self) -> u64 {
@@ -950,6 +956,9 @@ impl Runtime {
             };
             let mut events = self.input.wait(Duration::from_millis(wait));
             let now = Instant::now();
+            if self.ui.configuration_chime.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                self.beeper.chime();
+            }
             self.machine.set_wall(now, unix_now());
             if now.duration_since(self.screen_wake_checked) >= Duration::from_millis(250) {
                 self.screen_wake_checked = now;

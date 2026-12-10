@@ -47,17 +47,19 @@ impl Progress {
         matches!(self.phase.as_str(), "downloading" | "verifying" | "installing" | "restarting")
     }
 
-    pub fn load(path: &Path, installed: Option<&str>) -> Self {
+    pub fn load(path: &Path, installed: Option<&str>) -> (Self, bool) {
         let mut previous = std::fs::metadata(path)
             .ok()
             .filter(|m| m.len() <= 4096)
             .and_then(|_| std::fs::read(path).ok())
             .and_then(|data| serde_json::from_slice::<Self>(&data).ok())
             .unwrap_or_default();
+        let mut completed_restart = false;
         if previous.active() {
             let finished = previous.phase == "restarting"
                 && previous.target_version.as_deref().is_some_and(|target| Some(target) == installed);
             previous.phase = if finished { "complete" } else { "interrupted" }.into();
+            completed_restart = finished;
             previous.detail = Some(if finished {
                 "Thaw restarted into the requested version"
             } else {
@@ -65,15 +67,45 @@ impl Progress {
             }.into());
             previous.updated_at = now();
         }
-        previous
+        (previous, completed_restart)
     }
 
-    pub fn save(&self, path: &Path) {
+    pub fn save(&self, path: &Path) -> bool {
         // Only milestones are persisted, rather than writing flash for every
         // received packet or liveness heartbeat.
         let data = serde_json::to_vec(self).expect("update progress serializes");
-        if let Err(error) = crate::system::durable::replace(path, &data, 0o600) {
-            crate::logf!("update: cannot preserve progress: {error}");
+        match crate::system::durable::replace(path, &data, 0o600) {
+            Ok(()) => true,
+            Err(error) => {
+                crate::logf!("update: cannot preserve progress: {error}");
+                false
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_verified_pending_restart_requests_a_completion_chime() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("progress.json");
+        for phase in ["idle", "downloading", "verifying", "installing", "error", "interrupted", "complete"] {
+            let progress =
+                Progress { phase: phase.into(), target_version: Some("v1.7.0".into()), ..Progress::default() };
+            assert!(progress.save(&path));
+            assert!(!Progress::load(&path, Some("v1.7.0")).1);
+        }
+        let progress =
+            Progress { phase: "restarting".into(), target_version: Some("v1.7.0".into()), ..Progress::default() };
+        assert!(progress.save(&path));
+        assert!(!Progress::load(&path, Some("v1.6.1")).1);
+        let (complete, chime) = Progress::load(&path, Some("v1.7.0"));
+        assert!(chime);
+        assert_eq!(complete.phase, "complete");
+        assert!(complete.save(&path));
+        assert!(!Progress::load(&path, Some("v1.7.0")).1);
     }
 }

@@ -14,6 +14,7 @@ use crate::cloud::json::{sprint, truthy, Fields};
 use crate::thermostat::bridge::Bridge;
 use crate::{fields, logf, ui};
 
+mod chime;
 pub(crate) mod presence;
 
 #[derive(Default)]
@@ -21,6 +22,7 @@ pub struct Panel {
     pub ui: Arc<ui::Ui>,
     enabled: AtomicBool,
     awake_until: Mutex<Option<Instant>>,
+    chimes: Mutex<chime::History>,
 }
 
 impl Panel {
@@ -62,6 +64,11 @@ impl Panel {
                 self.keep_awake(30);
                 Ok(())
             }
+            "configuration_applied" => self.chimes.lock().unwrap().receive(payload, Instant::now()).map(|play| {
+                if play {
+                    self.ui.configuration_chime();
+                }
+            }),
             "resume_cards" => {
                 crate::health::resume_cards();
                 Ok(())
@@ -81,6 +88,7 @@ impl Panel {
             "visual_packs": self.enabled(), "renderer_api": 1,
             "native_background_image": true,
             "privacy_report": crate::system::privacy::capability(),
+            "configuration_chime": self.enabled().then(|| json!({"schema":1,"command":"configuration_applied"})),
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
         })
     }
@@ -88,7 +96,10 @@ impl Panel {
 
 /// Replaying these retained commands could repeat an old notification or timer.
 pub fn transient_command(name: &str) -> bool {
-    matches!(name, "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake" | "visual_pack")
+    matches!(
+        name,
+        "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake" | "visual_pack" | "configuration_applied"
+    )
 }
 
 /// Native presence processing supplies timely sensor diagnostics and wakes
