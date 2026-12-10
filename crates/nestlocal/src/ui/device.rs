@@ -23,7 +23,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::prof;
 
@@ -64,6 +64,7 @@ const CONTROLS: [Controls; 2] = [
     },
 ];
 const EVIOCGRAB: libc::c_ulong = 0x4004_4590;
+const EVIOCSCLOCKID: libc::c_ulong = 0x4004_45a0;
 
 pub fn own(yes: bool) {
     let result = if yes {
@@ -930,6 +931,7 @@ impl Drop for Display {
 }
 
 pub struct Event {
+    pub at: Instant,
     pub kind: u16,
     pub code: u16,
     pub value: i32,
@@ -940,6 +942,7 @@ pub struct Input {
     button: File,
     grabbed: bool,
     controls: &'static Controls,
+    clock: libc::clockid_t,
 }
 
 fn node(name: &str) -> Result<File, String> {
@@ -973,6 +976,74 @@ fn grab(file: &File, yes: bool) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Both readers must timestamp events with the same clock before their
+/// streams can be merged. Older kernels do not support EVIOCSCLOCKID and
+/// leave a newly opened reader on CLOCK_REALTIME.
+fn input_clock(
+    mut select: impl FnMut(usize, libc::clockid_t) -> std::io::Result<()>,
+) -> Result<libc::clockid_t, String> {
+    let selected = [select(0, libc::CLOCK_MONOTONIC).is_ok(), select(1, libc::CLOCK_MONOTONIC).is_ok()];
+    if selected == [true, true] {
+        return Ok(libc::CLOCK_MONOTONIC);
+    }
+    for (index, changed) in selected.into_iter().enumerate() {
+        if changed {
+            select(index, libc::CLOCK_REALTIME).map_err(|e| format!("restore input clock: {e}"))?;
+        }
+    }
+    Ok(libc::CLOCK_REALTIME)
+}
+
+#[derive(Clone, Copy)]
+struct EventTime {
+    clock: Duration,
+    at: Instant,
+}
+
+impl EventTime {
+    fn now(clock: libc::clockid_t) -> Option<Self> {
+        let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let at = Instant::now();
+        // SAFETY: time is valid writable storage for clock_gettime.
+        if unsafe { libc::clock_gettime(clock, &mut time) } != 0 || time.tv_sec < 0 || time.tv_nsec < 0 {
+            return None;
+        }
+        Some(Self { clock: Duration::new(time.tv_sec as u64, time.tv_nsec as u32), at })
+    }
+
+    fn decode(self, raw: &[u8; 16], controls: &Controls) -> Option<Event> {
+        let seconds = i32::from_ne_bytes(raw[..4].try_into().unwrap());
+        let micros = i32::from_ne_bytes(raw[4..8].try_into().unwrap());
+        let at = if seconds >= 0 && (0..1_000_000).contains(&micros) {
+            let stamp = Duration::new(seconds as u64, micros as u32 * 1_000);
+            if stamp <= self.clock {
+                self.at.checked_sub(self.clock - stamp)
+            } else {
+                self.at.checked_add(stamp - self.clock)
+            }
+            .unwrap_or(self.at)
+        } else {
+            self.at
+        };
+        let kind = u16::from_ne_bytes([raw[8], raw[9]]);
+        let code = u16::from_ne_bytes([raw[10], raw[11]]);
+        let value = i32::from_ne_bytes([raw[12], raw[13], raw[14], raw[15]]);
+        let (code, value) = match (kind, code) {
+            (EV_REL, code) if code == controls.ring_code => (REL_DIAL, value * controls.ring_sign),
+            (EV_KEY, code) if code == controls.button_code => (KEY_ENTER, value),
+            (EV_REL | EV_KEY, _) => (code, value),
+            _ => return None,
+        };
+        Some(Event { at, kind, code, value })
+    }
+}
+
+fn ordered(mut events: Vec<Event>) -> Vec<Event> {
+    // A stable sort preserves each reader's order when timestamps tie.
+    events.sort_by_key(|event| event.at);
+    events
+}
+
 /// One input_event as the unit's 32-bit kernel lays it out.
 fn encode(kind: u16, code: u16, value: i32) -> [u8; 16] {
     let mut out = [0u8; 16];
@@ -987,7 +1058,18 @@ impl Input {
         let mut missing = Vec::new();
         for controls in &CONTROLS {
             match (node(controls.ring), node(controls.button)) {
-                (Ok(ring), Ok(button)) => return Ok(Input { ring, button, grabbed: false, controls }),
+                (Ok(ring), Ok(button)) => {
+                    let files = [&ring, &button];
+                    let clock = input_clock(|index, clock| {
+                        // SAFETY: EVIOCSCLOCKID reads the clock id from a valid pointer.
+                        if unsafe { libc::ioctl(files[index].as_raw_fd(), EVIOCSCLOCKID as _, &clock) } != 0 {
+                            Err(std::io::Error::last_os_error())
+                        } else {
+                            Ok(())
+                        }
+                    })?;
+                    return Ok(Input { ring, button, grabbed: false, controls, clock });
+                }
                 (Err(e), _) | (_, Err(e)) => missing.push(e),
             }
         }
@@ -1014,6 +1096,10 @@ impl Input {
         ];
         // SAFETY: fds is two valid pollfds.
         unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout.as_millis() as libc::c_int) };
+        let reference = EventTime::now(self.clock);
+        let fallback = Instant::now();
+        let timed = reference.is_some();
+        let reference = reference.unwrap_or(EventTime { clock: Duration::ZERO, at: fallback });
         let mut events = Vec::new();
         for file in [&mut self.ring, &mut self.button] {
             let mut buffer = [0u8; 16 * 32];
@@ -1022,22 +1108,16 @@ impl Input {
                     break;
                 }
                 for raw in buffer[..read].as_chunks::<16>().0 {
-                    let kind = u16::from_ne_bytes([raw[8], raw[9]]);
-                    let code = u16::from_ne_bytes([raw[10], raw[11]]);
-                    let value = i32::from_ne_bytes([raw[12], raw[13], raw[14], raw[15]]);
-                    let c = self.controls;
-                    match (kind, code) {
-                        (EV_REL, code) if code == c.ring_code => {
-                            events.push(Event { kind, code: REL_DIAL, value: value * c.ring_sign });
+                    if let Some(mut event) = reference.decode(raw, self.controls) {
+                        if !timed {
+                            event.at = fallback;
                         }
-                        (EV_KEY, code) if code == c.button_code => events.push(Event { kind, code: KEY_ENTER, value }),
-                        (EV_REL | EV_KEY, _) => events.push(Event { kind, code, value }),
-                        _ => {}
+                        events.push(event);
                     }
                 }
             }
         }
-        events
+        ordered(events)
     }
 
     /// A turn of the ring for nlclient, as a hand makes one: `reports`
@@ -1078,6 +1158,100 @@ impl Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn input_event(seconds: i32, micros: i32, kind: u16, code: u16, value: i32) -> [u8; 16] {
+        let mut raw = encode(kind, code, value);
+        raw[..4].copy_from_slice(&seconds.to_ne_bytes());
+        raw[4..8].copy_from_slice(&micros.to_ne_bytes());
+        raw
+    }
+
+    #[test]
+    fn input_timestamps_preserve_a_batched_hold_and_cross_device_order() {
+        let reference = EventTime { clock: Duration::from_secs(12), at: Instant::now() };
+        let decode = |raw| reference.decode(&raw, &CONTROLS[0]).unwrap();
+        // The ring reader is drained first, but its turn occurred between
+        // the button reader's press and release, 800 ms apart.
+        let events = ordered(vec![
+            decode(input_event(11, 500_000, EV_REL, REL_DIAL, -2)),
+            decode(input_event(11, 0, EV_KEY, KEY_ENTER, 1)),
+            decode(input_event(11, 800_000, EV_KEY, KEY_ENTER, 0)),
+        ]);
+        assert_eq!(
+            events.iter().map(|event| (event.kind, event.value)).collect::<Vec<_>>(),
+            [(EV_KEY, 1), (EV_REL, -2), (EV_KEY, 0)]
+        );
+        assert_eq!(events[2].at.duration_since(events[0].at), Duration::from_millis(800));
+        assert_eq!(reference.at.duration_since(events[0].at), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn input_timestamps_keep_ties_and_normalize_only_generation_codes() {
+        let reference = EventTime { clock: Duration::from_secs(12), at: Instant::now() };
+        let raw = [
+            input_event(11, 900_000, EV_KEY, KEY_POWER, 1),
+            input_event(11, 900_000, EV_KEY, KEY_POWER, 2),
+            input_event(11, 900_000, EV_KEY, KEY_POWER, 0),
+            input_event(12, 0, EV_REL, REL_X, 7),
+            input_event(12, 1, EV_KEY, 99, 1),
+        ];
+        let events = ordered(raw.iter().map(|event| reference.decode(event, &CONTROLS[1]).unwrap()).collect());
+        assert_eq!(
+            events.iter().map(|event| (event.code, event.value)).collect::<Vec<_>>(),
+            [(KEY_ENTER, 1), (KEY_ENTER, 2), (KEY_ENTER, 0), (REL_DIAL, 7), (99, 1)]
+        );
+        assert_eq!(events[4].at.duration_since(reference.at), Duration::from_micros(1));
+    }
+
+    #[test]
+    fn invalid_input_timestamps_use_the_read_time() {
+        let reference = EventTime { clock: Duration::from_secs(12), at: Instant::now() };
+        for (seconds, micros) in [(-1, 0), (12, -1), (12, 1_000_000)] {
+            let event = reference.decode(&input_event(seconds, micros, EV_KEY, KEY_ENTER, 1), &CONTROLS[0]).unwrap();
+            assert_eq!(event.at, reference.at);
+        }
+    }
+
+    #[test]
+    fn input_clocks_use_monotonic_together_or_restore_realtime() {
+        for supported in [[true, true], [true, false], [false, true], [false, false]] {
+            let mut calls = Vec::new();
+            let clock = input_clock(|index, clock| {
+                calls.push((index, clock));
+                if clock == libc::CLOCK_REALTIME || supported[index] {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::from_raw_os_error(libc::EINVAL))
+                }
+            })
+            .unwrap();
+            let mut expected = vec![(0, libc::CLOCK_MONOTONIC), (1, libc::CLOCK_MONOTONIC)];
+            if supported == [true, true] {
+                assert_eq!(clock, libc::CLOCK_MONOTONIC);
+            } else {
+                assert_eq!(clock, libc::CLOCK_REALTIME);
+                expected.extend(
+                    supported
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, supported)| *supported)
+                        .map(|(index, _)| (index, libc::CLOCK_REALTIME)),
+                );
+            }
+            assert_eq!(calls, expected);
+        }
+        assert!(
+            input_clock(|index, clock| {
+                if index == 0 && clock == libc::CLOCK_MONOTONIC {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::from_raw_os_error(libc::EINVAL))
+                }
+            })
+            .is_err(),
+            "mixed clocks must not be used when restoring fails"
+        );
+    }
 
     #[test]
     fn wake_observation_uses_actual_backlight_and_rejects_unknown_power() {

@@ -18,6 +18,7 @@
 //! Assistant, or no nlclient (Doom), it leaves everything alone.
 
 mod artmotion;
+mod button;
 mod clockformat;
 mod device;
 #[cfg(test)]
@@ -635,9 +636,8 @@ struct Runtime {
     nlclient: bool,
     /// The display is another process's (Doom, beside nlclient).
     elsewhere: bool,
-    /// When the button went down, whether its hold was taken as a long
-    /// press, and whether the display was lit then.
-    pressed: Option<(Instant, bool, bool)>,
+    /// Classifies physical event times, even when drawing delayed delivery.
+    pressed: button::Button,
     /// On nlclient's screens: whether its menu's Back was chosen as the
     /// button went down, and since when the press has waited for its dial.
     /// Pressed in nlclient's menu, as nlclient told it (true), or with Back
@@ -845,7 +845,6 @@ const RECOLOUR: Duration = motion::SLOW;
 const CLICK_EVERY: Duration = Duration::from_millis(45);
 
 /// How long the button is held for a long press.
-const LONG_PRESS: Duration = Duration::from_millis(600);
 /// Looks in a row, 200 ms apart, that find nlclient's home dial after its
 /// Settings: it was left.
 const SETTINGS_LEFT: u32 = 4;
@@ -946,7 +945,7 @@ impl Runtime {
             spent: Default::default(),
             paced: Default::default(),
             minute: Default::default(),
-            pressed: None,
+            pressed: Default::default(),
             back_chosen: None,
             back_since: None,
             native_input: now,
@@ -1033,7 +1032,7 @@ impl Runtime {
             } else if self.moving() && std::mem::take(&mut self.showed) {
                 // The cards on the move: the display's flip paces the frames.
                 0
-            } else if self.animating() || self.pressed.is_some() || self.back_since.is_some() {
+            } else if self.animating() || self.pressed.pressed() || self.back_since.is_some() {
                 8
             } else if idle {
                 250
@@ -1110,8 +1109,19 @@ impl Runtime {
             }
             if self.ui.generation() != self.generation {
                 let (generation, cards) = self.ui.snapshot();
+                let previous = self.machine.mode.clone();
+                if self.machine.targets_changed(&cards) {
+                    self.pressed.cancel();
+                    self.unlight_press();
+                    events.clear();
+                }
                 self.generation = generation;
                 self.machine.set_cards(cards, &mut effects);
+                if self.machine.mode != previous {
+                    self.pressed.cancel();
+                    self.unlight_press();
+                    events.clear();
+                }
                 self.revalidate();
                 // A notification's picture may come after it.
                 if let Some(alert) = &mut self.machine.alert {
@@ -1121,9 +1131,23 @@ impl Runtime {
             }
             // Doom plays beside nlclient: the display and input are its own.
             self.machine.set_active(self.nlclient && !self.elsewhere && !device::doom_playing(), now, &mut effects);
+            if !self.nlclient || self.elsewhere || device::doom_playing() {
+                self.pressed.cancel();
+                self.unlight_press();
+            }
             if now.duration_since(self.nest_checked) >= Duration::from_secs(1) && !self.moving() {
                 self.nest_checked = now;
                 self.refresh_nest();
+            }
+            // A queued gesture belongs to the screen it began on, not to a
+            // newly arrived native prompt or Home Assistant notification.
+            if NEST_ALERTS.load(std::sync::atomic::Ordering::Relaxed) != self.nest_alerts
+                || self.ui.alert.lock().unwrap().0 != self.alerts
+            {
+                self.pressed.cancel();
+                self.unlight_press();
+                self.machine.interrupt_edit();
+                events.clear();
             }
             let lit = device::lit();
             let before = self.machine.mode.clone();
@@ -1135,6 +1159,7 @@ impl Runtime {
                 self.settings_seen = 0;
             }
             for event in events {
+                self.advance_press(event.at, now, &mut effects);
                 let input = match (event.kind, event.code, event.value) {
                     // The ADC counts anticlockwise up: clockwise is positive here.
                     (device::EV_REL, device::REL_DIAL, value) => Input::Turn(-value),
@@ -1143,7 +1168,9 @@ impl Runtime {
                     // Whether the display was lit is taken as the button goes
                     // down: pressing it lights the display before it comes up.
                     (device::EV_KEY, device::KEY_ENTER, 1) => {
-                        self.pressed = Some((now, false, lit));
+                        if !self.pressed.begin(event.at, lit) {
+                            continue;
+                        }
                         if lit {
                             self.light_press();
                         }
@@ -1157,22 +1184,35 @@ impl Runtime {
                         }
                         continue;
                     }
-                    (device::EV_KEY, device::KEY_ENTER, 0) => match (self.unlight_press(), self.pressed.take()).1 {
-                        Some((_, false, was_lit)) => {
-                            if let Some(told) = self.back_chosen.take().filter(|_| self.machine.mode == Mode::Native) {
-                                self.back_since = Some((now, told));
+                    (device::EV_KEY, device::KEY_ENTER, 0) => {
+                        self.unlight_press();
+                        if let Some((input, was_lit)) = self.pressed.release(event.at) {
+                            if input == Input::Press {
+                                if let Some(told) =
+                                    self.back_chosen.take().filter(|_| self.machine.mode == Mode::Native)
+                                {
+                                    self.back_since = Some((now, told));
+                                }
                             }
-                            self.machine.input(Input::Press, now, was_lit, &mut effects);
-                            continue;
+                            self.machine.input(input, now, was_lit, &mut effects);
                         }
-                        _ => continue,
-                    },
+                        continue;
+                    }
                     _ => continue,
                 };
+                let target = self.machine.mode.card_slot();
                 self.machine.input(input, now, lit, &mut effects);
+                if self.machine.mode.card_slot() != target {
+                    self.pressed.cancel();
+                    self.unlight_press();
+                }
             }
+            let input_mode = self.machine.mode.clone();
+            let input_editing = self.machine.editing();
             let (alerts, alert) = self.ui.alert.lock().unwrap().clone();
             if alerts != self.alerts {
+                self.pressed.cancel();
+                self.unlight_press();
                 self.alerts = alerts;
                 if let Some(mut alert) = alert {
                     alert.art = alert.picture.as_deref().and_then(|key| self.ui.art(key));
@@ -1210,6 +1250,8 @@ impl Runtime {
             }
             let nest_alerts = NEST_ALERTS.load(std::sync::atomic::Ordering::Relaxed);
             if nest_alerts != self.nest_alerts {
+                self.pressed.cancel();
+                self.unlight_press();
                 self.nest_alerts = nest_alerts;
                 self.machine.nest_alert(now, &mut effects);
             }
@@ -1238,14 +1280,11 @@ impl Runtime {
                 self.kept_on = now;
                 device::wake_display();
             }
-            if let Some((down, false, was_lit)) = self.pressed {
-                if now.duration_since(down) >= LONG_PRESS {
-                    self.pressed = Some((down, true, was_lit));
-                    // Held: what it does shows, unlit.
-                    self.unlight_press();
-                    self.machine.input(Input::LongPress, now, was_lit, &mut effects);
-                }
+            if self.machine.mode != input_mode || input_editing && !self.machine.editing() {
+                self.pressed.cancel();
+                self.unlight_press();
             }
+            self.advance_press(now, now, &mut effects);
             if self.machine.mode != Mode::Native {
                 self.native_settings = false;
             } else if now.duration_since(self.native_input) >= Duration::from_millis(600)
@@ -1663,7 +1702,7 @@ impl Runtime {
             && self.count.is_none()
             && self.pulse.is_none()
             && self.ticker.is_none()
-            && self.pressed.is_none()
+            && !self.pressed.pressed()
             && !self.press_lit
             && self.transition == Transition::Cut
     }
@@ -1772,9 +1811,9 @@ impl Runtime {
         if modal {
             if !self.update_visible {
                 self.machine.interrupt_edit();
-                self.update_button |= self.pressed.is_some();
+                self.update_button |= self.pressed.pressed();
                 self.unlight_press();
-                self.pressed = None;
+                self.pressed.cancel();
                 self.press_lit = false;
             }
             if !events.is_empty() {
@@ -1804,9 +1843,9 @@ impl Runtime {
         if !self.update_visible {
             self.update_visible = true;
             self.update_nest_alerts = self.nest_alerts;
-            self.update_button |= self.pressed.is_some();
+            self.update_button |= self.pressed.pressed();
             self.unlight_press();
-            self.pressed = None;
+            self.pressed.cancel();
             self.press_lit = false;
             if let Some(held) = self.input_grab.update(true, self.update_button) {
                 self.input.grab(held);
@@ -1920,7 +1959,7 @@ impl Runtime {
             self.refresh_nest();
             logf!("ui: USB power connected; battery {:?}%", self.battery);
             self.black = false;
-            self.pressed = None;
+            self.pressed.cancel();
             self.press_lit = false;
             self.sender.keep_awake(6);
             if let Some(held) = self.input_grab.charge(true, self.charge_button) {
@@ -2004,6 +2043,13 @@ impl Runtime {
 
     /// The button down: what it will press lit a little, at once, before
     /// whatever it does shows.
+    fn advance_press(&mut self, at: Instant, now: Instant, out: &mut Vec<Effect>) {
+        if let Some(was_lit) = self.pressed.advance(at) {
+            self.unlight_press();
+            self.machine.input(Input::LongPress, now, was_lit, out);
+        }
+    }
+
     fn light_press(&mut self) {
         if !self.machine.owns() || matches!(self.machine.mode, Mode::Home | Mode::Glance | Mode::Native | Mode::Idle) {
             return;

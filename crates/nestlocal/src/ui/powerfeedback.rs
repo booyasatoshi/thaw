@@ -175,18 +175,18 @@ mod tests {
     fn dismissing_a_charge_screen_does_not_press_the_underlying_control() {
         use super::super::device::{Event, EV_KEY, EV_REL, KEY_ENTER, REL_DIAL};
         let mut held = false;
-        let mut events = vec![Event { kind: EV_KEY, code: KEY_ENTER, value: 1 }];
+        let mut events = vec![Event { at: Instant::now(), kind: EV_KEY, code: KEY_ENTER, value: 1 }];
         consume_input(&mut events, true, &mut held);
         assert!(events.is_empty());
         assert!(held);
-        events.push(Event { kind: EV_KEY, code: KEY_ENTER, value: 0 });
+        events.push(Event { at: Instant::now(), kind: EV_KEY, code: KEY_ENTER, value: 0 });
         consume_input(&mut events, false, &mut held);
         assert!(events.is_empty());
         assert!(!held);
-        events.push(Event { kind: EV_REL, code: REL_DIAL, value: 1 });
+        events.push(Event { at: Instant::now(), kind: EV_REL, code: REL_DIAL, value: 1 });
         consume_input(&mut events, true, &mut held);
         assert!(events.is_empty());
-        events.push(Event { kind: EV_REL, code: REL_DIAL, value: 1 });
+        events.push(Event { at: Instant::now(), kind: EV_REL, code: REL_DIAL, value: 1 });
         consume_input(&mut events, false, &mut held);
         assert_eq!(events.len(), 1, "the next gesture operates the restored screen");
     }
@@ -197,10 +197,10 @@ mod tests {
         let mut grab = Grab::default();
         assert_eq!(grab.charge(true, false), Some(true), "take input from the native screen");
         let mut held = false;
-        let mut events = vec![Event { kind: EV_KEY, code: KEY_ENTER, value: 1 }];
+        let mut events = vec![Event { at: Instant::now(), kind: EV_KEY, code: KEY_ENTER, value: 1 }];
         consume_input(&mut events, true, &mut held);
         assert_eq!(grab.charge(false, held), None, "the button's release still belongs to charging");
-        events.push(Event { kind: EV_KEY, code: KEY_ENTER, value: 0 });
+        events.push(Event { at: Instant::now(), kind: EV_KEY, code: KEY_ENTER, value: 0 });
         consume_input(&mut events, false, &mut held);
         assert!(events.is_empty());
         assert_eq!(grab.charge(false, held), Some(false), "native input resumes after the consumed release");
