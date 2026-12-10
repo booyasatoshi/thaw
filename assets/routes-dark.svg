@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 400" width="820" height="400" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
-<title>unfr0zen cuts the thermostat off Nest's cloud and connects it to Home Assistant over MQTT, Matter or Zigbee</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 460" width="820" height="460" role="img" aria-labelledby="title description" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<title id="title">Thaw: local routes and optional Plumage controller cards</title>
+<desc id="description">Configured local MQTT, Matter or Zigbee routes; optional external temperature and optional Nest cloud blocking. Plumage adds Home Assistant controller cards over MQTT and is not required for basic thermostat control. Thread and Zigbee share one radio.</desc>
+<metadata>Adapted 2026-12-10 for Thaw and Plumage from unfr0zen diagrams by will-tm and contributors. GPL-3.0. Original: https://github.com/unfr0zen/unfr0zen/blob/80233e5984b612ff9b1121fb8623a0a17c2777e5/assets/routes-dark.svg</metadata>
 <defs>
 <marker id="a-wire" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#656c76"/></marker>
 <marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker>
@@ -80,34 +82,37 @@
 <line x1="208.6" y1="251.4" x2="217.7" y2="259.3" stroke="#484f58" stroke-width="2.4" stroke-linecap="round"/>
 <line x1="205.2" y1="255.2" x2="213.6" y2="263.6" stroke="#484f58" stroke-width="2.4" stroke-linecap="round"/>
 <text x="150" y="214" font-size="56" font-weight="300" fill="#f0f6fc" text-anchor="middle">20<tspan font-size="22" dy="-26">5</tspan></text>
-<text x="150" y="244" font-size="14" fill="#9198a1" text-anchor="middle">nestlocal</text>
-<path d="M272 160.0C306.0 160.0 306.0 40.0 332 40.0" fill="none" stroke="#f85149" stroke-width="1.8" stroke-dasharray="3 4"/>
-<circle cx="336" cy="40.0" r="4" fill="none" stroke="#f85149" stroke-width="1.8"/>
+<text x="150" y="244" font-size="14" fill="#9198a1" text-anchor="middle">Thaw</text>
+<path d="M272 160C306 160 306 40 332 40" fill="none" stroke="#f85149" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="3 4"/>
+<circle cx="336" cy="40" r="4" fill="none" stroke="#f85149" stroke-width="1.8"/>
 <circle cx="310.3" cy="78.8" r="10" fill="#0d1117" stroke="#f85149" stroke-width="1.8"/>
-<path d="M306.3 74.8l8 8m0-8l-8 8" stroke="#f85149" stroke-width="1.8"/>
-<line x1="350" y1="39.0" x2="414" y2="39.0" stroke="#9198a1" stroke-width="2"/>
-<text x="352" y="40.0" font-size="22" font-weight="600" fill="#9198a1" dominant-baseline="central">Cloud</text>
-<text x="500" y="30.0" font-size="13.5" font-weight="600" fill="#f85149" dominant-baseline="central">Disconnected</text>
-<text x="500" y="50.0" font-size="13.5" fill="#9198a1" dominant-baseline="central">nestlocal, on the thermostat, takes its place</text>
-<line x1="340" y1="80.0" x2="810" y2="80.0" stroke="#3d444d"/>
-<path d="M272 180.0C306.0 180.0 306.0 120.0 332 120.0" fill="none" stroke="#656c76" stroke-width="1.8" marker-start="url(#a-wire)" marker-end="url(#a-wire)"/>
-<text x="352" y="120.0" font-size="22" font-weight="600" fill="#e6edf3" dominant-baseline="central">MQTT</text>
-<text x="500" y="110.0" font-size="13.5" font-weight="600" fill="#e6edf3" dominant-baseline="central">Wi-Fi, to your MQTT broker</text>
-<text x="500" y="130.0" font-size="13.5" fill="#9198a1" dominant-baseline="central">Home Assistant discovers the thermostat</text>
-<line x1="340" y1="160.0" x2="810" y2="160.0" stroke="#3d444d"/>
-<path d="M272 200.0C306.0 200.0 306.0 200.0 332 200.0" fill="none" stroke="#656c76" stroke-width="1.8" marker-start="url(#a-wire)" marker-end="url(#a-wire)"/>
-<text x="352" y="200.0" font-size="22" font-weight="600" fill="#e6edf3" dominant-baseline="central">Matter</text>
-<text x="500" y="190.0" font-size="13.5" font-weight="600" fill="#e6edf3" dominant-baseline="central">Wi-Fi or Thread, to a Matter controller</text>
-<text x="500" y="210.0" font-size="13.5" fill="#9198a1" dominant-baseline="central">Home Assistant, Apple Home, Google Home</text>
-<line x1="340" y1="240.0" x2="810" y2="240.0" stroke="#3d444d"/>
-<path d="M272 220.0C306.0 220.0 306.0 280.0 332 280.0" fill="none" stroke="#656c76" stroke-width="1.8" marker-start="url(#a-wire)" marker-end="url(#a-wire)"/>
-<text x="352" y="280.0" font-size="22" font-weight="600" fill="#e6edf3" dominant-baseline="central">Zigbee</text>
-<text x="500" y="270.0" font-size="13.5" font-weight="600" fill="#e6edf3" dominant-baseline="central">The thermostat&#x27;s own radio, to a coordinator</text>
-<text x="500" y="290.0" font-size="13.5" fill="#9198a1" dominant-baseline="central">Zigbee2MQTT or ZHA, no Wi-Fi needed</text>
-<line x1="340" y1="320.0" x2="810" y2="320.0" stroke="#3d444d"/>
-<path d="M334 360.0C306.0 360.0 306.0 240.0 272 240.0" fill="none" stroke="#3fb950" stroke-width="1.8" marker-end="url(#a-green)"/>
-<circle cx="336" cy="360.0" r="4" fill="#3fb950"/>
-<text x="352" y="360.0" font-size="22" font-weight="600" fill="#e6edf3" dominant-baseline="central">Temperature</text>
-<text x="500" y="350.0" font-size="13.5" font-weight="600" fill="#3fb950" dominant-baseline="central">Any thermometer in Home Assistant</text>
-<text x="500" y="370.0" font-size="13.5" fill="#9198a1" dominant-baseline="central">regulates the heating in place of its sensor</text>
+<path d="M306.3 74.8l8 8m0-8l-8 8" fill="none" stroke="#f85149" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="352" y="40" font-size="20" font-weight="600" fill="#9198a1" text-anchor="start" dominant-baseline="central">Nest cloud</text>
+<text x="500" y="30" font-size="13.5" font-weight="600" fill="#f85149" text-anchor="start" dominant-baseline="central">Block only if configured</text>
+<text x="500" y="50" font-size="13.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">--block-cloud blocks Nest / Google hosts</text>
+<path d="M272 180C306 180 306 120 332 120" fill="none" stroke="#656c76" stroke-width="1.8" stroke-linejoin="round" marker-start="url(#a-wire)" marker-end="url(#a-wire)"/>
+<text x="352" y="120" font-size="22" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">MQTT</text>
+<text x="500" y="110" font-size="13.5" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">MQTT broker + Home Assistant</text>
+<text x="500" y="130" font-size="13.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Optional Plumage: cards, actions, visual packs</text>
+<path d="M272 200C306 200 306 200 332 200" fill="none" stroke="#656c76" stroke-width="1.8" stroke-linejoin="round" marker-start="url(#a-wire)" marker-end="url(#a-wire)"/>
+<text x="352" y="200" font-size="22" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">Matter</text>
+<text x="500" y="190" font-size="13.5" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">Wi-Fi or Thread, to a Matter controller</text>
+<text x="500" y="210" font-size="13.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Home Assistant, Apple Home, Google Home</text>
+<path d="M272 220C306 220 306 280 332 280" fill="none" stroke="#656c76" stroke-width="1.8" stroke-linejoin="round" marker-start="url(#a-wire)" marker-end="url(#a-wire)"/>
+<text x="352" y="280" font-size="22" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">Zigbee</text>
+<text x="500" y="270" font-size="13.5" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">Own radio, to a Zigbee coordinator</text>
+<text x="500" y="290" font-size="13.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Zigbee2MQTT or ZHA; no Wi-Fi needed</text>
+<path d="M340 80H810" fill="none" stroke="#3d444d" stroke-width="1" stroke-linejoin="round"/>
+<path d="M340 160H810" fill="none" stroke="#3d444d" stroke-width="1" stroke-linejoin="round"/>
+<path d="M340 240H810" fill="none" stroke="#3d444d" stroke-width="1" stroke-linejoin="round"/>
+<path d="M340 320H810" fill="none" stroke="#3d444d" stroke-width="1" stroke-linejoin="round"/>
+<path d="M334 360C306 360 306 240 272 240" fill="none" stroke="#3fb950" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a-green)"/>
+<circle cx="336" cy="360" r="4" fill="#3fb950"/>
+<text x="352" y="360" font-size="20" font-weight="600" fill="#e6edf3" text-anchor="start" dominant-baseline="central">External temp</text>
+<text x="500" y="350" font-size="13.5" font-weight="600" fill="#3fb950" text-anchor="start" dominant-baseline="central">Optional external thermometer</text>
+<text x="500" y="370" font-size="13.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Readings over MQTT, Matter or Zigbee</text>
+<text x="150" y="344" font-size="12.5" font-weight="400" fill="#9198a1" text-anchor="middle" dominant-baseline="central">Native thermostat retained</text>
+<text x="32" y="410" font-size="12.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Configure supported routes. Thread and Zigbee are mutually exclusive.</text>
+<text x="32" y="430" font-size="12.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Plumage is optional; basic thermostat control does not require it.</text>
+<text x="32" y="451" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="start" dominant-baseline="central">Adapted from upstream unfr0zen diagrams · GPL-3.0</text>
 </svg>

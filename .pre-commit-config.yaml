@@ -10,7 +10,7 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-        exclude: ^(crates/nestlocal/src/ui/icons\.deflate|assets/brand/thaw-master\.png)$
+        exclude: ^(crates/nestlocal/src/ui/icons\.deflate|assets/brand/thaw-master\.png|assets/brand/thaw-wordmark-transparent\.png)$
       - id: check-case-conflict
       - id: check-executables-have-shebangs
       - id: check-json
