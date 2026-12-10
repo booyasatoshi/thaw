@@ -45,8 +45,8 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>unfr0zen</string>
-    <key>CFBundleDisplayName</key><string>unfr0zen</string>
+    <key>CFBundleName</key><string>Thaw</string>
+    <key>CFBundleDisplayName</key><string>Thaw</string>
     <key>CFBundleIdentifier</key><string>dev.unfr0zen.gui</string>
     <key>CFBundleExecutable</key><string>unfr0zen</string>
     <key>CFBundleIconFile</key><string>unfr0zen</string>

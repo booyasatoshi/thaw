@@ -48,7 +48,7 @@ pub fn install() {
         .expect("winit creates the application menu before the app");
     for item in menu.itemArray() {
         let action = if item.action() == Some(sel!(orderFrontStandardAboutPanel:)) {
-            item.setTitle(&NSString::from_str(&crate::tr!("about.native_title", app = "unfr0zen")));
+            item.setTitle(&NSString::from_str(&crate::tr!("about.native_title", app = crate::NAME)));
             sel!(showAbout:)
         } else if item.action() == Some(sel!(terminate:)) {
             sel!(quit:)
@@ -65,7 +65,7 @@ pub fn install() {
 }
 
 fn options(icon: &NSImage) -> Retained<NSDictionary<NSString, AnyObject>> {
-    let name = NSString::from_str("unfr0zen");
+    let name = NSString::from_str(crate::NAME);
     let version = NSString::from_str(crate::BUILD_VERSION);
     let credits = NSAttributedString::from_nsstring(ns_string!(""));
     // These exported keys describe NSString, NSImage and NSAttributedString
@@ -99,7 +99,7 @@ mod tests {
         assert!(icon.size().width > 0.0 && icon.size().height > 0.0);
         let panel = options(&icon);
         let name = panel.objectForKey(ns_string!("ApplicationName")).unwrap();
-        assert_eq!(name.downcast_ref::<NSString>().unwrap().to_string(), "unfr0zen");
+        assert_eq!(name.downcast_ref::<NSString>().unwrap().to_string(), crate::NAME);
         let version = panel.objectForKey(ns_string!("ApplicationVersion")).unwrap();
         assert_eq!(version.downcast_ref::<NSString>().unwrap().to_string(), crate::BUILD_VERSION);
         let image = panel.objectForKey(ns_string!("ApplicationIcon")).unwrap();

@@ -1,4 +1,4 @@
-//! unfr0zen desktop: a workbench over the same recovery flow the terminal
+//! Thaw desktop: a workbench over the same recovery flow the terminal
 //! runs (unfr0zen-host). The sidebar picks a page: the setup form, the NAND
 //! backups folder, the unit on USB, the run's log, and the advanced
 //! commands. One task runs at a time, on a background thread; the status
@@ -78,7 +78,7 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     if std::env::args().skip(1).any(|arg| arg == "--version" || arg == "-V") {
-        println!("unfr0zen {BUILD_VERSION}");
+        println!("{NAME} {BUILD_VERSION}");
         return Ok(());
     }
     unfr0zen_host::init_logging(BUILD_VERSION);
@@ -94,7 +94,7 @@ fn main() -> eframe::Result<()> {
     };
     let instance = single_instance::SingleInstance::new(&name).ok();
     if instance.as_ref().is_some_and(|i| !i.is_single()) {
-        eprintln!("unfr0zen is already running.");
+        eprintln!("{NAME} is already running.");
         return Ok(());
     }
     if let Err(error) = unfr0zen_host::common::usb::init_hid() {
@@ -106,7 +106,7 @@ fn main() -> eframe::Result<()> {
         .with_resizable(false)
         // eframe also names the macOS app menu after the title, so there it
         // stays the app's name; the sidebar shows the version on every platform.
-        .with_title(if cfg!(target_os = "macos") { "unfr0zen" } else { BUILD_VERSION })
+        .with_title(NAME)
         // The Wayland app_id / X11 WM class: how the compositor maps the window
         // to the installed .desktop entry for its taskbar/dock icon.
         .with_app_id("dev.unfr0zen.gui")
@@ -133,7 +133,7 @@ fn main() -> eframe::Result<()> {
     prefer_dx12(&mut options);
     let restart = Arc::new(AtomicBool::new(false));
     let result = eframe::run_native(
-        "unfr0zen",
+        NAME,
         options,
         Box::new({
             let restart = restart.clone();
@@ -1057,7 +1057,7 @@ fn backup_folder(out: &Path) -> Result<(), String> {
     dir.map_or(Ok(()), |dir| std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display())))
 }
 
-// The diamond3 boot logo's icy blue: the accent of every primary button.
+// An icy blue accent for every primary button.
 const LOGO_BLUE: egui::Color32 = egui::Color32::from_rgb(0x81, 0xce, 0xfa);
 pub(crate) const ACCENT: egui::Color32 = LOGO_BLUE;
 /// Text on the accent fill.
@@ -1208,7 +1208,7 @@ impl App {
                 if cfg!(target_os = "macos") {
                     ui.add_space(TRAFFIC_LIGHTS);
                 }
-                // The name, with the zero in the accent and a glint now and then.
+                // The name, with its initial in the accent and a glint now and then.
                 let font = display(16.0);
                 let time = ui.input(|input| input.time);
                 // One section per letter whatever the colours: sections are
@@ -1223,7 +1223,7 @@ impl App {
                         format: egui::TextFormat::simple(font.clone(), name_color(index, time)),
                     })
                     .collect();
-                slashed_zero_label(ui, name, NAME_ZERO, font.size, name_color(NAME_ZERO, time));
+                ui.label(name);
                 ui.ctx().request_repaint_after(glint_wait(time));
                 ui.label(egui::RichText::new("›").color(DIM));
                 ui.label(egui::RichText::new(self.page.title()).font(medium(13.5)));
@@ -2542,9 +2542,9 @@ pub(crate) fn section_after(ui: &mut egui::Ui, name: &str, space: f32) {
     ui.add_space(4.0);
 }
 
-const NAME: &str = "unfr0zen";
-/// The byte index of the name's zero, drawn slashed.
-const NAME_ZERO: usize = 4;
+const NAME: &str = "Thaw";
+/// The initial carries the logo's blue accent.
+const NAME_ACCENT: usize = 0;
 /// Seconds from launch to the name's first glint.
 const GLINT_FIRST: f64 = 0.5;
 /// Seconds between the starts of the name's glints.
@@ -2572,7 +2572,7 @@ fn glint_phase(time: f64) -> f64 {
 /// The colour at `time` of the name's letter at `index`: white under the
 /// glint, which enters and leaves past the ends so no letter jumps.
 fn name_color(index: usize, time: f64) -> egui::Color32 {
-    let rest = if index == NAME_ZERO { ACCENT } else { MUTED };
+    let rest = if index == NAME_ACCENT { ACCENT } else { MUTED };
     let phase = glint_phase(time);
     if phase < 0.0 {
         return rest;
@@ -2609,27 +2609,8 @@ pub(crate) fn name_heading(ui: &mut egui::Ui, text: &str) {
         format: egui::TextFormat::simple(font.clone(), ui.visuals().strong_text_color()),
     }))
     .collect();
-    let zero = text[..start + NAME_ZERO].chars().count();
-    slashed_zero_label(ui, job, zero, font.size, name_color(NAME_ZERO, time));
+    ui.label(job);
     ui.ctx().request_repaint_after(glint_wait(time));
-}
-
-/// Lays out `job` and draws it with a slash through the zero at character
-/// `zero`, the name's look: no bundled font has a slashed zero to select.
-fn slashed_zero_label(ui: &mut egui::Ui, job: egui::text::LayoutJob, zero: usize, size: f32, color: egui::Color32) {
-    let galley = ui.painter().layout_job(job);
-    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-    let glyph = galley.rows.iter().flat_map(|row| row.glyphs.iter().map(move |glyph| (row.pos, glyph))).nth(zero);
-    ui.painter().galley(rect.min, galley.clone(), color);
-    if let Some((row, glyph)) = glyph {
-        let ink = egui::Rect::from_min_size(
-            rect.min + row.to_vec2() + glyph.pos.to_vec2() + glyph.uv_rect.offset,
-            glyph.uv_rect.size,
-        );
-        let stroke = egui::Stroke::new(size * 0.06, color);
-        ui.painter()
-            .line_segment([ink.lerp_inside(egui::vec2(0.3, 0.78)), ink.lerp_inside(egui::vec2(0.7, 0.22))], stroke);
-    }
 }
 
 /// How long the name can go without a repaint: until the next glint, then
@@ -3816,18 +3797,18 @@ mod tests {
     }
 
     #[test]
-    fn the_title_bar_names_the_app_with_its_zero_in_the_accent() {
+    fn the_title_bar_names_thaw_with_its_initial_in_the_accent() {
         let output = render(&mut App::default(), WINDOW);
         let name = output
             .shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::epaint::Shape::Text(t) if t.galley.job.text == "unfr0zen" => Some(t.galley.clone()),
+                egui::epaint::Shape::Text(t) if t.galley.job.text == NAME => Some(t.galley.clone()),
                 _ => None,
             })
             .expect("the name is drawn");
         let colors: Vec<_> = name.job.sections.iter().map(|section| section.format.color).collect();
-        assert_eq!(colors, [MUTED, MUTED, MUTED, MUTED, ACCENT, MUTED, MUTED, MUTED]);
+        assert_eq!(colors, [ACCENT, MUTED, MUTED, MUTED]);
     }
 
     #[test]
@@ -3899,7 +3880,7 @@ mod tests {
         let order =
             |text: &str| shown.iter().position(|t| t == text).unwrap_or_else(|| panic!("{text} is drawn: {shown:?}"));
         assert!(order("Logs") < order("About") && order("About") < order("ADVANCED"), "{shown:?}");
-        assert!(!shown.iter().any(|t| t == "i" || t == "About unfr0zen"), "no info button, no dialog: {shown:?}");
+        assert!(!shown.iter().any(|t| t == "i" || t == "About Thaw"), "no info button, no dialog: {shown:?}");
         let version = output
             .shapes
             .iter()
@@ -3922,10 +3903,10 @@ mod tests {
         assert_eq!(app.page, Page::About);
         let shown = texts(&frame(&mut app, Vec::new()));
         for text in [
-            "About unfr0zen",
+            "About Thaw",
             "Licenses",
             "unfr0zen (GPLv3)",
-            "https://github.com/unfr0zen",
+            "https://github.com/booyasatoshi/thaw",
             "Credits",
             "BusyBox —",
             "the BusyBox project",
@@ -4029,7 +4010,7 @@ mod tests {
     fn a_glint_comes_soon_after_launch_then_each_period_left_to_right() {
         let start = GLINT_FIRST;
         let next = GLINT_FIRST + GLINT_PERIOD;
-        let rest = |index| if index == 4 { ACCENT } else { MUTED };
+        let rest = |index| if index == NAME_ACCENT { ACCENT } else { MUTED };
         let brightest = |time: f64| (0..NAME.len()).max_by_key(|&index| name_color(index, time).r()).unwrap();
         for time in [0.0, start - 0.01, start + GLINT_CROSSING + 0.01, next - 0.01] {
             assert!((0..NAME.len()).all(|index| name_color(index, time) == rest(index)), "at rest at {time}");
@@ -4042,8 +4023,8 @@ mod tests {
             "white at its centre"
         );
         assert_eq!(
-            name_color(4, next + GLINT_CROSSING * 0.5),
-            name_color(4, start + GLINT_CROSSING * 0.5),
+            name_color(NAME.len() - 1, next + GLINT_CROSSING * 0.5),
+            name_color(NAME.len() - 1, start + GLINT_CROSSING * 0.5),
             "again each period"
         );
         assert_eq!(glint_wait(0.0), Duration::from_secs_f64(GLINT_FIRST), "no repaints before the first");

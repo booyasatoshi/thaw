@@ -4,9 +4,10 @@ use eframe::egui;
 // build time by build.rs from `cargo metadata`, so it tracks `Cargo.lock`.
 include!(concat!(env!("OUT_DIR"), "/third_party.rs"));
 
-const PROJECT: &str = "https://github.com/unfr0zen";
-fn licenses() -> [&'static str; 5] {
+const PROJECT: &str = "https://github.com/booyasatoshi/thaw";
+fn licenses() -> [&'static str; 6] {
     [
+        "Thaw (GPLv3)",
         "unfr0zen (GPLv3)",
         "BusyBox (GPLv2)",
         crate::tr!("about.license.uboot"),
@@ -15,10 +16,11 @@ fn licenses() -> [&'static str; 5] {
     ]
 }
 
-/// The projects and research unfr0zen is built on, each as "what — authors":
+/// The projects and research Thaw is built on, each as "what — authors":
 /// the description, then the authors whose names carry the links.
-fn credits() -> [(&'static str, &'static [(&'static str, &'static str)]); 9] {
+fn credits() -> [(&'static str, &'static [(&'static str, &'static str)]); 10] {
     [
+        ("Upstream unfr0zen —", &[("unfr0zen", "https://github.com/unfr0zen/unfr0zen")]),
         ("U-Boot (i.MX) —", &[("NXP", "https://github.com/nxp-imx/uboot-imx")]),
         ("BusyBox —", &[("the BusyBox project", "https://busybox.net")]),
         ("rs-matter —", &[("Project CHIP", "https://github.com/project-chip/rs-matter")]),

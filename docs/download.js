@@ -1,82 +1,56 @@
-// Repository the release workflow publishes to.
-const REPO = "unfr0zen/unfr0zen";
-const RELEASES = `https://github.com/${REPO}/releases/latest`;
+// Thaw currently publishes signed Gen3 firmware, not desktop installers.
+const REPO = "booyasatoshi/thaw";
 
-const LABELS = {
-  "macos-universal": "↓ macOS (Universal)",
-  "macos-arm64": "↓ macOS (Apple Silicon)",
-  "macos-x86_64": "↓ macOS (Intel)",
-  "windows-x86_64": "↓ Windows (x86_64)",
-  "windows-arm64": "↓ Windows (arm64)",
-  "linux-x86_64": "↓ Linux (x86_64)",
-  "linux-arm64": "↓ Linux (arm64)",
-  "linux-riscv64": "↓ Linux (riscv64)",
-};
+const FILES = [
+  [/^unfr0zen-diamond3-v[^/]+\.ota$/, "Download Gen3 OTA"],
+  [/^unfr0zen-ota-diamond3-v[^/]+\.tgz$/, "Download signed setup bundle"],
+  [/^SHA256SUMS$/, "Checksums"],
+  [/^thaw-release\.pub$/, "Release public key"],
+  [/^thaw-v[^/]+-build-provenance\.json$/, "Build provenance"],
+];
 
-function detectOs() {
-  const p = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent).toLowerCase();
-  if (p.includes("mac")) return "macos";
-  if (p.includes("win")) return "windows";
-  return "linux";
-}
-
-function select(os) {
-  for (const t of document.querySelectorAll(".tab")) {
-    const on = t.dataset.os === os;
-    t.classList.toggle("active", on);
-    t.setAttribute("aria-selected", on);
-  }
-  for (const p of document.querySelectorAll(".panel")) {
-    p.classList.toggle("active", p.id === `panel-${os}`);
-  }
-}
-
-function fillButtons(assets) {
-  for (const box of document.querySelectorAll("[data-files]")) {
-    box.replaceChildren();
-    for (const platform of box.dataset.files.split(" ")) {
-      // The GUI build only; the CLI's assets are named unfr0zen-cli-*.
-      const asset = assets.find((a) => a.name.startsWith(`unfr0zen-${platform}-`));
-      const a = document.createElement("a");
-      a.className = "btn btn-primary";
-      a.textContent = LABELS[platform];
-      a.href = asset ? asset.browser_download_url : RELEASES;
-      box.append(a);
-    }
+function fillDownloads(box, assets) {
+  box.replaceChildren();
+  for (const [pattern, label] of FILES) {
+    const asset = assets.find((candidate) => pattern.test(candidate.name));
+    if (!asset) continue;
+    const link = document.createElement("a");
+    link.className = "btn btn-dark";
+    link.textContent = label;
+    link.href = asset.browser_download_url;
+    box.append(link);
   }
 }
 
 async function loadRelease() {
-  fillButtons([]);
+  const box = document.getElementById("release-files");
+  if (!box) return;
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);
-    if (!res.ok) return;
-    const release = await res.json();
+    const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);
+    if (!response.ok) return;
+    const release = await response.json();
     document.getElementById("version").textContent =
       `${release.tag_name} · ${new Date(release.published_at).toLocaleDateString()}`;
-    fillButtons(release.assets);
+    fillDownloads(box, release.assets);
   } catch {
-    // Buttons already point at the releases page.
+    // The static link remains usable when the API cannot be reached.
+    document.getElementById("version").textContent = "Browse the latest published release";
   }
 }
 
 function addCopyButtons() {
   for (const pre of document.querySelectorAll("pre")) {
-    const b = document.createElement("button");
-    b.className = "copy";
-    b.textContent = "copy";
-    b.addEventListener("click", async () => {
+    const button = document.createElement("button");
+    button.className = "copy";
+    button.textContent = "copy";
+    button.addEventListener("click", async () => {
       await navigator.clipboard.writeText(pre.querySelector("code").textContent);
-      b.textContent = "copied";
-      setTimeout(() => (b.textContent = "copy"), 1500);
+      button.textContent = "copied";
+      setTimeout(() => (button.textContent = "copy"), 1500);
     });
-    pre.append(b);
+    pre.append(button);
   }
 }
 
-for (const t of document.querySelectorAll(".tab")) {
-  t.addEventListener("click", () => select(t.dataset.os));
-}
-select(detectOs());
 addCopyButtons();
 loadRelease();

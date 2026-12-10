@@ -3,33 +3,27 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Protocols · unfr0zen</title>
+    <title>Protocols · Thaw</title>
     <meta name="description" content="nestlocal's MQTT topics and payloads, Zigbee endpoints and clusters, and Matter endpoints: everything needed to write your own integration for a Nest Learning Thermostat set up with unfr0zen.">
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-    <link rel="icon" type="image/png" href="/assets/logo.png" sizes="256x256">
-    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+    <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" type="image/png" href="../assets/logo.png" sizes="256x256">
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
     <link rel="preconnect" href="https://rsms.me">
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
-    <link rel="preload" href="/assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/style.css">
-    <script async src="https://analytics.unfr0zen.com/js/pa-abmtJ6LBGT69nUpVKESXi.js"></script>
-    <script>
-      window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-      plausible.init({ endpoint: "https://analytics.unfr0zen.com/api/event" })
-    </script>
+    <link rel="preload" href="../assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header>
     <div class="wrap">
-        <a href="/" class="brand" aria-label="unfr0zen home"><img src="/assets/logo.png" alt="" width="30" height="30"><span>unfr<span class="zero">0</span>zen</span></a>
+        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
         <nav>
-            <a href="/install/">Install</a>
-            <a href="/integrations/">Integrations</a>
-            <a href="/protocols/" class="active" aria-current="page">Protocols</a>
-            <a href="https://github.com/unfr0zen" class="icon" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
-            <a href="https://discord.gg/fBqjAFARYg" class="icon" target="_blank" rel="noopener" aria-label="Discord" title="Discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
+            <a href="../install/">Install</a>
+            <a href="../integrations/">Integrations</a>
+            <a href="../protocols/" class="active" aria-current="page">Protocols</a>
+            <a href="https://github.com/booyasatoshi/thaw" class="icon" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
         </nav>
-        <a href="/download/" class="btn btn-dark btn-small">Download</a>
+        <a href="../download/" class="btn btn-dark btn-small">Download</a>
     </div>
 </header>
 
@@ -47,7 +41,7 @@
                 <li><a href="#zigbee-endpoints">Zigbee endpoints</a></li>
                 <li><a href="#matter">Matter</a></li>
             </ul>
-            <p class="lede">What nestlocal, the service unfr0zen installs on the thermostat, speaks on MQTT, Zigbee and Matter: enough to write an integration for any home automation system. To set the integrations up with Home Assistant, see <a href="/integrations/">Integrations</a>.</p>
+            <p class="lede">What nestlocal, the service Thaw installs on the thermostat, speaks on MQTT, Zigbee and Matter: enough to write an integration for any home automation system. To set the integrations up with Home Assistant, see <a href="../integrations/">Integrations</a>.</p>
             <p>All three protocols read the same state and run the same commands, though <code>raw/</code>, <code>eco_mode</code>, <code>fan_timer_end</code>, <code>rssi</code>, <code>local_ip</code>, <code>mqtt_reconnects</code>, <code>mqtt_last_disconnect</code>, <code>wakes</code>, <code>hot_water_boiling_state</code>, <code>heatpump_ready</code> and <code>heatpump_setback_active</code> are MQTT's alone, and Matter takes neither the weather nor the time. A command changes the unit's settings; the state then shows what the unit did, not what was asked. A setpoint the unit adjusts or refuses comes back as the unit has it.</p>
 
             <h2 id="conventions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Conventions</h2>
@@ -94,7 +88,7 @@
                         <tr><td data-label="Topic"><code>set/&lt;command&gt;</code></td><td data-label="Direction">in</td><td data-label="Payload">A command: <a href="#mqtt-commands">MQTT commands</a>.</td></tr>
                         <tr><td data-label="Topic"><code>update</code></td><td data-label="Direction">out, retained</td><td data-label="Payload">Thaw's versions, as Home Assistant's update entity reads them: <code>installed_version</code>, <code>latest_version</code> (the last release a check found, kept across restarts; null until one has answered; the installed version when that is a later build), <code>release_url</code>, <code>in_progress</code> and <code>update_percentage</code> (measured download percentage; null outside that phase).</td></tr>
                         <tr><td data-label="Topic"><code>update/progress</code></td><td data-label="Direction">out, retained</td><td data-label="Payload">Firmware phases, real <code>bytes_received</code>/<code>total_bytes</code>, <code>download_percent</code>, <code>target_version</code> and bounded <code>detail</code>. Unix-second <code>updated_at</code> marks actual progress; <code>reported_at</code> marks publication/heartbeat and <code>started_at</code> the attempt. Verification, installation and restart have no guessed overall percentage. See <a href="../update-progress.md">update progress</a> for restart and historical-report handling.</td></tr>
-                        <tr><td data-label="Topic"><code>set/update</code></td><td data-label="Direction">in</td><td data-label="Payload"><code>install</code>: install the latest release, on a 3rd generation unit; or an <code>http://</code> or <code>https://</code> URL: install the bundle there, for a unit that can't reach GitHub. Either way the unit checks the bundle against its manifest and unfr0zen's release key, refuses a version older than the one it runs, installs it, and restarts.</td></tr>
+                        <tr><td data-label="Topic"><code>set/update</code></td><td data-label="Direction">in</td><td data-label="Payload"><code>install</code>: install the latest release, on a 3rd generation unit; or an <code>http://</code> or <code>https://</code> URL: install the bundle there, for a unit that can't reach GitHub. Either way the unit checks the bundle against its manifest and Thaw's enrolled release key, refuses a version older than the one it runs, installs it, and restarts.</td></tr>
                         <tr><td data-label="Topic"><code>set/theme</code></td><td data-label="Direction">in</td><td data-label="Payload">With home screen themes installed: the theme to show, by its id or its label as <code>themes</code> lists them (<code>stock</code> for the stock dial). It is shown as if picked in Settings → Themes, and kept across restarts; the display then lights, as for any command, already showing it.</td></tr>
                         <tr><td data-label="Topic"><code>set/theme_install</code></td><td data-label="Direction">in, QoS 1, not retained</td><td data-label="Payload">Theme deployment operations, see <a href="#mqtt-theme-install">Theme deployment</a>.</td></tr>
                         <tr><td data-label="Topic"><code>theme_install/status</code></td><td data-label="Direction">out, QoS 1, not retained</td><td data-label="Payload">Acknowledgement or error for a theme deployment job.</td></tr>
@@ -149,7 +143,7 @@ mosquitto_pub -h broker.lan -t 'nestlocal/&lt;serial&gt;/set/target' -m 21.5</co
                 </table>
             </div>
             <p>Write each request to attribute 1 and read attribute 2 for its reply. Attribute 0 reports protocol version 1. A duplicate push with identical bytes is acknowledged without appending twice. Poll until ready, then read each response page in order. Retry lost frames using the same token, and retry interrupted operations using the same installer job. One RPC may be pending per Zigbee connection or Matter controller; the unit uses a single installer across all transports. A JSON request is limited to 24 KiB and a response to 65,535 bytes. The installer remains responsible for signatures, package size, offsets and commit.</p>
-            <p>On Zigbee, use endpoint 1, manufacturer cluster <code>0xFC04</code> (Nest Labs code <code>0x10D6</code>), octet string attributes 1 and 2 (requests up to 73 bytes, replies up to 72). A full request leaves no room in a secured APS frame for the source route a coordinator adds to reach a thermostat behind other routers; unfr0zen's clients send 57-byte requests (49 bytes of payload), which reach it through up to 7 routers. On Matter, use endpoint 50 over an authenticated fabric: write requests to octet string attribute 1 of vendor cluster <code>0xFFF1FC01</code>, or to the octet string (attribute <code>0x0019</code>) of CHIP's Unit Testing cluster <code>0xFFF1FC05</code> beside it; read replies from attribute 2 of the vendor cluster. Each is up to 768 bytes. Both are offered only with theme support enabled.</p>
+            <p>On Zigbee, use endpoint 1, manufacturer cluster <code>0xFC04</code> (Nest Labs code <code>0x10D6</code>), octet string attributes 1 and 2 (requests up to 73 bytes, replies up to 72). A full request leaves no room in a secured APS frame for the source route a coordinator adds to reach a thermostat behind other routers; Thaw's clients send 57-byte requests (49 bytes of payload), which reach it through up to 7 routers. On Matter, use endpoint 50 over an authenticated fabric: write requests to octet string attribute 1 of vendor cluster <code>0xFFF1FC01</code>, or to the octet string (attribute <code>0x0019</code>) of CHIP's Unit Testing cluster <code>0xFFF1FC05</code> beside it; read replies from attribute 2 of the vendor cluster. Each is up to 768 bytes. Both are offered only with theme support enabled.</p>
             <p>Zigbee2MQTT clients send <code>{"theme_install":{...}}</code> to the device’s <code>/set</code> topic. Include a new <code>request_id</code> for each send; the converter returns it in <code>theme_install_status</code> so clients can distinguish cached replies for the same job from a new reply. Inventory is returned as <code>theme_install_inventory</code>.</p>
             <h3>Home Assistant discovery</h3>
             <p>nestlocal publishes retained discovery configs to <code>homeassistant/&lt;component&gt;/nestlocal_&lt;serial in lowercase&gt;/&lt;key&gt;/config</code> on each connection, again when a config changes (equipment, firmware version, °C/°F) and whenever <code>online</code> arrives on <code>homeassistant/status</code>.</p>
@@ -336,7 +330,7 @@ mosquitto_pub -h broker.lan -t 'nestlocal/&lt;serial&gt;/set/target' -m 21.5</co
             </div>
 
             <h2 id="mqtt-weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/></svg>Weather &amp; clock</h2>
-            <p>The unit's weather screen and its clock came from Google. Over MQTT, anything can supply them; the Home Assistant blueprints on the <a href="/integrations/#mqtt">Integrations</a> page are one implementation.</p>
+            <p>The unit's weather screen and its clock came from Google. Over MQTT, anything can supply them; the Home Assistant blueprints on the <a href="../integrations/#mqtt">Integrations</a> page are one implementation.</p>
             <p><b>Weather.</b> Publish <code>set/outdoor_temperature</code> and <code>set/outdoor_humidity</code>; without both the unit shows no weather. Retain them so a restarted nestlocal gets them back, as the Home Assistant blueprint does. Optionally publish <code>set/weather</code>, retained too, as JSON in Home Assistant's own names:</p>
 <pre><code>{
   "condition": "partlycloudy",
@@ -358,7 +352,7 @@ mosquitto_pub -h broker.lan -t 'nestlocal/&lt;serial&gt;/set/target' -m 21.5</co
 done</code></pre>
 
             <h2 id="zigbee"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>Zigbee</h2>
-            <p>The thermostat is a Zigbee 3.0 router on the Home Automation profile (<code>0x0104</code>), in standard ZCL clusters, plus one manufacturer-specific cluster, <a href="#zigbee-weather">Weather</a>, for what Zigbee has no standard for. Zigbee2MQTT has a <a href="https://github.com/unfr0zen/unfr0zen/blob/main/integrations/zigbee2mqtt/nest-learning-thermostat.mjs" target="_blank" rel="noopener">ready-made converter</a>, which is also a working reference for a converter or quirk elsewhere.</p>
+            <p>The thermostat is a Zigbee 3.0 router on the Home Automation profile (<code>0x0104</code>), in standard ZCL clusters, plus one manufacturer-specific cluster, <a href="#zigbee-weather">Weather</a>, for what Zigbee has no standard for. Zigbee2MQTT has a <a href="https://github.com/booyasatoshi/thaw/blob/main/integrations/zigbee2mqtt/nest-learning-thermostat.mjs" target="_blank" rel="noopener">ready-made converter</a>, which is also a working reference for a converter or quirk elsewhere.</p>
             <div class="table-scroll">
                 <table>
                     <thead><tr><th>Network</th><th>Value</th></tr></thead>
@@ -390,7 +384,7 @@ done</code></pre>
             <h3>Time</h3>
             <p>Endpoint 1 is a Time cluster (<code>0x000A</code>) client: 10 s after joining, then every 6 hours, the thermostat reads <code>Time</code> (<code>0x0000</code>, UTCTime) from the coordinator's endpoint 1 and sets its clock from it when the two differ by more than 2 s; a read that brings no time is retried every minute. Zigbee2MQTT and ZHA answer it by themselves. An answer is trusted only within 5 s of the request.</p>
             <p>The same read asks for <code>LocalTime</code> (<code>0x0007</code>); its difference from <code>Time</code> is the coordinator's current offset from UTC, and the unit takes a time zone that keeps that offset all year (<code>Etc/GMT-1</code> for UTC+1, <code>Asia/Kolkata</code> for UTC+5:30), as over MQTT. Zigbee gives no zone name, so daylight saving time follows within 6 hours of the coordinator's change rather than at it; an offset no zone keeps all year (UTC−3:30, UTC+10:30) leaves the zone as it is. For the zone's own rules, send its name over MQTT: a zone sent by name is kept over the coordinator's offset.</p>
-            <p>Endpoint 1 is also an OTA Upgrade cluster (<code>0x0019</code>) client for the coordinator's OTA server: it sends Query Next Image Request 5 minutes after starting, then daily, and on each Image Notify, with Nest Labs' manufacturer code <code>0x10D6</code>, the device's image type (3rd generation <code>0x8001</code>, 2nd <code>0x8002</code>, 1st <code>0x8003</code>) and the unfr0zen version it runs as the file version (MAJOR, MINOR and PATCH a byte each, then <code>-rcN</code> as N and a release as 128). It takes only images newer than that, asks for them with Image Page Request, 4096-byte pages of 49-byte blocks (response spacing 50 ms), and ends with Upgrade End Request; it installs on Upgrade End Response. The image is the one inside the release's package (<code>unfr0zen-&lt;device&gt;-&lt;version&gt;.ota</code>, a Matter OTA image whose payload it is), sent from its Zigbee header on. Its first sub-element, tag <code>0xF001</code>, is the package's URL, which the thermostat fetches over Wi-Fi when it can, requesting a block every 10 s meanwhile; the second, tag <code>0x0000</code>, is the setup bundle. The client answers reads of CurrentFileVersion (<code>0x0002</code>, that file version, <code>0xFFFFFFFF</code> on a unit that cannot install updates) and ImageUpgradeStatus (<code>0x0006</code>: 0 normal, 1 downloading, 2 download complete); its other attributes are unsupported.</p>
+            <p>Endpoint 1 is also an OTA Upgrade cluster (<code>0x0019</code>) client for the coordinator's OTA server: it sends Query Next Image Request 5 minutes after starting, then daily, and on each Image Notify, with Nest Labs' manufacturer code <code>0x10D6</code>, the device's image type (3rd generation <code>0x8001</code>, 2nd <code>0x8002</code>, 1st <code>0x8003</code>) and the Thaw version it runs as the file version (MAJOR, MINOR and PATCH a byte each, then <code>-rcN</code> as N and a release as 128). It takes only images newer than that, asks for them with Image Page Request, 4096-byte pages of 49-byte blocks (response spacing 50 ms), and ends with Upgrade End Request; it installs on Upgrade End Response. The image is the one inside the release's package (<code>unfr0zen-&lt;device&gt;-&lt;version&gt;.ota</code>, a Matter OTA image whose payload it is), sent from its Zigbee header on. Its first sub-element, tag <code>0xF001</code>, is the package's URL, which the thermostat fetches over Wi-Fi when it can, requesting a block every 10 s meanwhile; the second, tag <code>0x0000</code>, is the setup bundle. The client answers reads of CurrentFileVersion (<code>0x0002</code>, that file version, <code>0xFFFFFFFF</code> on a unit that cannot install updates) and ImageUpgradeStatus (<code>0x0006</code>: 0 normal, 1 downloading, 2 download complete); its other attributes are unsupported.</p>
 
             <h2 id="zigbee-endpoints"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>Zigbee endpoints</h2>
             <p>Each endpoint has a fixed number, present when the unit's equipment calls for it. Equipment the unit reports after Zigbee starts, such as a Heat Link's hot water, adds its endpoints and clusters at once: the radio restarts with them and rejoins its network. Zigbee2MQTT and ZHA see the new ones after a re-interview. Equipment the unit stops reporting keeps its endpoints until nestlocal restarts.</p>
@@ -516,7 +510,7 @@ done</code></pre>
                 <li><b>None.</b> Each kind of value has one "none": <code>0x8000</code> for an int16, <code>0xFF</code> for a uint8, <code>0xFFFFFFFF</code> for a UTCTime (seconds since 2000-01-01 UTC), the empty string for the condition.</li>
                 <li><b>Range.</b> Any int16 outside −60 to 60 °C, or uint8 above 100, gets <code>INVALID_VALUE</code>.</li>
                 <li><b>Forecast slots.</b> The forecast is in slots, hour <i>hh</i> (0–23, in hex: hour 23's time is <code>0x1170</code>) at <code>0x1hhf</code> and day <i>dd</i> (0–5) at <code>0x2ddf</code>, <i>f</i> the field; a slot whose time is none is left out of the forecast, so write every slot.</li>
-                <li><b>Frame size.</b> A frame holds about 12 attributes (4 hours, or 3 days); Zigbee2MQTT's converter does the splitting, from the <a href="/integrations/#zigbee">weather blueprint for Zigbee</a>.</li>
+                <li><b>Frame size.</b> A frame holds about 12 attributes (4 hours, or 3 days); Zigbee2MQTT's converter does the splitting, from the <a href="../integrations/#zigbee">weather blueprint for Zigbee</a>.</li>
             </ul>
             <div class="table-scroll">
                 <table>
@@ -537,7 +531,7 @@ done</code></pre>
             </div>
 
             <h2 id="matter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Matter</h2>
-            <p>A Matter node on UDP port 5540, over Wi-Fi and, with Thread support, Thread. Any Matter controller commissions it over IP or, on a 3rd generation with the supported Bluetooth firmware, Bluetooth, with the pairing code from <a href="/integrations/#matter">Integrations</a>; the discriminator is 512 with the default code, and a custom code sets its top 4 bits, the rest zero.</p>
+            <p>A Matter node on UDP port 5540, over Wi-Fi and, with Thread support, Thread. Any Matter controller commissions it over IP or, on a 3rd generation with the supported Bluetooth firmware, Bluetooth, with the pairing code from <a href="../integrations/#matter">Integrations</a>; the discriminator is 512 with the default code, and a custom code sets its top 4 bits, the rest zero.</p>
             <p>On the thermostat, <b>Settings → Matter → Enable pairing → Forget and pair</b> confirms removal of every existing Matter fabric and its sessions before a fresh pairing window opens. Failed re-pairing does not restore the removed controllers. Wi-Fi and Zigbee settings are retained.</p>
             <div class="table-scroll">
                 <table>
@@ -614,7 +608,7 @@ done</code></pre>
                 <li>Schedule suspension and timed holds use the same behavior and 1–1440 minute duration as MQTT and Zigbee, a dial turn on the unit included: it ends the hold at the saved week's next scheduled change. ThermostatProgrammingOperationMode (<code>0x0025</code>) has independent ScheduleActive (<code>0x01</code>) and Economy (<code>0x04</code>) bits; unsupported bits are refused. TemperatureSetpointHold (<code>0x0023</code>) starts/renews a hold with 1 and resumes the saved week with 0. TemperatureSetpointHoldDuration (<code>0x0024</code>) sets the duration, renewing an active hold. SetpointHoldExpiryTimestamp (<code>0x0052</code>) reports UTC seconds since 2000-01-01, or null without a timed hold; after a dial turn, the time of that scheduled change.</li>
                 <li>Schedules includes the native week (handle <code>nest</code>) and up to three additional schedules. Supply a null handle to create one. A user schedule may have a name of up to 64 UTF-8 bytes. ScheduleTypes lists the equipment’s modes with the current mode first. Each schedule takes up to 10 changes per day and 70 distinct transitions per week (56 in heat-cool). Identical transitions on several days share a day bitmap. A range week exceeding the limit is unavailable over Matter and protected from replacement.</li>
                 <li>Write the complete list with AtomicRequest BeginWrite of Schedules, write, then CommitWrite. Include the schedules to keep. The writer can read its pending list until commit, rollback or timeout (up to 30 s). The active week uses the unit’s setpoints and learning preference. A commit validates all schedules together. An unsupported mode, invalid setpoint or range narrower than 1.5 °C is refused. New Matter setpoints must be within 9–32 °C.</li>
-                <li>SetActiveScheduleRequest selects a saved week in the current mode. Switching back restores the previous week’s entries. ActiveScheduleHandle identifies the selected week while enabled and is null while suspended. Suspended Schedules remain readable and editable; unfr0zen places the selected saved week first in that list so a newly connected controller can identify it. SetActiveScheduleRequest also resumes the selected week. With named weeks present, clear a week by keeping its handle and writing one transition for all days at midnight with no setpoints. The unit holds its current target, and the profile stays in Schedules. An empty list clears a standalone native week; that empty week has a null active handle. Select another week before removing an active named schedule.</li>
+                <li>SetActiveScheduleRequest selects a saved week in the current mode. Switching back restores the previous week’s entries. ActiveScheduleHandle identifies the selected week while enabled and is null while suspended. Suspended Schedules remain readable and editable; Thaw places the selected saved week first in that list so a newly connected controller can identify it. SetActiveScheduleRequest also resumes the selected week. With named weeks present, clear a week by keeping its handle and writing one transition for all days at midnight with no setpoints. The unit holds its current target, and the profile stays in Schedules. An empty list clears a standalone native week; that empty week has a null active handle. Select another week before removing an active named schedule.</li>
                 <li>Commands: SetpointRaiseLower, SetActivePresetRequest, SetActiveScheduleRequest and AtomicRequest. SetpointRaiseLower stops at the limits and moves the other setpoint as a write does; a side the equipment lacks is ignored, and a request left with none fails with an invalid command.</li>
             </ul>
             <h3 id="matter-water-heater">Water heater, endpoint 8 (with hot water control)</h3>
@@ -634,24 +628,24 @@ done</code></pre>
     <div class="wrap">
         <div class="footer-grid">
             <div>
-                <h2><a href="/">unfr<span class="zero">0</span>zen</a></h2>
-                <p>Take back control of the Nest thermostat you own. Local control over MQTT, Matter (Wi-Fi or Thread), or Zigbee, without cloud dependencies.</p>
+                <h2><a href="../">Thaw</a></h2>
+                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Open source</h3>
                 <p>Free and open source: no subscriptions or paid unlocks. The GPL-3.0 code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
-                    <a href="https://github.com/unfr0zen" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://buymeacoffee.com/willtm" class="footer-coffee" target="_blank" rel="noopener"><img src="/assets/buy-me-a-coffee.png" alt="Buy me a coffee" width="545" height="153" loading="lazy"></a>
+                    <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
+                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
                 </div>
             </div>
         </div>
         <div class="footer-bottom">
-            <p>&copy; 2026 unfr0zen team</p>
-            <a href="https://github.com/unfr0zen/unfr0zen/blob/main/LICENSE" target="_blank" rel="noopener">Licensed under GPL-3.0</a>
+            <p>&copy; 2026 unfr0zen team; Thaw contributors. Based on <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>.</p>
+            <a href="https://github.com/booyasatoshi/thaw/blob/main/LICENSE" target="_blank" rel="noopener">Licensed under GPL-3.0</a>
         </div>
     </div>
 </footer>
-<script src="/toc.js"></script>
+<script src="../toc.js"></script>
 </body>
 </html>

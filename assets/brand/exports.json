@@ -1,0 +1,30 @@
+{
+  "source": "thaw-master.png",
+  "source_sha256": "9248b2170c3dcc305c06304de4e254821e945c2cc09549cce5004235bcc058ba",
+  "exporter": "utils/prepare_thaw_branding.py",
+  "pillow": "10.2.0",
+  "cairosvg": "2.9.1",
+  "sha256": {
+    "assets/brand/thaw-mark.png": "b026dfbd29daea3bc7ffcc2d26acfbd80069d9c251de347849794be9daf53d36",
+    "assets/brand/thaw-wordmark.png": "36345394ffef1581496c6467ee840ef02ceaa157955deaf94c2ad1f407650c85",
+    "docs/assets/thaw-wordmark.png": "36345394ffef1581496c6467ee840ef02ceaa157955deaf94c2ad1f407650c85",
+    "assets/icon/unfr0zen.png": "930461de2b629fbac5e3f73baa378e7b5da133603ad648a4270f1a9dc8180eda",
+    "assets/icon/unfr0zen-macos.png": "6a894d06b7ffc158c613133ff3980b76d4f438e1bb02c78a239c63105bae245d",
+    "assets/icon/unfr0zen.ico": "4720d1d12b46db69e44e20788c70f3096e34d9af1463bb27f9bdacee5a81b0c9",
+    "assets/icon/unfr0zen.icns": "ffc680e7d542b0ac4369f85cdd087edc415d3561c1641a4bd27d24ba0cddd1c7",
+    "docs/assets/logo.png": "930461de2b629fbac5e3f73baa378e7b5da133603ad648a4270f1a9dc8180eda",
+    "docs/assets/apple-touch-icon.png": "d69c115d1fb6aa5a024f8581a2d2cd046d69f6e297c59d9100f20fd55e9277d6",
+    "docs/favicon.ico": "4e351f6bf3ac45dd3d174bcf4724e90f939c4dc0e7296b4a5ec1084a5732e9f2",
+    "assets/boot/thaw-master.png": "b026dfbd29daea3bc7ffcc2d26acfbd80069d9c251de347849794be9daf53d36",
+    "assets/boot/boot-splash.png": "8767dc7c9d9b70474ed2bfd1178249e21f4fc9439510c285b9ff7823aaf2c6f2",
+    "assets/boot/boot-animation.png": "1c97e8e4611ad9a50b2d1faaffb12a076c18a46fa0eeb8dc39ba0ad6f8b8cc3b",
+    "assets/boot/recovery-logo.png": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14",
+    "assets/boot/boot-screen-preview.png": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14",
+    "platform/common/uboot/boot-logo.png": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14",
+    "platform/common/nlclient/assets/unfr0zen.png": "d8d60324b9ce07d67022ba4f81166bfea78d76d0862737d82d8cf19e00322556",
+    "platform/common/nlclient/assets/unfr0zen-glyph.png": "a634b32543b1d006d909ee4de722b4fbd7fbfeb54c9666b539c9c260a9ac403a",
+    "platform/common/nlclient/assets/gen-e/unfr0zen-glyph.png": "e22a74574f152e237b708b4a9d60886705291b13cf21d22b6dde1afa2fb63fb2",
+    "crates/unfr0zen-host/src/logo.txt": "c19c47468883945248408c079f3597098aca7df3f70a348a417d37d0b532e4c1",
+    "crates/unfr0zen-host/src/logo.rgb": "6035d32cb0a1b614766481e174b1e88993558cb88bbc97e7637fff86f479baea"
+  }
+}

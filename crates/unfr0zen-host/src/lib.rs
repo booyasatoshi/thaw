@@ -23,9 +23,9 @@ pub use device::{CancelFlag, Device, WAIT_USB_BOOT_STAGE};
 pub use flow::{mask_url, run, run_after_backup, Config, SetupInputs};
 pub use progress::{end_log, init_logging, log_path, set_selection, Phase, Progress, Stage};
 pub use unfr0zen_core::nlclient;
-/// The snowflake icon rendered as braille dots.
+/// The Thaw mark rendered as braille dots.
 pub const LOGO: &str = include_str!("logo.txt");
-/// RGB colours sampled from the app icon, one per braille cell, with rows
+/// RGB colours sampled from the Thaw mark, one per braille cell, with rows
 /// padded to the widest line in [`LOGO`].
 pub const LOGO_RGB: &[u8] = include_bytes!("logo.rgb");
 

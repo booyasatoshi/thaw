@@ -1,4 +1,5 @@
 {
-  "file": "dont-be-evil-master.png",
-  "prompt": "Edit target: the supplied slab-serif \"Don't be evil\" wordmark. Preserve EXACT typography, chunky serifs, three-line layout \"Don't\" / \"be\" / \"evil\", punctuation, and the partially frozen ice caps and melting droplets. Change only letterface colors from silver-white to the vivid four-color palette blue #4285F4, red #EA4335, yellow #FBBC05, green #34A853, distributed playfully across individual letters; all four colors must appear. Keep icy translucent pale blue-white frost and water drops. Retain the polished dimensional finish and soft highlights, but make exposed colored faces saturated and clear. No G or other symbol, no new text, no Google logo anywhere. Solid pure black background. This image is the master logo asset, so keep current wordmark scale in this asset; deployment will resize it small and centered on a black480x480screen. Do not add a frame or device. Preserve all wordforms and spacing."
+  "file": "thaw-master.png",
+  "source": "../brand/thaw-master.png",
+  "method": "Deterministic 512 px export of the selected Thaw artwork; see assets/brand for design provenance."
 }
