@@ -89,6 +89,7 @@ impl Panel {
             "native_background_image": true,
             "glance_line_artwork": true,
             "direct_primary_controls": true,
+            "photo_foreground_outline": true,
             "privacy_report": crate::system::privacy::capability(),
             "configuration_chime": self.enabled().then(|| json!({"schema":1,"command":"configuration_applied"})),
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},

@@ -1301,7 +1301,9 @@ fn climate_moving(
         if let Some(t) = target.filter(|_| card.mode != "off") {
             let digits = if card.step < 1.0 && t.fract().abs() >= 0.05 { format!("{t:.1}") } else { format!("{t:.0}") };
             let unit = if card.unit.is_empty() { "°" } else { &card.unit };
-            card_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
+            paint::photo_foreground(true, || {
+                card_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
+            });
         }
         return;
     }
@@ -1949,32 +1951,29 @@ fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bo
     paint::picture_over(&mut p, &photo.rgb, photo.alpha.as_deref(), photo.size, 480, HALF, HALF);
     paint::photo_title_contrast(&mut p);
     let title = paint::fit(fonts.medium(), 30.0, &card.name, 0.0, 330.0);
-    // Photo foregrounds are literal, independent of the surrounding surface's ink.
-    let ink = super::visual_pack::active().and_then(|pack| pack.color("photo_text")).unwrap_or(WHITE);
-    paint::literal_colors(true, || {
-        paint::text(&mut p, fonts.medium(), 30.0, HALF, 74.0, &title, 0.0, [1, 1, 1]);
-        paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, ink);
+    paint::photo_foreground(true, || {
+        paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, WHITE);
+        climate_status(&mut p, fonts, nest, setting);
+        let words = if card.mode == "off" {
+            Some(tr!("state.off").to_owned())
+        } else if target.is_none() {
+            Some(climate_mode(card))
+        } else {
+            None
+        };
+        if let Some(words) = words {
+            let words = paint::fit(fonts.medium(), 60.0, &words, 0.0, 300.0);
+            paint::text(&mut p, fonts.medium(), 60.0, HALF, 398.0, &words, 0.0, climate_ink());
+        }
+        let foot = if let Some(edge) = parked {
+            edge.limit
+        } else if let Some(minutes) = nest.hot_water_boost {
+            tr!("nest.hot_water_boost_for", minutes = minutes)
+        } else {
+            room_reading(card).unwrap_or_default()
+        };
+        card_footer(&mut p, fonts, &foot);
     });
-    climate_status(&mut p, fonts, nest, setting);
-    let words = if card.mode == "off" {
-        Some(tr!("state.off").to_owned())
-    } else if target.is_none() {
-        Some(climate_mode(card))
-    } else {
-        None
-    };
-    if let Some(words) = words {
-        let words = paint::fit(fonts.medium(), 60.0, &words, 0.0, 300.0);
-        paint::text(&mut p, fonts.medium(), 60.0, HALF, 398.0, &words, 0.0, climate_ink());
-    }
-    let foot = if let Some(edge) = parked {
-        edge.limit
-    } else if let Some(minutes) = nest.hot_water_boost {
-        tr!("nest.hot_water_boost_for", minutes = minutes)
-    } else {
-        room_reading(card).unwrap_or_default()
-    };
-    card_footer(&mut p, fonts, &foot);
     p
 }
 
@@ -2198,8 +2197,10 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
             let custom = paint::custom() || card.visual.photo.0.is_some();
             let tint = if custom { climate_ink() } else { WHITE };
             let y = if custom { 292.0 } else { 240.0 };
-            paint::text(&mut p, fonts.medium(), 48.0, HALF, y, &format!("Heat {}", shown(low)), 0.0, tint);
-            paint::text(&mut p, fonts.medium(), 48.0, HALF, y + 60.0, &format!("Cool {}", shown(high)), 0.0, tint);
+            paint::photo_foreground(card.visual.photo.0.is_some(), || {
+                paint::text(&mut p, fonts.medium(), 48.0, HALF, y, &format!("Heat {}", shown(low)), 0.0, tint);
+                paint::text(&mut p, fonts.medium(), 48.0, HALF, y + 60.0, &format!("Cool {}", shown(high)), 0.0, tint);
+            });
             return p;
         }
     }
@@ -2208,7 +2209,9 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
     let mut p = nest_still(fonts, nest, target, false, now, None);
     if nest.eco && card.mode != "off" && (paint::custom() || card.visual.photo.0.is_some()) {
         if card.visual.photo.0.is_some() {
-            paint::text(&mut p, fonts.medium(), 64.0, HALF, 398.0, tr!("nest.eco"), 0.0, climate_ink());
+            paint::photo_foreground(true, || {
+                paint::text(&mut p, fonts.medium(), 64.0, HALF, 398.0, tr!("nest.eco"), 0.0, climate_ink());
+            });
         } else {
             card_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
         }
