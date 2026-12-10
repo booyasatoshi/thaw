@@ -283,6 +283,33 @@ pub fn lit() -> bool {
     })
 }
 
+/// A measured backlight state for diagnostics. Unknown reads break the
+/// transition history rather than inventing a new screen wake.
+pub fn observed_lit() -> Option<bool> {
+    observed_lit_at(Path::new("/sys/class/backlight"))
+}
+
+fn observed_lit_at(root: &Path) -> Option<bool> {
+    let mut known_off = false;
+    let mut unknown = false;
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
+        let read = |name| std::fs::read_to_string(entry.path().join(name)).ok()?.trim().parse::<u32>().ok();
+        let power = read("bl_power").filter(|power| *power <= 4);
+        let lit = match (power, read("actual_brightness")) {
+            (Some(1..=4), _) => Some(false),
+            (_, Some(brightness)) => Some(brightness > 0),
+            (Some(0), None) => read("brightness").map(|brightness| brightness > 0),
+            _ => None,
+        };
+        match lit {
+            Some(true) => return Some(true),
+            Some(false) => known_off = true,
+            None => unknown = true,
+        }
+    }
+    (known_off && !unknown).then_some(false)
+}
+
 pub struct Display {
     file: File,
     map: *mut u8,
@@ -1051,6 +1078,23 @@ impl Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_observation_uses_actual_backlight_and_rejects_unknown_power() {
+        let root = tempfile::tempdir().unwrap();
+        let panel = root.path().join("panel");
+        std::fs::create_dir(&panel).unwrap();
+        assert_eq!(observed_lit_at(root.path()), None);
+        std::fs::write(panel.join("brightness"), "120").unwrap();
+        assert_eq!(observed_lit_at(root.path()), None, "a requested brightness alone does not prove lit");
+        std::fs::write(panel.join("bl_power"), "0").unwrap();
+        std::fs::write(panel.join("actual_brightness"), "0").unwrap();
+        assert_eq!(observed_lit_at(root.path()), Some(false));
+        std::fs::write(panel.join("actual_brightness"), "120").unwrap();
+        assert_eq!(observed_lit_at(root.path()), Some(true));
+        std::fs::write(panel.join("bl_power"), "4").unwrap();
+        assert_eq!(observed_lit_at(root.path()), Some(false), "blanking overrides the requested brightness");
+    }
 
     #[test]
     fn a_gen_2_page_is_the_frame_turned_back_a_quarter() {

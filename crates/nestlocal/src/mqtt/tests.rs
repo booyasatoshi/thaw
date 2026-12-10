@@ -79,7 +79,7 @@ fn discovery_follows_the_equipment() {
     assert_eq!(climate["modes"], json!(["off", "heat"]));
     assert_eq!(climate["precision"], json!(0.1));
     assert_eq!(climate["temp_step"], json!(1));
-    assert_eq!(climate["name"], Value::Null);
+    assert_eq!(climate["name"], "Thermostat");
     assert!(climate.get("state_topic").is_none() && climate.get("temperature_low_command_topic").is_none());
     assert!(configs.contains_key("homeassistant/binary_sensor/nestlocal_s/heating/config"));
     assert!(!configs.contains_key("homeassistant/binary_sensor/nestlocal_s/cooling/config"));
@@ -137,7 +137,10 @@ fn the_same_state_is_not_sent_again() {
     assert_eq!(states(&mut connection), 0, "sent again unchanged");
     b.mqtt.wakes.fetch_add(1, Ordering::Relaxed);
     b.publish_state();
-    assert_eq!(states(&mut connection), 0, "sent for the wake count alone");
+    assert_eq!(states(&mut connection), 1, "a real system resume must be reported by itself");
+    b.screen_woke();
+    b.publish_state();
+    assert_eq!(states(&mut connection), 1, "a physical display wake must be reported by itself");
     b.store.merge("shared.S", &fields! {"target_temperature_low" => 19}, 0, 0, true);
     b.publish_state();
     assert_eq!(states(&mut connection), 1, "a change not sent");

@@ -7,6 +7,19 @@ use crate::system::power::Reading;
 
 const SHOWN: Duration = Duration::from_secs(4);
 
+/// Count observed physical backlight transitions, never the initial lit
+/// state, MQTT wake requests or presence reports while already lit.
+#[derive(Default)]
+pub(super) struct ScreenWake {
+    lit: Option<bool>,
+}
+
+impl ScreenWake {
+    pub fn observe(&mut self, lit: Option<bool>) -> bool {
+        std::mem::replace(&mut self.lit, lit) == Some(false) && lit == Some(true)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Feedback {
     initialized: bool,
@@ -115,6 +128,22 @@ impl Grab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_wakes_are_physical_dark_to_lit_edges_not_startup_or_repeated_lit_samples() {
+        let mut wakes = ScreenWake::default();
+        assert!(!wakes.observe(Some(true)));
+        assert!(!wakes.observe(Some(true)));
+        assert!(!wakes.observe(Some(false)));
+        assert!(!wakes.observe(Some(false)));
+        assert!(wakes.observe(Some(true)));
+        assert!(!wakes.observe(Some(true)));
+        assert!(!wakes.observe(Some(false)));
+        assert!(wakes.observe(Some(true)));
+        assert!(!wakes.observe(Some(false)));
+        assert!(!wakes.observe(None));
+        assert!(!wakes.observe(Some(true)), "an unreadable gap must not create a transition");
+    }
 
     fn supply(usb: Option<bool>, connections: u64) -> Reading {
         Reading { external: usb, usb, usb_connections: connections, ..Reading::default() }
