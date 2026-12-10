@@ -422,7 +422,11 @@ static int owns_home(void *g) {
     return layer && PTR(layer, 0) == (void *)(base + dial_slot - DIAL_SLOT_IN_VTABLE);
 }
 /* Whether a theme is chosen and has not failed. */
-static int selected(void) { return !failed && access(ENABLED, F_OK) == 0; }
+static int selected(void) {
+    /* Thaw's controller has its own themes. Yielding to Nest settings or
+     * its native dial must not reveal a separately saved Lua theme. */
+    return !failed && access("/var/run/unfr0zen/ui.controller", F_OK) != 0 && access(ENABLED, F_OK) == 0;
+}
 /* STATE's modification time when the theme failed. */
 static struct timespec failed_state;
 static struct timespec state_time(void) {

@@ -175,9 +175,10 @@ impl ui::Sender for Bridge {
         for name in ["can_heat", "can_cool"] {
             state.insert(name.into(), truthy(shared.get(name)).into());
         }
-        for name in ["has_hot_water_control", "has_fan", "has_emer_heat"] {
+        for name in ["has_hot_water_control", "has_fan", "has_heat_pump", "has_aux_heat", "has_emer_heat"] {
             state.insert(name.into(), truthy(dev.get(name)).into());
         }
+        state.insert("fan_capabilities".into(), dev.get("fan_capabilities").cloned().unwrap_or(Value::Null));
         state.insert("acting".into(), true.into());
         if let Some(updates) = self.updates() {
             let update = updates.state();
@@ -251,6 +252,31 @@ impl crate::health::Report for Bridge {
 mod tests {
     use super::*;
     use crate::thermostat::bridge::tests::test_bridge;
+
+    #[test]
+    fn local_settings_use_reported_equipment_without_enabling_missing_wires() {
+        let bridge = test_bridge();
+        bridge.store.merge(
+            "device.S",
+            &fields! {
+                "has_fan" => true, "fan_capabilities" => "stage1", "has_heat_pump" => true,
+                "has_aux_heat" => true, "has_emer_heat" => false, "heatpump_savings" => "off",
+                "heat_pump_aux_threshold" => 10.0, "heat_pump_aux_threshold_enabled" => false
+            },
+            0,
+            0,
+            true,
+        );
+        bridge.store.merge("shared.S", &fields! {"can_heat" => true, "target_temperature_type" => "heat"}, 0, 0, true);
+        let state = crate::ui::Sender::nest(bridge.as_ref()).unwrap();
+        assert_eq!(state["has_heat_pump"], true);
+        assert_eq!(state["has_aux_heat"], true);
+        assert_eq!(state["has_emer_heat"], false);
+        assert_eq!(state["fan_capabilities"], "stage1");
+        assert_eq!(state["heat_pump_aux_threshold"], 10.0);
+        assert_eq!(state["heat_pump_aux_threshold_enabled"], false);
+        assert!(bridge.apply("panel", "emer_heat_enable", "ON").is_err());
+    }
 
     #[test]
     fn farsight_policy_only_repairs_disabled_gen_3_fields() {

@@ -2351,6 +2351,17 @@ fn unix_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// The thermostat's Heat Pump Balance choices, in the backend's order.
+pub fn heat_pump_balance_word(balance: &str) -> &'static str {
+    match balance {
+        "off" => tr!("state.off"),
+        "max-comfort" => tr!("settings.max_comfort"),
+        "balanced" => tr!("settings.balanced"),
+        "max-savings" => tr!("settings.max_savings"),
+        _ => "—",
+    }
+}
+
 /// A row of Settings: its icon, its name, and what it's set to.
 fn setting_row(
     setting: Setting,
@@ -2376,6 +2387,52 @@ fn setting_row(
         Setting::HotWaterSchedule => {
             ("mdi:water-boiler", tr!("settings.hot_water_schedule"), get(|n| n.hot_water_schedule))
         }
+        Setting::FanCapabilities => (
+            "mdi:fan",
+            tr!("settings.fan_speeds"),
+            nest.map(|n| match n.fan_capabilities.as_str() {
+                "stage1" => tr!("settings.single_speed").to_owned(),
+                "none" => tr!("state.off").to_owned(),
+                _ => tr!("settings.check_equipment").to_owned(),
+            })
+            .unwrap_or_default(),
+        ),
+        Setting::AuxHeat => (
+            "mdi:radiator",
+            tr!("settings.aux_heat"),
+            if nest.is_some_and(|n| n.aux_heat_running) {
+                tr!("nest.status_heating")
+            } else {
+                tr!("settings.automatic")
+            }
+            .to_owned(),
+        ),
+        Setting::EmergencyHeat => (
+            "mdi:fire-alert",
+            tr!("settings.emergency_heat"),
+            if nest.is_some_and(|n| n.emergency_heat_available) {
+                get(|n| n.card.emergency_heat)
+            } else {
+                tr!("settings.not_configured").to_owned()
+            },
+        ),
+        Setting::HeatPumpBalance => (
+            "mdi:heat-pump",
+            tr!("settings.heat_pump_balance"),
+            nest.map(|n| heat_pump_balance_word(&n.heat_pump_balance).to_owned()).unwrap_or_default(),
+        ),
+        Setting::AuxLockout => ("mdi:radiator", tr!("settings.aux_lockout"), get(|n| n.aux_lockout)),
+        Setting::AuxLockoutTemperature => {
+            ("mdi:thermometer", tr!("settings.aux_below"), temperature(nest.and_then(|n| n.aux_lockout_temperature)))
+        }
+        Setting::CompressorLockout => {
+            ("mdi:heat-pump", tr!("settings.compressor_lockout"), get(|n| n.compressor_lockout))
+        }
+        Setting::CompressorLockoutTemperature => (
+            "mdi:thermometer",
+            tr!("settings.compressor_above"),
+            temperature(nest.and_then(|n| n.compressor_lockout_temperature)),
+        ),
         Setting::Scale => (
             "mdi:temperature-celsius",
             tr!("settings.units"),
@@ -2469,19 +2526,18 @@ fn settings_list(
 
 /// A setting's temperature dial, without its ring and number.
 fn setting_still(fonts: &Fonts, setting: Setting) -> Canvas {
+    let (symbol, name, _) = setting_row(setting, None, false, 24);
     if paint::custom() {
         let accent = paint::ACCENT_FAN;
         let mut p = paint::face(accent);
-        let (_, name, _) = setting_row(setting, None, false, 24);
-        aurora_header(&mut p, fonts, "PREFERENCES", name, "mdi:leaf", "eco", accent, None);
+        aurora_header(&mut p, fonts, "PREFERENCES", name, symbol, "setting", accent, None);
         aurora_chip(&mut p, fonts, tr!("nest.set_to"), accent);
         aurora_value_surface(&mut p, accent);
         aurora_footer(&mut p, fonts, tr!("hint.press_when_done"));
         return p;
     }
     let mut p = paint::face(BLACK);
-    icon(&mut p, "mdi:leaf", "eco", HALF, 98.0, 40.0, ECO);
-    let (_, name, _) = setting_row(setting, None, false, 24);
+    icon(&mut p, symbol, "setting", HALF, 98.0, 40.0, ECO);
     label(&mut p, fonts, 150.0, name, ECO);
     line(&mut p, fonts, 366.0, tr!("hint.press_when_done"), GREY);
     p
@@ -4973,6 +5029,24 @@ mod tests {
             s[k] = v.clone();
         }
         Nest::from_state(s.as_object().unwrap())
+    }
+
+    #[test]
+    fn equipment_rows_distinguish_automatic_auxiliary_heat_and_unconfigured_emergency_heat() {
+        let mut nest = nest(serde_json::json!({"has_heat_pump":true,"has_aux_heat":true,"has_emer_heat":false,
+            "has_fan":true,"fan_mode":"auto","fan_capabilities":"stage1"}));
+        let value = |setting, nest: &Nest| setting_row(setting, Some(nest), false, 24).2;
+        assert_eq!(value(Setting::FanCapabilities, &nest), tr!("settings.single_speed"));
+        assert_eq!(value(Setting::AuxHeat, &nest), tr!("settings.automatic"));
+        assert_eq!(value(Setting::EmergencyHeat, &nest), tr!("settings.not_configured"));
+        nest.aux_heat_running = true;
+        assert_eq!(value(Setting::AuxHeat, &nest), tr!("nest.status_heating"));
+        nest.emergency_heat_available = true;
+        assert_eq!(value(Setting::EmergencyHeat, &nest), tr!("state.off"));
+        nest.card.emergency_heat = true;
+        assert_eq!(value(Setting::EmergencyHeat, &nest), tr!("state.on"));
+        nest.fan_capabilities = "unrecognized".into();
+        assert_eq!(value(Setting::FanCapabilities, &nest), tr!("settings.check_equipment"));
     }
 
     fn says(line: Line, glance: &Glance, nest: Option<&Nest>) -> Option<String> {

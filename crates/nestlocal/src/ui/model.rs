@@ -1493,6 +1493,17 @@ pub struct Nest {
     /// Minutes of hot water boost asked for, while one runs.
     pub hot_water_boost: Option<u32>,
     pub hot_water_schedule: bool,
+    /// Equipment capabilities reported by the thermostat's own setup.
+    pub fan_capabilities: String,
+    pub heat_pump: bool,
+    pub aux_heat: bool,
+    pub aux_heat_running: bool,
+    pub emergency_heat_available: bool,
+    pub heat_pump_balance: String,
+    pub aux_lockout: bool,
+    pub aux_lockout_temperature: Option<f64>,
+    pub compressor_lockout: bool,
+    pub compressor_lockout_temperature: Option<f64>,
     pub eco_low: Option<f64>,
     pub eco_high: Option<f64>,
     pub learning: bool,
@@ -1637,6 +1648,16 @@ impl Nest {
             hot_water: on("has_hot_water_control"),
             hot_water_boost: boost,
             hot_water_schedule: on("hot_water_schedule"),
+            fan_capabilities: text("fan_capabilities"),
+            heat_pump: on("has_heat_pump"),
+            aux_heat: on("has_aux_heat"),
+            aux_heat_running: on("aux_heat"),
+            emergency_heat_available: on("has_emer_heat"),
+            heat_pump_balance: text("heatpump_savings"),
+            aux_lockout: on("heat_pump_aux_threshold_enabled"),
+            aux_lockout_temperature: shown("heat_pump_aux_threshold"),
+            compressor_lockout: on("heat_pump_comp_threshold_enabled"),
+            compressor_lockout_temperature: shown("heat_pump_comp_threshold"),
             eco_low: shown("away_temperature_low"),
             eco_high: shown("away_temperature_high"),
             learning: on("learning_mode"),
@@ -1672,6 +1693,16 @@ impl Nest {
             hot_water: false,
             hot_water_boost: None,
             hot_water_schedule: false,
+            fan_capabilities: String::new(),
+            heat_pump: false,
+            aux_heat: false,
+            aux_heat_running: false,
+            emergency_heat_available: false,
+            heat_pump_balance: String::new(),
+            aux_lockout: false,
+            aux_lockout_temperature: None,
+            compressor_lockout: false,
+            compressor_lockout_temperature: None,
             eco_low: None,
             eco_high: None,
             learning: false,
@@ -2232,6 +2263,24 @@ mod tests {
         let with = Nest::from_state(state(true).as_object().unwrap());
         assert_eq!(with.card.choices(ClimateChoice::Fan), (&["auto".to_owned(), "on".to_owned()][..], Some("auto")));
         assert_eq!(with.card.choices(ClimateChoice::Preset).0, ["none", "eco"]);
+    }
+
+    #[test]
+    fn heat_pump_settings_keep_reported_capabilities_and_display_units() {
+        let state = serde_json::json!({"has_heat_pump":true,"has_aux_heat":true,"has_emer_heat":true,"fan_capabilities":"stage1",
+            "temperature_scale":"F","heatpump_savings":"balanced","heat_pump_aux_threshold_enabled":true,
+            "heat_pump_aux_threshold":5.0,"heat_pump_comp_threshold_enabled":false,"heat_pump_comp_threshold":-10.0});
+        let nest = Nest::from_state(state.as_object().unwrap());
+        assert!(nest.heat_pump && nest.aux_heat && nest.emergency_heat_available);
+        assert_eq!(nest.fan_capabilities, "stage1");
+        assert_eq!(nest.heat_pump_balance, "balanced");
+        assert!(nest.aux_lockout);
+        assert!(!nest.compressor_lockout);
+        assert_eq!(nest.aux_lockout_temperature, Some(41.0));
+        assert_eq!(nest.compressor_lockout_temperature, Some(14.0));
+        let absent = Nest::from_state(serde_json::json!({}).as_object().unwrap());
+        assert!(!absent.heat_pump && !absent.aux_heat && !absent.emergency_heat_available);
+        assert_eq!(absent.aux_lockout_temperature, None);
     }
 
     #[test]

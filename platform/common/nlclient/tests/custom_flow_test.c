@@ -142,6 +142,12 @@ static void duration_wheel_test(void) {
     assert(f.page == CUSTOM_HOLD_DURATION && !f.hold_fraction);
 }
 static void menu_insertion_test(void) {
+    /* The controller's native settings never offer the independent Lua
+     * themes; non-controller installations retain their native picker. */
+    assert(custom_menu_sections(15, 0) == 31);
+    assert(custom_menu_sections(15, 1) == (31 & ~SECTION_THEMES));
+    assert(custom_menu_sections(0, 0) == SECTION_SCHEDULE);
+    assert(custom_menu_sections(SECTION_THEMES, 1) == SECTION_SCHEDULE);
     /* Right after the leading Temperature sentinel, before the first stock
      * entry listed, whichever it is; never later, nor before the trailing
      * sentinel. */
