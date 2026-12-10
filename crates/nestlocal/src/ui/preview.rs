@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::model::{Card, Glance, Layout, Nest, Weather};
-use super::paint::{self, Fonts, Theme};
+use super::paint::{self, Fonts};
 use super::screens::{self, Screen};
 
 /// The device parser as an offline authoring check, before any device startup.
@@ -38,19 +38,9 @@ pub fn render_preview(directory: &Path) -> Result<(), String> {
         }
         return Ok(());
     }
-    for (name, theme) in [
-        ("nest", Theme::Nest),
-        ("porcelain", Theme::Porcelain),
-        ("aurora", Theme::Aurora),
-        ("cobalt", Theme::Cobalt),
-        ("juniper", Theme::Juniper),
-        ("ember", Theme::Ember),
-    ] {
-        let directory = directory.join(name);
-        std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        paint::set_theme(theme);
-        examples(&directory, &fonts)?;
-    }
+    let directory = directory.join("fallback");
+    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    examples(&directory, &fonts)?;
     Ok(())
 }
 
@@ -134,7 +124,6 @@ fn examples(directory: &Path, fonts: &Fonts) -> Result<(), String> {
             ),
         )?;
     }
-    save(directory, "16-theme-picker", screens::draw(fonts, &Screen::ThemePick { theme: paint::theme() }, None))?;
     artwork_examples(directory, fonts)?;
     Ok(())
 }

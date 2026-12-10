@@ -132,18 +132,14 @@ fn move_without_replacing(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 pub(crate) static NEST_DIAL: StatePath = StatePath::new("/media/data/thaw-nest-dial", "/media/data/fledge-nest-dial");
-pub(crate) static THEME: StatePath = StatePath::new("/media/data/thaw-theme", "/media/data/fledge-theme");
-pub(crate) static THEME_PENDING: StatePath =
-    StatePath::new("/media/data/thaw-theme.pending", "/media/data/fledge-theme.pending");
 pub(crate) static NO_ZOOM: StatePath = StatePath::new("/media/data/thaw-no-zoom", "/media/data/fledge-no-zoom");
 pub(crate) static FOCUS: StatePath = StatePath::new("/media/data/thaw-focus", "/media/data/fledge-focus");
 pub(crate) static BOOTS: StatePath = StatePath::new("/media/data/thaw-boots", "/media/data/fledge-boots");
-pub(crate) static ARTWORK: StatePath = StatePath::new("/media/data/thaw-artwork", "/media/data/fledge-artwork");
 
 /// Resolve state before any controller or health worker starts. Accessors
 /// also resolve lazily, so alternate entrypoints retain the same migration.
 pub(crate) fn migrate() {
-    for state in [&NEST_DIAL, &THEME, &THEME_PENDING, &NO_ZOOM, &FOCUS, &BOOTS, &ARTWORK] {
+    for state in [&NEST_DIAL, &NO_ZOOM, &FOCUS, &BOOTS] {
         state.path();
     }
 }

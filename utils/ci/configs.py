@@ -125,7 +125,7 @@ MODULES = {
     "nlclient": {"paths": ["platform/common/nlclient"]},
     # The radio module brings nestlocal.sh and the Makefile nestlocal reads;
     # nestlocal.sh also builds the wake pattern and local cloud libraries the
-    # app installs, and the theme preload with nestlocal's theme library. Its job
+    # app installs. Its job
     # builds unfr0zen-apply as well, the setup engine on unfr0zen-core, which
     # embeds the settings screen's images.
     "nestlocal": {
@@ -133,12 +133,10 @@ MODULES = {
             "crates/nestlocal",
             "crates/thaw-pixels",
             "platform/common/nlclient/assets",
-            "crates/nestlocal-theme",
             "crates/unfr0zen-apply",
             "crates/unfr0zen-core",
             "platform/common/wakefilter",
             "platform/common/localcloud",
-            "platform/common/theme",
             "utils/bundle",
             "utils/themes/release.pub",
             "Cargo.toml",

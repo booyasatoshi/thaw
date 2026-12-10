@@ -1,5 +1,5 @@
 //! Control cards and their live value layers, in the stock Nest and
-//! Porcelain and Aurora themes.
+//! externally supplied controller packs.
 
 use super::focus::{Focus, Phase, Plan};
 use super::icons;
@@ -189,10 +189,6 @@ pub enum Screen<'a> {
         nest: &'a Nest,
         value: f64,
     },
-    /// Settings' Theme: stock Nest, Porcelain and Aurora.
-    ThemePick {
-        theme: paint::Theme,
-    },
     TimeFormatPick {
         hours: u8,
     },
@@ -312,7 +308,6 @@ fn draw_native(fonts: &Fonts, screen: &Screen, sweep: Option<f32>) -> Canvas {
         Screen::LightList { card, selected } => light_list(fonts, card, *selected),
         Screen::NestCard { nest, .. } if nest.asked.is_some() => nest_status(fonts, nest),
         Screen::NestCard { nest, now } => nest_card(fonts, nest, *now),
-        Screen::ThemePick { theme } => theme_pick(fonts, *theme),
         Screen::TimeFormatPick { hours } => time_format_pick(fonts, *hours),
         Screen::BrightnessPick { automatic, percent } => brightness_pick(fonts, *automatic, *percent),
         Screen::Settings { rows, nest, nest_dial, time_format, selected } => {
@@ -409,8 +404,8 @@ pub fn still_key(screen: &Screen) -> Option<String> {
         _ => None,
     };
     still_part_key(screen).map(|key| match parked(screen) {
-        Some(edge) => format!("{:?} {visual:?} {key} {edge:?}", paint::theme()),
-        None => format!("{:?} {visual:?} {key}", paint::theme()),
+        Some(edge) => format!("{visual:?} {key} {edge:?}"),
+        None => format!("{visual:?} {key}"),
     })
 }
 
@@ -483,7 +478,7 @@ fn line(pixmap: &mut Canvas, fonts: &Fonts, y: f32, text: &str, c: [u8; 3]) {
 // short progress rail. The rail lives outside the number's dirty rectangle,
 // so the existing incremental rendering can animate both independently.
 #[allow(clippy::too_many_arguments)]
-fn aurora_header(
+fn card_header(
     p: &mut Canvas,
     fonts: &Fonts,
     category: &str,
@@ -493,11 +488,11 @@ fn aurora_header(
     accent: [u8; 3],
     visual: Option<&model::Visual>,
 ) {
-    aurora_header_state(p, fonts, category, name, icon_name, entity, accent, 1.0, visual);
+    card_header_state(p, fonts, category, name, icon_name, entity, accent, 1.0, visual);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn aurora_header_state(
+fn card_header_state(
     p: &mut Canvas,
     fonts: &Fonts,
     _category: &str,
@@ -517,14 +512,14 @@ fn aurora_header_state(
     let supplied = visual.is_some_and(|visual| {
         super::illustrations::visual(p, visual, HALF, 187.0, if photo { 184.0 } else { 156.0 }, opacity)
     });
-    if !supplied && !super::illustrations::draw_state(p, icon_name, entity, name, HALF, 187.0, 156.0, opacity) {
+    if !supplied {
         if let Some(found) = icons::lookup_named(icon_name, entity, name) {
             paint::icon(p, found, HALF, 187.0, 156.0, alpha(accent, opacity));
         }
     }
 }
 
-fn aurora_chip(p: &mut Canvas, fonts: &Fonts, words: &str, accent: [u8; 3]) {
+fn card_chip(p: &mut Canvas, fonts: &Fonts, words: &str, accent: [u8; 3]) {
     if words.is_empty() {
         return;
     }
@@ -539,15 +534,13 @@ fn aurora_chip(p: &mut Canvas, fonts: &Fonts, words: &str, accent: [u8; 3]) {
     paint::text(p, fonts.medium(), 24.0, HALF, 293.0, &words, 0.0, accent);
 }
 
-fn aurora_value_surface(_p: &mut Canvas, _accent: [u8; 3]) {}
-
-fn aurora_footer(p: &mut Canvas, fonts: &Fonts, words: &str) {
+fn card_footer(p: &mut Canvas, fonts: &Fonts, words: &str) {
     let size = (24.0 * 240.0 / paint::measure(fonts.regular(), 24.0, words, 0.0).max(240.0)).clamp(20.0, 24.0);
     let words = paint::fit(fonts.regular(), size, words, 0.0, 240.0);
     paint::text(p, fonts.regular(), size, HALF, 450.0, &words, 0.0, paint::MUTED);
 }
 
-fn aurora_rail(p: &mut Canvas, live: Option<&mut paint::Live>, fraction: f32, accent: [u8; 3], active: bool) {
+fn card_rail(p: &mut Canvas, live: Option<&mut paint::Live>, fraction: f32, accent: [u8; 3], active: bool) {
     if let Some(live) = live {
         live.clear(p, (120, 408, 240, 34), 0..=0);
     }
@@ -565,13 +558,13 @@ fn aurora_rail(p: &mut Canvas, live: Option<&mut paint::Live>, fraction: f32, ac
     paint::circle(p, x, 425.0, 5.0, colour(accent));
 }
 
-fn aurora_words(p: &mut Canvas, fonts: &Fonts, words: &str, size: f32, tint: [u8; 3]) {
+fn card_words(p: &mut Canvas, fonts: &Fonts, words: &str, size: f32, tint: [u8; 3]) {
     let words = paint::fit(fonts.medium(), size, words, 0.0, 300.0);
     paint::text(p, fonts.medium(), size, HALF, 381.0, &words, 0.0, tint);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn aurora_number(
+fn card_number(
     p: &mut Canvas,
     live: Option<&mut paint::Live>,
     fonts: &Fonts,
@@ -580,11 +573,11 @@ fn aurora_number(
     size: f32,
     tint: [u8; 3],
 ) {
-    aurora_number_at(p, live, fonts, digits, unit, size, tint, 391.0);
+    card_number_at(p, live, fonts, digits, unit, size, tint, 391.0);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn aurora_number_at(
+fn card_number_at(
     p: &mut Canvas,
     live: Option<&mut paint::Live>,
     fonts: &Fonts,
@@ -615,7 +608,7 @@ fn aurora_number_at(
     }
 }
 
-fn aurora_light_accent(light: &Light) -> [u8; 3] {
+fn card_light_accent(light: &Light) -> [u8; 3] {
     light.rgb.map_or(paint::ACCENT_LIGHT, |rgb| {
         let darkest = *rgb.iter().min().unwrap_or(&0);
         let brightest = *rgb.iter().max().unwrap_or(&255);
@@ -629,7 +622,7 @@ fn aurora_light_accent(light: &Light) -> [u8; 3] {
     })
 }
 
-fn aurora_climate_accent(card: &ClimateCard) -> [u8; 3] {
+fn card_climate_accent(card: &ClimateCard) -> [u8; 3] {
     if card.action == "cooling" || card.mode == "cool" {
         paint::ACCENT_COOL
     } else {
@@ -811,7 +804,7 @@ fn big_number_on(
 ) {
     if paint::custom() {
         let digits = if half && value.fract() >= 0.25 { format!("{:.1}", value) } else { format!("{:.0}", value) };
-        aurora_number(pixmap, live, fonts, &digits, unit, 120.0, c);
+        card_number(pixmap, live, fonts, &digits, unit, 120.0, c);
         return;
     }
 
@@ -851,12 +844,6 @@ fn ring_on(p: &mut Canvas, live: Option<&mut paint::Live>, of: impl Fn(usize) ->
 }
 
 fn icon(pixmap: &mut Canvas, name: &str, entity: &str, cx: f32, cy: f32, size: f32, c: [u8; 3]) {
-    if paint::custom()
-        && entity == "weather"
-        && super::illustrations::weather(pixmap, name.trim_start_matches("mdi:weather-"), cx, cy, size)
-    {
-        return;
-    }
     if let Some(found) = icons::lookup(name, entity) {
         paint::icon(pixmap, found, cx, cy, size, colour(c));
     }
@@ -884,18 +871,17 @@ fn lights_card(fonts: &Fonts, card: &LightsCard) -> Canvas {
         }
         let accent = paint::ACCENT_LIGHT;
         let mut p = paint::face(accent);
-        aurora_header(&mut p, fonts, "LIGHTING", &card.name, &card.icon, "lights", accent, Some(&card.visual));
+        card_header(&mut p, fonts, "LIGHTING", &card.name, &card.icon, "lights", accent, Some(&card.visual));
         let level = room(&card.lights);
         let on = card.lights.iter().filter(|l| l.on).count();
-        aurora_chip(&mut p, fonts, if on > 0 { tr!("state.on") } else { tr!("state.off") }, accent);
-        aurora_value_surface(&mut p, accent);
+        card_chip(&mut p, fonts, if on > 0 { tr!("state.on") } else { tr!("state.off") }, accent);
         if on == 0 {
-            aurora_words(&mut p, fonts, tr!("state.off"), 64.0, paint::INK);
+            card_words(&mut p, fonts, tr!("state.off"), 64.0, paint::INK);
         } else {
-            aurora_number(&mut p, None, fonts, &on.to_string(), "", 120.0, paint::INK);
+            card_number(&mut p, None, fonts, &on.to_string(), "", 120.0, paint::INK);
         }
-        aurora_rail(&mut p, None, level.map_or(0.0, |(v, _)| v as f32 / 100.0), accent, on > 0);
-        aurora_footer(&mut p, fonts, &tr!("lights.count", count = card.lights.len()));
+        card_rail(&mut p, None, level.map_or(0.0, |(v, _)| v as f32 / 100.0), accent, on > 0);
+        card_footer(&mut p, fonts, &tr!("lights.count", count = card.lights.len()));
         return p;
     }
 
@@ -945,7 +931,7 @@ fn light_card(fonts: &Fonts, card: &LightsCard, light: &Light) -> Canvas {
     if light.dimmable {
         light_dim_moving(&mut p, None, fonts, &light, light.on, value, None);
     } else if paint::custom() {
-        aurora_rail(&mut p, None, if light.on { 1.0 } else { 0.0 }, aurora_light_accent(&light), light.on);
+        card_rail(&mut p, None, if light.on { 1.0 } else { 0.0 }, card_light_accent(&light), light.on);
     } else {
         // On or off: the ring full in its colour, or dim.
         paint::ring(&mut p, |_| if light.on { colour(light.colour()) } else { colour(DIM) }, &[]);
@@ -1308,22 +1294,22 @@ fn climate_moving(
     shown: Option<(f32, f64)>,
 ) {
     if card.visual.photo.0.is_some() {
-        let accent = aurora_climate_accent(card);
+        let accent = card_climate_accent(card);
         let value = target.filter(|_| card.mode != "off").or(card.current).unwrap_or(card.min);
         let fraction = sweep.unwrap_or(((value - card.min) / (card.max - card.min).max(0.5)) as f32);
-        aurora_rail(p, live.as_deref_mut(), fraction, accent, card.mode != "off");
+        card_rail(p, live.as_deref_mut(), fraction, accent, card.mode != "off");
         if let Some(t) = target.filter(|_| card.mode != "off") {
             let digits = if card.step < 1.0 && t.fract().abs() >= 0.05 { format!("{t:.1}") } else { format!("{t:.0}") };
             let unit = if card.unit.is_empty() { "°" } else { &card.unit };
-            aurora_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
+            card_number_at(p, live, fonts, &digits, unit, 116.0, climate_ink(), 398.0);
         }
         return;
     }
     if paint::custom() {
-        let accent = aurora_climate_accent(card);
+        let accent = card_climate_accent(card);
         let value = target.filter(|_| card.mode != "off").or(card.current).unwrap_or(card.min);
         let fraction = sweep.unwrap_or(((value - card.min) / (card.max - card.min).max(0.5)) as f32);
-        aurora_rail(p, live.as_deref_mut(), fraction, accent, card.mode != "off");
+        card_rail(p, live.as_deref_mut(), fraction, accent, card.mode != "off");
         if let Some(t) = target.filter(|_| card.mode != "off") {
             let unit = if card.unit.is_empty() { "°" } else { &card.unit };
             big_number_on(
@@ -1450,7 +1436,7 @@ fn media_card(fonts: &Fonts, card: &MediaCard, volume: Option<u8>, progress: Opt
             let artist = paint::fit(fonts.regular(), 24.0, &card.artist, 0.0, 320.0);
             paint::text(&mut p, fonts.regular(), 24.0, HALF, 361.0, &artist, 0.0, paint::MUTED);
         } else {
-            aurora_header_state(
+            card_header_state(
                 &mut p,
                 fonts,
                 "AUDIO",
@@ -1467,8 +1453,7 @@ fn media_card(fonts: &Fonts, card: &MediaCard, volume: Option<u8>, progress: Opt
                 },
                 Some(&card.visual),
             );
-            aurora_chip(&mut p, fonts, &capitalise(&card.state), accent);
-            aurora_value_surface(&mut p, accent);
+            card_chip(&mut p, fonts, &capitalise(&card.state), accent);
             let title = if card.title.is_empty() { capitalise(&card.state) } else { card.title.clone() };
             let title = wrap(fonts.medium(), 32.0, &title, 316.0, 2);
             let first = if title.len() > 1 { 333.0 } else { 351.0 };
@@ -1478,19 +1463,9 @@ fn media_card(fonts: &Fonts, card: &MediaCard, volume: Option<u8>, progress: Opt
             let artist = paint::fit(fonts.regular(), 22.0, &card.artist, 0.0, 308.0);
             paint::text(&mut p, fonts.regular(), 22.0, HALF, 391.0, &artist, 0.0, paint::MUTED);
         }
-        aurora_rail(
-            &mut p,
-            None,
-            progress.or_else(|| volume.map(|v| v as f32 / 100.0)).unwrap_or(0.0),
-            accent,
-            playing,
-        );
+        card_rail(&mut p, None, progress.or_else(|| volume.map(|v| v as f32 / 100.0)).unwrap_or(0.0), accent, playing);
         let volume = volume.map(|v| format!("{v}%")).unwrap_or_default();
-        aurora_footer(
-            &mut p,
-            fonts,
-            if card.can_turn_on || card.can_turn_off { "Press for controls" } else { &volume },
-        );
+        card_footer(&mut p, fonts, if card.can_turn_on || card.can_turn_off { "Press for controls" } else { &volume });
         return p;
     }
 
@@ -1551,7 +1526,7 @@ fn action_card(fonts: &Fonts, card: &ActionCard, done: bool, opened: bool) -> Ca
     if paint::custom() {
         let accent = paint::ACCENT_SCENE;
         let mut p = paint::face(accent);
-        aurora_header(
+        card_header(
             &mut p,
             fonts,
             "AUTOMATION",
@@ -1561,11 +1536,10 @@ fn action_card(fonts: &Fonts, card: &ActionCard, done: bool, opened: bool) -> Ca
             accent,
             Some(&card.visual),
         );
-        aurora_chip(&mut p, fonts, if done { tr!("common.done") } else { "READY" }, accent);
-        aurora_value_surface(&mut p, accent);
+        card_chip(&mut p, fonts, if done { tr!("common.done") } else { "READY" }, accent);
         let glyph = if done { "mdi:check" } else { "mdi:play" };
         icon(&mut p, glyph, "", HALF, 357.0, 78.0, accent);
-        aurora_footer(&mut p, fonts, if opened && !done { tr!("action.hold_to_run") } else { "" });
+        card_footer(&mut p, fonts, if opened && !done { tr!("action.hold_to_run") } else { "" });
         return p;
     }
 
@@ -1594,7 +1568,7 @@ fn camera_card(fonts: &Fonts, card: &CameraCard) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_COVER;
         let mut p = paint::face(accent);
-        aurora_header(
+        card_header(
             &mut p,
             fonts,
             "CAMERA",
@@ -1606,13 +1580,12 @@ fn camera_card(fonts: &Fonts, card: &CameraCard) -> Canvas {
         );
         if let Some(art) = &card.art {
             paint::picture_scaled(&mut p, &art.rgb, art.size, 156, HALF, 187.0, 22.0);
-            aurora_chip(&mut p, fonts, "LIVE VIEW", accent);
+            card_chip(&mut p, fonts, "LIVE VIEW", accent);
         } else {
-            aurora_chip(&mut p, fonts, "LIVE VIEW", accent);
-            aurora_value_surface(&mut p, accent);
+            card_chip(&mut p, fonts, "LIVE VIEW", accent);
             icon(&mut p, "mdi:camera-outline", "camera", HALF, 357.0, 78.0, accent);
         }
-        aurora_footer(&mut p, fonts, tr!("camera.press_for_picture"));
+        card_footer(&mut p, fonts, tr!("camera.press_for_picture"));
         return p;
     }
 
@@ -1732,9 +1705,8 @@ fn settings_card(fonts: &Fonts) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_SECURITY;
         let mut p = paint::face(accent);
-        aurora_header(&mut p, fonts, "THAW", tr!("settings.title"), "mdi:cog", "settings", accent, None);
-        aurora_chip(&mut p, fonts, "PERSONALIZE", accent);
-        aurora_value_surface(&mut p, accent);
+        card_header(&mut p, fonts, "THAW", tr!("settings.title"), "mdi:cog", "settings", accent, None);
+        card_chip(&mut p, fonts, "PERSONALIZE", accent);
         let words = wrap(fonts.medium(), 32.0, tr!("settings.summary"), 310.0, 2);
         let first = if words.len() > 1 { 348.0 } else { 367.0 };
         for (i, words) in words.iter().enumerate() {
@@ -1747,68 +1719,6 @@ fn settings_card(fonts: &Fonts) -> Canvas {
     icon(&mut p, "mdi:cog", "settings", HALF, 168.0, 96.0, WHITE);
     paint::text(&mut p, fonts.regular(), 40.0, HALF, 278.0, tr!("settings.title"), 0.0, WHITE);
     line(&mut p, fonts, 316.0, tr!("settings.summary"), GREY);
-    p
-}
-
-/// A heating thermostat as `theme` draws it, small: a theme's preview.
-fn theme_preview(fonts: &Fonts, theme: paint::Theme) -> (Vec<u8>, u32) {
-    super::visual_pack::with_native_fallback(|| theme_preview_native(fonts, theme))
-}
-
-fn theme_preview_native(fonts: &Fonts, theme: paint::Theme) -> (Vec<u8>, u32) {
-    let shown = paint::theme();
-    paint::set_theme(theme);
-    let card = ClimateCard {
-        id: "preview".into(),
-        name: String::new(),
-        icon: String::new(),
-        mode: "heat".into(),
-        action: "heating".into(),
-        target: Some(22.0),
-        current: Some(20.5),
-        min: 9.0,
-        max: 32.0,
-        step: 0.5,
-        ..ClimateCard::default()
-    };
-    let mut p = if paint::custom() {
-        nest_still(fonts, &Nest::of_card(&card), card.target, false, 0.0, None)
-    } else {
-        paint::face(climate_colours(&card).0)
-    };
-    climate_moving(&mut p, None, fonts, &card, card.target, None, None, Some((0.0, 22.0)));
-    let rgb = p.rgb_upright();
-    paint::set_theme(shown);
-    // The whole dial, its ring round the edge.
-    (rgb, p.side())
-}
-
-/// A scrolling window of the presets; every row fits the round display.
-fn theme_pick(fonts: &Fonts, selected: paint::Theme) -> Canvas {
-    let mut p = paint::face(BLACK);
-    paint::text(&mut p, fonts.medium(), 34.0, HALF, 88.0, tr!("settings.theme"), 0.0, WHITE);
-    let first = selected.index().saturating_sub(1).min(paint::Theme::ALL.len() - 3);
-    for (row, theme) in paint::Theme::ALL.into_iter().skip(first).take(3).enumerate() {
-        let y = 132.0 + row as f32 * 90.0;
-        let chosen = theme == selected;
-        paint::rounded(
-            &mut p,
-            74.0,
-            y,
-            332.0,
-            78.0,
-            28.0,
-            if chosen { colour(paint::select()) } else { alpha(GREY, 0.08) },
-        );
-        let (rgb, size) = theme_preview(fonts, theme);
-        paint::picture_scaled(&mut p, &rgb, size, 62, 122.0, y + 39.0, 31.0);
-        paint::text_at(&mut p, fonts.medium(), 32.0, 171.0, y + 50.0, theme.name(), 0.0, WHITE, 1.0);
-        if chosen {
-            icon(&mut p, "mdi:check", "", 377.0, y + 39.0, 24.0, WHITE);
-        }
-    }
-    let hint = paint::fit(fonts.regular(), 22.0, tr!("settings.theme_hint"), 0.0, 280.0);
-    paint::text(&mut p, fonts.regular(), 22.0, HALF, 432.0, &hint, 0.0, GREY);
     p
 }
 
@@ -1841,7 +1751,7 @@ fn time_format_pick(fonts: &Fonts, hours: u8) -> Canvas {
             icon(&mut p, "mdi:check", "", 377.0, y + 39.0, 24.0, WHITE);
         }
     }
-    let hint = paint::fit(fonts.regular(), 24.0, tr!("settings.theme_hint"), 0.0, 300.0);
+    let hint = paint::fit(fonts.regular(), 24.0, tr!("settings.select_hint"), 0.0, 300.0);
     paint::text(&mut p, fonts.regular(), 24.0, HALF, 398.0, &hint, 0.0, GREY);
     p
 }
@@ -1883,19 +1793,9 @@ fn brightness_still(fonts: &Fonts) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_LIGHT;
         let mut p = paint::face(accent);
-        aurora_header(
-            &mut p,
-            fonts,
-            "THAW",
-            tr!("settings.brightness"),
-            "mdi:brightness-6",
-            "brightness",
-            accent,
-            None,
-        );
-        aurora_chip(&mut p, fonts, tr!("settings.brightness_manual"), accent);
-        aurora_value_surface(&mut p, accent);
-        aurora_footer(&mut p, fonts, tr!("hint.press_when_done"));
+        card_header(&mut p, fonts, "THAW", tr!("settings.brightness"), "mdi:brightness-6", "brightness", accent, None);
+        card_chip(&mut p, fonts, tr!("settings.brightness_manual"), accent);
+        card_footer(&mut p, fonts, tr!("hint.press_when_done"));
         return p;
     }
     let mut p = paint::face(BLACK);
@@ -1908,7 +1808,7 @@ fn brightness_still(fonts: &Fonts) -> Canvas {
 fn brightness_moving(p: &mut Canvas, mut live: Option<&mut paint::Live>, fonts: &Fonts, value: u8, sweep: Option<f32>) {
     let fraction = sweep.unwrap_or((f32::from(value) - 1.0) / 99.0);
     if paint::custom() {
-        aurora_rail(p, live.as_deref_mut(), fraction, paint::ACCENT_LIGHT, true);
+        card_rail(p, live.as_deref_mut(), fraction, paint::ACCENT_LIGHT, true);
     } else {
         let top = paint::tick_at(fraction);
         ring_on(p, live.as_deref_mut(), |i| if i <= top { colour(WHITE) } else { colour(DIM) }, &[top]);
@@ -2043,7 +1943,7 @@ fn room_reading(card: &ClimateCard) -> Option<String> {
 /// Area art carries its own lower fade so the active theme remains visible.
 fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, parked: Parked) -> Canvas {
     let card = &nest.card;
-    let background = if paint::custom() { aurora_climate_accent(card) } else { climate_colours(card).0 };
+    let background = if paint::custom() { card_climate_accent(card) } else { climate_colours(card).0 };
     let mut p = paint::face(background);
     let photo = card.visual.photo.0.as_ref().expect("room photo checked");
     paint::picture_over(&mut p, &photo.rgb, photo.alpha.as_deref(), photo.size, 480, HALF, HALF);
@@ -2070,7 +1970,7 @@ fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bo
     } else {
         room_reading(card).unwrap_or_default()
     };
-    aurora_footer(&mut p, fonts, &foot);
+    card_footer(&mut p, fonts, &foot);
     p
 }
 
@@ -2085,7 +1985,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
     }
     if paint::custom() {
         let card = &nest.card;
-        let accent = aurora_climate_accent(card);
+        let accent = card_climate_accent(card);
         let mut p = paint::face(accent);
         let state_icon = if nest.eco {
             "mdi:leaf"
@@ -2095,13 +1995,12 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
             "mdi:thermostat"
         };
         let chosen_icon = if card.icon.is_empty() { state_icon } else { &card.icon };
-        aurora_header(&mut p, fonts, "CLIMATE", &card.name, chosen_icon, &card.id, accent, Some(&card.visual));
+        card_header(&mut p, fonts, "CLIMATE", &card.name, chosen_icon, &card.id, accent, Some(&card.visual));
         climate_status(&mut p, fonts, nest, setting);
-        aurora_value_surface(&mut p, accent);
         if card.mode == "off" {
-            aurora_words(&mut p, fonts, tr!("state.off"), 64.0, paint::INK);
+            card_words(&mut p, fonts, tr!("state.off"), 64.0, paint::INK);
         } else if target.is_none() {
-            aurora_words(&mut p, fonts, &climate_label(&card.mode), 48.0, paint::INK);
+            card_words(&mut p, fonts, &climate_label(&card.mode), 48.0, paint::INK);
         }
         let foot = if let Some(edge) = parked.as_ref() {
             edge.limit.clone()
@@ -2112,7 +2011,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
         } else {
             nest.next_change.as_deref().map(|time| model::Clock::default().schedule_time(time)).unwrap_or_default()
         };
-        aurora_footer(&mut p, fonts, &foot);
+        card_footer(&mut p, fonts, &foot);
         return p;
     }
 
@@ -2307,10 +2206,10 @@ fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
         if card.visual.photo.0.is_some() {
             paint::text(&mut p, fonts.medium(), 64.0, HALF, 398.0, tr!("nest.eco"), 0.0, climate_ink());
         } else {
-            aurora_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
+            card_words(&mut p, fonts, tr!("nest.eco"), 64.0, paint::INK);
         }
         let value = card.current.unwrap_or(card.min);
-        aurora_rail(
+        card_rail(
             &mut p,
             None,
             ((value - card.min) / (card.max - card.min).max(0.5)) as f32,
@@ -2442,13 +2341,6 @@ fn setting_row(
             ("mdi:clock-outline", tr!("settings.time_format"), time_format_name(time_format).to_owned())
         }
         Setting::NestDial => ("mdi:thermometer", tr!("settings.nest_dial"), switch(nest_dial)),
-        Setting::Theme => (
-            "mdi:palette",
-            tr!("settings.theme"),
-            super::visual_pack::active()
-                .map(|pack| pack.name.clone())
-                .unwrap_or_else(|| paint::theme().name().to_owned()),
-        ),
         Setting::Brightness => (
             "mdi:brightness-6",
             tr!("settings.brightness"),
@@ -2530,10 +2422,9 @@ fn setting_still(fonts: &Fonts, setting: Setting) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_FAN;
         let mut p = paint::face(accent);
-        aurora_header(&mut p, fonts, "PREFERENCES", name, symbol, "setting", accent, None);
-        aurora_chip(&mut p, fonts, tr!("nest.set_to"), accent);
-        aurora_value_surface(&mut p, accent);
-        aurora_footer(&mut p, fonts, tr!("hint.press_when_done"));
+        card_header(&mut p, fonts, "PREFERENCES", name, symbol, "setting", accent, None);
+        card_chip(&mut p, fonts, tr!("nest.set_to"), accent);
+        card_footer(&mut p, fonts, tr!("hint.press_when_done"));
         return p;
     }
     let mut p = paint::face(BLACK);
@@ -2555,7 +2446,7 @@ fn setting_moving(
 ) {
     let Some((low, high, step)) = setting.range(nest.fahrenheit) else { return };
     if paint::custom() {
-        aurora_rail(
+        card_rail(
             p,
             live.as_deref_mut(),
             sweep.unwrap_or(((value - low) / (high - low).max(0.5)) as f32),
@@ -2768,9 +2659,9 @@ fn lights_listed(fonts: &Fonts, name: &str, lights: &[Light], selected: usize, l
 /// does.
 fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked: Parked) -> Canvas {
     if paint::custom() {
-        let accent = aurora_light_accent(light);
+        let accent = card_light_accent(light);
         let mut p = paint::face(accent);
-        aurora_header_state(
+        card_header_state(
             &mut p,
             fonts,
             "LIGHTING",
@@ -2781,10 +2672,9 @@ fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked:
             if on { 1.0 } else { 0.36 },
             Some(&light.visual),
         );
-        aurora_chip(&mut p, fonts, if on { tr!("state.on") } else { tr!("state.off") }, accent);
-        aurora_value_surface(&mut p, accent);
+        card_chip(&mut p, fonts, if on { tr!("state.on") } else { tr!("state.off") }, accent);
         if !on || !light.dimmable {
-            aurora_words(&mut p, fonts, if on { tr!("state.on") } else { tr!("state.off") }, 64.0, paint::INK);
+            card_words(&mut p, fonts, if on { tr!("state.on") } else { tr!("state.off") }, 64.0, paint::INK);
         }
         let hint = if let Some(edge) = parked.as_ref() {
             edge.limit.as_str()
@@ -2797,7 +2687,7 @@ fn light_dim_still(fonts: &Fonts, light: &Light, on: bool, opened: bool, parked:
         } else {
             ""
         };
-        aurora_footer(&mut p, fonts, hint);
+        card_footer(&mut p, fonts, hint);
         return p;
     }
 
@@ -2832,7 +2722,7 @@ fn light_dim_moving(
     sweep: Option<f32>,
 ) {
     if paint::custom() {
-        let accent = aurora_light_accent(light);
+        let accent = card_light_accent(light);
         let amount = if light.dimmable {
             sweep.unwrap_or(along(value as f32, light.brightness_ends().map(f32::from)))
         } else if on {
@@ -2840,7 +2730,7 @@ fn light_dim_moving(
         } else {
             0.0
         };
-        aurora_rail(p, live.as_deref_mut(), if on { amount } else { 0.0 }, accent, on);
+        card_rail(p, live.as_deref_mut(), if on { amount } else { 0.0 }, accent, on);
         if on && light.dimmable {
             big_number_on(p, live, fonts, value as f64, false, "%", number_tint(light.brightness_ring(), value as i32));
         }
@@ -2870,9 +2760,9 @@ fn light_dim_moving(
 /// what the dial sets.
 fn light_dial_still(fonts: &Fonts, light: &Light, what: &str, parked: Parked) -> Canvas {
     if paint::custom() {
-        let accent = aurora_light_accent(light);
+        let accent = card_light_accent(light);
         let mut p = paint::face(accent);
-        aurora_header_state(
+        card_header_state(
             &mut p,
             fonts,
             "LIGHTING",
@@ -2883,9 +2773,8 @@ fn light_dial_still(fonts: &Fonts, light: &Light, what: &str, parked: Parked) ->
             if light.on { 1.0 } else { 0.36 },
             Some(&light.visual),
         );
-        aurora_chip(&mut p, fonts, what, accent);
-        aurora_value_surface(&mut p, accent);
-        aurora_footer(&mut p, fonts, parked.as_ref().map_or("", |edge| edge.limit.as_str()));
+        card_chip(&mut p, fonts, what, accent);
+        card_footer(&mut p, fonts, parked.as_ref().map_or("", |edge| edge.limit.as_str()));
         return p;
     }
 
@@ -2942,7 +2831,7 @@ fn warmth_moving(
         let [low, high] = light.kelvin_ends();
         let amount = sweep.unwrap_or(along(value as f32, [low as f32, high as f32]));
         let accent = kelvin_rgb(value as f32).map(|c| ((c as u16 * 3 + 28) / 4) as u8);
-        aurora_rail(p, live.as_deref_mut(), amount, accent, true);
+        card_rail(p, live.as_deref_mut(), amount, accent, true);
         big_text_on(p, live, fonts, &value.to_string(), "K", 132.0, number_tint(light.kelvin_ring(), value as i32));
         return;
     }
@@ -2960,7 +2849,7 @@ fn warmth_moving(
 /// light's hue, a swatch of it in the middle.
 fn hue_moving(p: &mut Canvas, live: Option<&mut paint::Live>, _fonts: &Fonts, value: u16, sweep: Option<f32>) {
     if paint::custom() {
-        aurora_rail(p, live, sweep.unwrap_or(value as f32 / 360.0), hue_rgb(value as f32), true);
+        card_rail(p, live, sweep.unwrap_or(value as f32 / 360.0), hue_rgb(value as f32), true);
         paint::circle(p, HALF, 357.0, 44.0, colour(hue_rgb(value as f32)));
         return;
     }
@@ -2986,7 +2875,7 @@ fn big_text_on(
     c: [u8; 3],
 ) {
     if paint::custom() {
-        aurora_number(pixmap, live, fonts, digits, unit, size.min(120.0), c);
+        card_number(pixmap, live, fonts, digits, unit, size.min(120.0), c);
         return;
     }
 
@@ -3013,7 +2902,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
     if paint::custom() {
         let accent = paint::ACCENT_MEDIA;
         let mut p = paint::face(accent);
-        aurora_header_state(
+        card_header_state(
             &mut p,
             fonts,
             "AUDIO",
@@ -3030,8 +2919,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
             },
             Some(&card.visual),
         );
-        aurora_chip(&mut p, fonts, &capitalise(&card.state), accent);
-        aurora_value_surface(&mut p, accent);
+        card_chip(&mut p, fonts, &capitalise(&card.state), accent);
         let hint = parked.as_ref().map_or_else(
             || {
                 if card.can_turn_on && matches!(card.state.as_str(), "off" | "standby") {
@@ -3044,7 +2932,7 @@ fn volume_still(fonts: &Fonts, card: &MediaCard, parked: Parked) -> Canvas {
             },
             |edge| edge.limit.as_str(),
         );
-        aurora_footer(&mut p, fonts, hint);
+        card_footer(&mut p, fonts, hint);
         return p;
     }
 
@@ -3066,7 +2954,7 @@ fn volume_moving(
     sweep: Option<f32>,
 ) {
     if paint::custom() {
-        aurora_rail(
+        card_rail(
             p,
             live.as_deref_mut(),
             sweep.unwrap_or(along(value as f32, card.volume_ends().map(f32::from))),
@@ -3408,18 +3296,18 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
     if paint::custom() && glance.layout == Layout::Number && glance.visual.artwork.is_some() {
         let big = glance.big.clone().unwrap_or_default();
         let accent = paint::ACCENT_FAN;
-        aurora_header(&mut p, fonts, "READING", &big.label, "mdi:gauge", "sensor", accent, Some(&glance.visual));
+        card_header(&mut p, fonts, "READING", &big.label, "mdi:gauge", "sensor", accent, Some(&glance.visual));
         let value = if big.value.trim().is_empty() { "—" } else { big.value.trim() };
-        aurora_chip(&mut p, fonts, "Live", accent);
+        card_chip(&mut p, fonts, "Live", accent);
         if value.parse::<f64>().is_ok() {
-            aurora_number(&mut p, None, fonts, value, &big.unit, 120.0, paint::INK);
+            card_number(&mut p, None, fonts, value, &big.unit, 120.0, paint::INK);
         } else {
-            aurora_words(&mut p, fonts, value, 64.0, paint::INK);
+            card_words(&mut p, fonts, value, 64.0, paint::INK);
         }
         if let Some(words) = glance.lines.as_ref().and_then(|lines| {
             lines.iter().filter_map(|line| line.text.as_deref()).find(|words| !words.trim().is_empty())
         }) {
-            aurora_footer(&mut p, fonts, words);
+            card_footer(&mut p, fonts, words);
         }
         if glance.dim {
             paint::warm_dim(&mut p, glance.dim_level.unwrap_or(paint::DIM_LEVEL));
@@ -3471,10 +3359,7 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                     if paint::custom() { 192.0 } else { 64.0 },
                     1.0,
                 );
-                if !supplied
-                    && (!paint::custom()
-                        || !super::illustrations::weather(&mut p, &weather.condition, HALF, 145.0, 192.0))
-                {
+                if !supplied {
                     icon(
                         &mut p,
                         &format!("mdi:{}", weather_icon(&weather.condition)),
@@ -3973,7 +3858,7 @@ fn options_card(fonts: &Fonts, card: &OptionsCard) -> Canvas {
         let accent = paint::ACCENT_SECURITY;
         let mut p = paint::face(accent);
         let lock = card.id.starts_with("lock.");
-        aurora_header(
+        card_header(
             &mut p,
             fonts,
             if lock { "SECURITY" } else { "OPTIONS" },
@@ -3991,11 +3876,10 @@ fn options_card(fonts: &Fonts, card: &OptionsCard) -> Canvas {
             accent,
             Some(&card.visual),
         );
-        aurora_chip(&mut p, fonts, if lock { "DOOR LOCK" } else { "SELECTED" }, accent);
-        aurora_value_surface(&mut p, accent);
-        aurora_words(&mut p, fonts, card.current.as_deref().unwrap_or("—"), 56.0, paint::INK);
+        card_chip(&mut p, fonts, if lock { "DOOR LOCK" } else { "SELECTED" }, accent);
+        card_words(&mut p, fonts, card.current.as_deref().unwrap_or("—"), 56.0, paint::INK);
         if lock {
-            aurora_footer(&mut p, fonts, "Press to choose");
+            card_footer(&mut p, fonts, "Press to choose");
         }
         return p;
     }
@@ -4097,7 +3981,7 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
         let mut p = paint::face(accent);
         let open = matches!(card.state.as_str(), "open" | "opening");
         let fallback = if open { "mdi:window-shutter-open" } else { "mdi:window-shutter" };
-        aurora_header(
+        card_header(
             &mut p,
             fonts,
             "ACCESS",
@@ -4107,10 +3991,9 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
             accent,
             Some(&card.visual),
         );
-        aurora_chip(&mut p, fonts, &capitalise(&card.state), accent);
-        aurora_value_surface(&mut p, accent);
+        card_chip(&mut p, fonts, &capitalise(&card.state), accent);
         if !card.positionable {
-            aurora_words(&mut p, fonts, &capitalise(&card.state), 56.0, paint::INK);
+            card_words(&mut p, fonts, &capitalise(&card.state), 56.0, paint::INK);
         }
         let hint = parked.as_ref().map_or_else(
             || {
@@ -4128,7 +4011,7 @@ fn cover_still(fonts: &Fonts, card: &CoverCard, opened: bool, parked: Parked) ->
             },
             |edge| edge.limit.as_str(),
         );
-        aurora_footer(&mut p, fonts, hint);
+        card_footer(&mut p, fonts, hint);
         return p;
     }
 
@@ -4161,7 +4044,7 @@ fn cover_moving(
     sweep: Option<f32>,
 ) {
     if paint::custom() {
-        aurora_rail(
+        card_rail(
             p,
             live.as_deref_mut(),
             sweep.unwrap_or(along(value as f32, card.position_ends().map(f32::from))),
@@ -4223,7 +4106,7 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
     if paint::custom() {
         let accent = paint::ACCENT_FAN;
         let mut p = paint::face(accent);
-        aurora_header_state(
+        card_header_state(
             &mut p,
             fonts,
             "AIRFLOW",
@@ -4234,11 +4117,10 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
             if on { 1.0 } else { 0.36 },
             Some(&card.visual),
         );
-        aurora_chip(&mut p, fonts, if on { tr!("state.on") } else { tr!("state.off") }, accent);
-        aurora_value_surface(&mut p, accent);
+        card_chip(&mut p, fonts, if on { tr!("state.on") } else { tr!("state.off") }, accent);
         let caption = fan_caption(card, on, value);
         if !caption.is_empty() {
-            aurora_words(&mut p, fonts, &caption, 64.0, paint::INK);
+            card_words(&mut p, fonts, &caption, 64.0, paint::INK);
         }
         let hint = parked.as_ref().map_or_else(
             || {
@@ -4252,7 +4134,7 @@ fn fan_still(fonts: &Fonts, card: &FanCard, opened: bool, on: bool, value: u8, p
             },
             |edge| edge.limit.as_str(),
         );
-        aurora_footer(&mut p, fonts, hint);
+        card_footer(&mut p, fonts, hint);
         return p;
     }
 
@@ -4294,7 +4176,7 @@ fn fan_moving(
         } else {
             0.0
         };
-        aurora_rail(p, live.as_deref_mut(), amount, paint::ACCENT_FAN, on);
+        card_rail(p, live.as_deref_mut(), amount, paint::ACCENT_FAN, on);
         if speed && card.speeds.is_empty() {
             big_number_on(p, live, fonts, value as f64, false, "%", number_tint(card.percentage_ring(), value as i32));
         }
@@ -4421,18 +4303,17 @@ fn alarm_screen(fonts: &Fonts, card: &AlarmCard, now: Option<f64>, note: Option<
             paint::ACCENT_SECURITY
         };
         let mut p = paint::face(accent);
-        aurora_header(&mut p, fonts, "SECURITY", name, icon_name, &card.id, accent, Some(&card.visual));
-        aurora_chip(&mut p, fonts, word, accent);
-        aurora_value_surface(&mut p, accent);
+        card_header(&mut p, fonts, "SECURITY", name, icon_name, &card.id, accent, Some(&card.visual));
+        card_chip(&mut p, fonts, word, accent);
         let timed = matches!(card.state.as_str(), "arming" | "pending");
         if let Some((_, seconds)) = now.and_then(|at| card.left(at)).filter(|_| timed) {
-            aurora_number(&mut p, None, fonts, &seconds.to_string(), "s", 120.0, paint::INK);
+            card_number(&mut p, None, fonts, &seconds.to_string(), "s", 120.0, paint::INK);
             let amount =
                 card.left(now.unwrap_or_default()).map_or(0.0, |(span, remaining)| remaining as f32 / span.max(1.0));
-            aurora_rail(&mut p, None, amount, accent, true);
+            card_rail(&mut p, None, amount, accent, true);
         } else {
-            aurora_words(&mut p, fonts, word, 52.0, if card.state == "triggered" { state_accent } else { paint::INK });
-            aurora_rail(&mut p, None, if card.armed().is_some() { 1.0 } else { 0.0 }, accent, card.armed().is_some());
+            card_words(&mut p, fonts, word, 52.0, if card.state == "triggered" { state_accent } else { paint::INK });
+            card_rail(&mut p, None, if card.armed().is_some() { 1.0 } else { 0.0 }, accent, card.armed().is_some());
         }
         let hint = if let Some(note) = note {
             note
@@ -4445,7 +4326,7 @@ fn alarm_screen(fonts: &Fonts, card: &AlarmCard, now: Option<f64>, note: Option<
         } else {
             ""
         };
-        aurora_footer(&mut p, fonts, hint);
+        card_footer(&mut p, fonts, hint);
         return p;
     }
 
@@ -4946,7 +4827,6 @@ mod tests {
     fn rooms_keep_clear_of_the_target_and_now_and_each_other() {
         use super::RoomAt::*;
         use crate::ui::paint::tick_at;
-        crate::ui::paint::set_theme(crate::ui::paint::Theme::Nest);
         let at = |t: f64| tick_at(((t - 7.0) / 23.0) as f32);
         // Apart from everything: on their own ticks, coolest first.
         let card = rooms_card(
@@ -4990,10 +4870,7 @@ mod tests {
         );
         // One room in the way of the temperature now's number.
         let beside = rooms_card(r##"{"name":"Nest","current":18.0,"colour":"#F0E442"}"##, 20.0, 18.6);
-        for (theme, card) in
-            [paint::Theme::Nest, paint::Theme::Porcelain].into_iter().flat_map(|t| [(t, &card), (t, &beside)])
-        {
-            paint::set_theme(theme);
+        for card in [&card, &beside] {
             let nest = Nest::of_card(card);
             let screen = |target: f64| Screen::NestSet {
                 nest: Cow::Borrowed(&nest),
@@ -5011,7 +4888,7 @@ mod tests {
             super::moving(&mut whole, &fonts, &screen(19.5), None, None);
             let differ =
                 canvas.pixmap.data().iter().zip(whole.pixmap.data()).filter(|(a, b)| a.abs_diff(**b) > 2).count();
-            assert_eq!(differ, 0, "{theme:?}: {differ} bytes differ");
+            assert_eq!(differ, 0, "{differ} bytes differ");
         }
     }
 

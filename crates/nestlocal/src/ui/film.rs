@@ -350,9 +350,7 @@ fn ui_film() {
         film.hold(18);
     }
 
-    for theme in [paint::Theme::Porcelain, paint::Theme::Nest] {
-        paint::set_theme(theme);
-        let porcelain = theme == paint::Theme::Porcelain;
+    {
         let lamp_cards = parse(60, 21.5, 35, "Slow Tide");
         let [Card::Lights(lamp), Card::Climate(kitchen), Card::Media(speaker)] = &lamp_cards.cards[..] else {
             panic!()
@@ -388,7 +386,7 @@ fn ui_film() {
                 ((value as f64 - card.min) / (card.max - card.min)) as f32,
             )
         };
-        if porcelain {
+        {
             film.caption("Across the room: the time, the weather, what's on");
             glanced(&mut film, &fonts, 300, false);
             film.caption("Walk up: your devices, around the thermostat");
@@ -424,56 +422,8 @@ fn ui_film() {
             let heating = deck(&fonts, 85, 23.0, 52, 22.5);
             open(&mut film, &fonts, &louder, &heating, 0, &[(20.0, 0), (22.5, 80)], &set);
             film.hold(20);
-            film.caption("Thaw's look, or the Nest's own");
-            film.turn(&fonts, &heating, 0, 6, 8);
-            film.hold(16);
-            film.zoom(&fonts, &heating, 6, zoom::zoomed(), 1.0);
-            film.fade(&device::frame(screens::draw(
-                &fonts,
-                &Screen::ThemePick { theme: paint::Theme::Porcelain },
-                None,
-            )));
-            film.hold(40);
-            film.show(&device::frame(screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Nest }, None)));
-            film.hold(40);
-        } else {
-            let heating = deck(&fonts, 85, 23.0, 52, 22.5);
-            film.fade(&heating.frame(&fonts, 6.0, 1.0));
-            film.zoom(&fonts, &heating, 6, 1.0, zoom::zoomed());
-            film.hold(20);
-            film.turn(&fonts, &heating, 6, 3, 26);
-            film.hold(40);
-            film.turn(&fonts, &heating, 3, 1, 26);
-            film.hold(24);
-            let softer = deck(&fonts, 40, 23.0, 52, 22.5);
-            let lit = parse(85, 23.0, 52, "Slow Tide");
-            let Card::Lights(lamp) = &lit.cards[0] else { panic!() };
-            let light = &lamp.lights[0];
-            let dim = |value: f32| (Screen::LightDim { light, on: true, value: value.round() as u8 }, value / 100.0);
-            open(&mut film, &fonts, &heating, &softer, 1, &[(85.0, 0), (40.0, 70)], &dim);
-            film.turn(&fonts, &softer, 1, 0, 26);
-            film.hold(24);
-            let thermostat = nest(22.5, 21.0);
-            let set = |value: f32| {
-                let target = (value as f64 * 2.0).round() / 2.0;
-                let card = &thermostat.card;
-                (
-                    Screen::NestSet {
-                        nest: std::borrow::Cow::Borrowed(&thermostat),
-                        target,
-                        pulse: None,
-                        setting: true,
-                        shown: None,
-                    },
-                    ((value as f64 - card.min) / (card.max - card.min)) as f32,
-                )
-            };
-            let settled = deck(&fonts, 40, 23.0, 52, 21.5);
-            open(&mut film, &fonts, &softer, &settled, 0, &[(22.5, 0), (19.5, 70), (21.5, 55)], &set);
         }
     }
-    // It ends as it began, in Thaw's look.
-    paint::set_theme(paint::Theme::Porcelain);
     film.caption("Thaw: Home Assistant on your Nest's own screen");
     glanced(&mut film, &fonts, 210, true);
     let captions: String = film.captions.iter().map(|(frame, text)| format!("{frame}\t{text}\n")).collect();

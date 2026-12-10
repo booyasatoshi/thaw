@@ -78,7 +78,13 @@ fn stock_factories_branch_to_the_linked_screen_and_undo_exactly() {
         }
         let address = built.manifest["payload_address"].as_u64().unwrap() as u32;
         let offset = file_offset(&built.output, address);
-        compare_lld(&object, address, &bindings, &built.output[offset..]);
+        // Device-specific patches may append handlers after the screen.
+        // Compare LLVM with exactly the linked object's span; the full
+        // executable's journal and undo are checked below.
+        let linked = linker::link(&object, address, &bindings).unwrap();
+        let screen = &built.output[offset..offset + linked.bytes.len()];
+        assert_eq!(screen, linked.bytes);
+        compare_lld(&object, address, &bindings, screen);
         if let Some(previous) = std::env::var_os("NLCLIENT_REFERENCE_BUILDER") {
             let tmp = tempfile::tempdir().unwrap();
             let screen = tmp.path().join("screen.o");

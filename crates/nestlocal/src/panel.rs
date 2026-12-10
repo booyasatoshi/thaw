@@ -56,7 +56,6 @@ impl Panel {
             "alarm_result" => self.ui.set_alarm_result(payload),
             "glance_try" => self.ui.try_glance(payload),
             "focus" => self.ui.focus_order(payload),
-            "ui_theme" => self.ui.set_theme(&text()),
             "screen_on" => crate::thermostat::commands::on_off(&text()).map(|on| self.ui.keep_on(on)),
             "screen_wake" => {
                 self.ui.wake();
@@ -74,11 +73,11 @@ impl Panel {
 
     pub fn capabilities(&self) -> Value {
         json!({
-            "cards": self.enabled(), "theme_selection": self.enabled(),
+            "cards": self.enabled(), "theme_selection": false,
             "focus": self.enabled(), "heat_control": false, "acting": false,
             "paired_sensors": true, "hot_water_demand": false,
             "artwork": self.enabled(), "area_photos": self.enabled(),
-            "themes": ["Cobalt", "Juniper", "Ember", "Aurora", "Porcelain", "Nest"],
+            "themes": [],
             "visual_packs": self.enabled(), "renderer_api": 1,
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
         })
@@ -121,7 +120,7 @@ impl Bridge {
             return;
         }
         self.publish(&format!("{}/ui/protocol", self.mqtt.base), true, ui::PROTOCOL.to_string().as_bytes());
-        self.publish(&format!("{}/ui/theme", self.mqtt.base), true, self.panel.ui.theme_name().as_bytes());
+        self.publish(&format!("{}/ui/theme", self.mqtt.base), true, b"");
         self.publish(
             &format!("{}/ui/visual_pack", self.mqtt.base),
             true,
@@ -212,10 +211,6 @@ impl ui::Sender for Bridge {
             0,
             false,
         );
-    }
-
-    fn theme_changed(&self, name: &str) {
-        self.publish(&format!("{}/ui/theme", self.mqtt.base), true, name.as_bytes());
     }
 
     fn visual_pack_changed(&self, status: &Value) {
@@ -312,7 +307,6 @@ mod tests {
         for (name, payload) in [
             ("ui", b"{".as_slice()),
             ("art/camera.front", b"not an image".as_slice()),
-            ("ui_theme", b"unknown".as_slice()),
             ("screen_on", b"not a boolean".as_slice()),
         ] {
             assert!(bridge.panel.receive(name, payload).unwrap().is_err(), "{name}");

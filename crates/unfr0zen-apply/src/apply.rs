@@ -173,7 +173,7 @@ fn check_nlclient(objects: &Path, stock: &Path) -> Result<()> {
     for mask in 0..1 << Section::ALL.len() {
         let sections: Vec<_> =
             Section::ALL.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, s)| *s).collect();
-        if compact && (sections.contains(&Section::Themes) || sections.len() > Section::LEGACY.len()) {
+        if compact && sections.len() > Section::LEGACY.len() {
             continue;
         }
         let built = link_screen(&source, &modern, legacy.as_deref(), &sections)
@@ -540,12 +540,6 @@ fn run(
         if dry_run { " (dry run: nothing written)" } else { ", verified on flash" }
     );
     if !dry_run {
-        // A firmware update replaces the renderer, not the user's themes.
-        // The restart that follows is no crash: reset the renderer's guard.
-        match fs::remove_file(root.join(scratch::THEME_GUARD)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
-            _ => {}
-        }
         let mut env = env.to_vec();
         env.push(("UNFR0ZEN_CHANGES", changes.len().to_string()));
         script_data(&post_setup, bundle::POST_SETUP, out, &env)?;

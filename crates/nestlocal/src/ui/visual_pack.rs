@@ -421,7 +421,7 @@ impl Pack {
 
 thread_local! { static NATIVE_FALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
-/// Built-in theme thumbnails describe the fallback being selected, while the
+/// Draw neutral controls for safety overlays, previews and validation while an
 /// installed pack remains active for the surrounding screen and other threads.
 pub fn with_native_fallback<T>(draw: impl FnOnce() -> T) -> T {
     struct Restore(bool);
@@ -505,7 +505,6 @@ pub fn scene_name(screen: &Screen<'_>) -> &'static str {
         Screen::NestSet { .. } => "climate.set",
         Screen::Settings { .. } => "settings.list",
         Screen::SettingSet { .. } => "settings.value",
-        Screen::ThemePick { .. } => "settings.theme",
         Screen::TimeFormatPick { .. } => "settings.time",
         Screen::BrightnessPick { .. } => "settings.brightness",
         Screen::BrightnessSet { .. } => "settings.brightness_value",
@@ -797,10 +796,6 @@ fn context<'a>(screen: &'a Screen<'_>) -> Context<'a> {
         Screen::TimeFormatPick { hours } => {
             c.put("name", "Time format");
             c.put("value", hours);
-        }
-        Screen::ThemePick { theme } => {
-            c.put("name", "Theme");
-            c.put("value", theme.name());
         }
         Screen::SettingSet { value, .. } => {
             c.put("name", "Temperature");

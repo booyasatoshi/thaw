@@ -204,6 +204,7 @@ impl Outdoor {
     /// Everything known so far, whatever is missing: temp_c, humidity,
     /// the current conditions (icon, sunrise, sunset) and forecast, under
     /// the names of the /weather answer, and Home Assistant's condition.
+    #[cfg(test)]
     pub fn known(&self) -> Fields {
         let s = self.state.lock().unwrap();
         let mut known = Fields::new();

@@ -1,8 +1,7 @@
 #!/bin/sh
 # nestlocal and thread-rcp for the thermostat, ARMv7 binaries against the
-# gen 1's and gen 2's glibc 2.19 (which the gen 3's 2.31 also runs; the gen 3's GPU
-# libraries, which nestlocal loads at run time for the theme, are glibc
-# shared objects) into build/thread, with nestlocal copied to
+# gen 1's and gen 2's glibc 2.19 (which the gen 3's 2.31 also runs)
+# into build/thread, with nestlocal copied to
 # build/nestlocal-armv7 for the app.
 # nestlocal carries the radio images (radio.sh) and zbwake.ko for each release
 # (platform/common/zbwake/build.sh for gen 3 and Onyx, the j49's beside them as j49.ko): their
@@ -10,8 +9,7 @@
 # libwakefilter.so (platform/common/wakefilter), which the app installs beside
 # nestlocal for Matter, builds here too, into build/wakefilter, and so does
 # liblocalcloud.so (platform/common/localcloud), preloaded into nlclient
-# beside nestlocal, into build/localcloud, and what draws customizable themes
-# (platform/common/theme) into build/theme. Run inside the build
+# beside nestlocal, into build/localcloud. Run inside the build
 # image, with the repository mounted at its host path.
 set -eu
 thread_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
@@ -23,7 +21,6 @@ nestlocal_target_dir=${NESTLOCAL_TARGET_DIR:-.work/nestlocal-target}
 mkdir -p build/thread
 sh platform/common/wakefilter/build.sh build/wakefilter
 sh platform/common/localcloud/build.sh build/localcloud
-sh platform/common/theme/build.sh build/theme
 # For the Cortex-A8 (the gen 1's and gen 2's; the gen 3's A9 runs it too).
 # A fixed-address executable, bound lazily: their glibc 2.19 loader
 # crashes binding a Rust binary now, and its 2.6.37 kernel maps a PIE among

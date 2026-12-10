@@ -142,12 +142,10 @@ static void duration_wheel_test(void) {
     assert(f.page == CUSTOM_HOLD_DURATION && !f.hold_fraction);
 }
 static void menu_insertion_test(void) {
-    /* The controller's native settings never offer the independent Lua
-     * themes; non-controller installations retain their native picker. */
-    assert(custom_menu_sections(15, 0) == 31);
-    assert(custom_menu_sections(15, 1) == (31 & ~SECTION_THEMES));
-    assert(custom_menu_sections(0, 0) == SECTION_SCHEDULE);
-    assert(custom_menu_sections(SECTION_THEMES, 1) == SECTION_SCHEDULE);
+    /* Retired section bits never create native entries. */
+    assert(custom_menu_sections(15) == 27);
+    assert(custom_menu_sections(0) == SECTION_SCHEDULE);
+    assert(custom_menu_sections(4) == SECTION_SCHEDULE);
     /* Right after the leading Temperature sentinel, before the first stock
      * entry listed, whichever it is; never later, nor before the trailing
      * sentinel. */
@@ -282,13 +280,12 @@ int main(void) {
     for (unsigned int i = 0; i < CUSTOM_SCREENS; i++) {
         enum custom_page want = custom_screen_section(i) == SECTION_ZIGBEE   ? CUSTOM_ZIGBEE
                                 : custom_screen_section(i) == SECTION_MATTER ? CUSTOM_MATTER
-                                : custom_screen_section(i) == SECTION_THEMES ? CUSTOM_THEMES
                                 : custom_screen_section(i) == SECTION_DOOM   ? CUSTOM_DOOM
                                                                              : CUSTOM_SCHEDULE_HOME;
         assert(custom_root(custom_screen_name(i)) == want && !(sections & custom_screen_section(i)));
         sections |= custom_screen_section(i);
     }
-    assert(sections == 31);
+    assert(sections == 27);
     assert(custom_root("account") == CUSTOM_HOME && custom_root("templock") == CUSTOM_HOME);
     assert(custom_root("legalinfo") == CUSTOM_HOME && custom_root("appsetup") == CUSTOM_HOME);
     /* UNFR0ZEN: Done leaves; Back has no page to go to. */
@@ -346,18 +343,5 @@ int main(void) {
     assert(f.action_failed && f.page == CUSTOM_DOOM);
     fail = 0;
     assert(custom_choose(&f, 1, request, 0) == 2 && !f.action_failed);
-    /* Themes: a choice asks for it and leaves, as Back does; a failed one stays. */
-    f = (struct custom_flow){.page = CUSTOM_THEMES, .root = CUSTOM_THEMES, .theme_count = 4};
-    for (int choice = 0; choice < f.theme_count; choice++) {
-        assert(custom_choose(&f, choice, request, 0) == 2 && last == 3 + choice && !f.action_failed);
-    }
-    fail = 1;
-    assert(custom_choose(&f, 0, request, 0) == 1 && last == 3 && f.action_failed && f.page == CUSTOM_THEMES);
-    fail = 0;
-    last = -1;
-    assert(custom_choose(&f, f.theme_count, request, 0) == 2 && last == -1);
-    f.theme_count = 7;
-    assert(custom_choose(&f, 6, request, 0) == 2 && last == 9);
-    assert(custom_choose(&f, 8, request, 0) == 1);
     return 0;
 }

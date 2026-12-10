@@ -108,6 +108,15 @@ pub trait Volume {
     }
 
     fn remove(&mut self, name: &str) -> Result<()>;
+    /// Removes a dedicated feature tree, including hidden entries, without
+    /// following a link at the named entry. Unsupported directory removal
+    /// fails rather than claiming that cleanup succeeded.
+    fn remove_tree(&mut self, name: &str) -> Result<()> {
+        if self.entry_kind(name)? == Some(EntryKind::Directory) {
+            return device(format!("recursive removal is not supported for {name}"));
+        }
+        self.remove(name)
+    }
     fn remount(&mut self, writable: bool) -> Result<()>;
     /// SHA-256 and "uid:gid mode" of each file, read back from flash.
     fn digests(&mut self, names: &[String]) -> Result<Digests>;

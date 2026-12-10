@@ -15,7 +15,6 @@ use super::model::{
     past, AlarmCard, AlarmResult, Alert, Card, Cards, ClimateCard, ClimateChoice, Code, Command, Far, FocusCard,
     Glance, Near, Nest, Ring, Sound, Wake,
 };
-use super::paint::Theme;
 use crate::logf;
 use crate::tr;
 use crate::ui::Sensor;
@@ -370,8 +369,6 @@ pub enum Setting {
     AuxLockoutTemperature,
     CompressorLockout,
     CompressorLockoutTemperature,
-    /// How the screens look: the Nest's own, or Thaw's.
-    Theme,
     /// Automatic display brightness, or a manual percentage.
     Brightness,
     /// The Wi-Fi interface's current IP address, read only.
@@ -607,10 +604,6 @@ pub enum Mode {
         setting: Setting,
         value: f64,
     },
-    /// Settings' selected display preset.
-    ThemePick {
-        theme: Theme,
-    },
     TimeFormatPick {
         hours: u8,
     },
@@ -710,7 +703,6 @@ impl Mode {
                 | Mode::Sources { .. }
                 | Mode::FanList { .. }
                 | Mode::Settings { .. }
-                | Mode::ThemePick { .. }
                 | Mode::TimeFormatPick { .. }
                 | Mode::HeatPumpBalancePick { .. }
                 | Mode::BrightnessPick { .. }
@@ -785,10 +777,6 @@ pub enum Effect {
     /// Nest's own dial for the thermostat (true), or the thermostat card:
     /// kept for the next start.
     NestDial(bool),
-    /// The selected appearance, kept for the next start.
-    Theme {
-        theme: Theme,
-    },
     /// The explicitly selected local 12- or 24-hour format, kept on disk.
     TimeFormat(u8),
     /// The Focus card's timer changed: kept, and told to Home Assistant.
@@ -871,8 +859,6 @@ pub struct Machine {
     /// When a media player's ring last turned: its volume shows large for
     /// VOLUME_SHOWN after, its track the rest of the time.
     pub volume_at: Option<Instant>,
-    /// The exact display preset, including its palette and material.
-    pub theme: Theme,
     /// None follows HA; an explicit local choice survives retained updates.
     pub time_format: Option<u8>,
     /// nlclient's screen patch lets the UI hold the display at rest, its own
@@ -974,7 +960,6 @@ impl Machine {
             menu_stepped: None,
             dial_offset: 0.0,
             volume_at: None,
-            theme: Theme::Nest,
             time_format: None,
             rests: false,
             near_at: None,
@@ -1202,7 +1187,6 @@ impl Machine {
         if nest.is_some_and(|n| !n.acting) {
             // A panel on the wall: nothing of heating.
             return vec![
-                Setting::Theme,
                 Setting::Brightness,
                 Setting::WifiAddress,
                 Setting::Scale,
@@ -1238,7 +1222,6 @@ impl Machine {
             }
             rows.extend([Setting::CompressorLockout, Setting::CompressorLockoutTemperature]);
         }
-        rows.push(Setting::Theme);
         rows.push(Setting::Brightness);
         rows.push(Setting::WifiAddress);
         rows.push(Setting::Scale);
@@ -1804,7 +1787,6 @@ impl Machine {
                     self.pending = None;
                     self.edit_origin = Some(match self.mode {
                         Mode::SettingSet { setting, .. } => self.settings_at(setting),
-                        Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
                         Mode::TimeFormatPick { .. } => self.settings_at(Setting::TimeFormat),
                         Mode::HeatPumpBalancePick { .. } => self.settings_at(Setting::HeatPumpBalance),
                         Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => {
@@ -2108,7 +2090,6 @@ impl Machine {
                     | Mode::Sources { .. }
                     | Mode::FanList { .. }
                     | Mode::Settings { .. }
-                    | Mode::ThemePick { .. }
                     | Mode::TimeFormatPick { .. }
                     | Mode::HeatPumpBalancePick { .. }
                     | Mode::BrightnessPick { .. }
@@ -2566,10 +2547,6 @@ impl Machine {
                 let rows = self.settings().len() as i32;
                 self.mode = Mode::Settings { selected: (selected as i32 + steps).clamp(0, rows - 1) as usize };
             }
-            Mode::ThemePick { theme } => {
-                let selected = (theme.index() as i32 + steps).clamp(0, Theme::ALL.len() as i32 - 1);
-                self.mode = Mode::ThemePick { theme: Theme::at(selected as usize) };
-            }
             Mode::HeatPumpBalancePick { balance } => {
                 let last = crate::thermostat::commands::HEAT_PUMP_BALANCE.len() as i32;
                 self.mode = Mode::HeatPumpBalancePick { balance: (i32::from(balance) + steps).clamp(0, last) as u8 };
@@ -2944,13 +2921,6 @@ impl Machine {
                 let Some(&setting) = self.settings().get(selected) else { return };
                 self.choose_setting(setting, out);
             }
-            Mode::ThemePick { theme } => {
-                if theme != self.theme || super::visual_pack::active().is_some() {
-                    self.theme = theme;
-                    out.push(Effect::Theme { theme });
-                }
-                self.mode = self.settings_at(Setting::Theme);
-            }
             Mode::TimeFormatPick { hours } => {
                 // Selecting even the current HA format pins it locally.
                 if self.time_format != Some(hours) {
@@ -3035,7 +3005,6 @@ impl Machine {
             match setting {
                 Setting::Done => self.go(Mode::Chooser(self.deck().len() - 1), out),
                 Setting::More => self.open_nest_settings(out),
-                Setting::Theme => self.mode = Mode::ThemePick { theme: self.theme },
                 _ => {}
             }
             return;
@@ -3134,7 +3103,6 @@ impl Machine {
                 out.push(Effect::NestDial(self.nest_dial));
                 self.dirty = true;
             }
-            Setting::Theme => self.mode = Mode::ThemePick { theme: self.theme },
             Setting::Brightness => unreachable!("handled before the thermostat state"),
             Setting::WifiAddress => {}
             Setting::TimeFormat => unreachable!("handled before the thermostat state"),
@@ -3929,7 +3897,6 @@ impl Machine {
             Mode::Chooser(_) => Mode::Home,
             Mode::Settings { .. } => Mode::Chooser(self.deck().len() - 1),
             Mode::SettingSet { setting, .. } => self.settings_at(setting),
-            Mode::ThemePick { .. } => self.settings_at(Setting::Theme),
             Mode::TimeFormatPick { .. } => self.settings_at(Setting::TimeFormat),
             Mode::HeatPumpBalancePick { .. } => self.settings_at(Setting::HeatPumpBalance),
             Mode::BrightnessPick { .. } | Mode::BrightnessSet { .. } => self.settings_at(Setting::Brightness),
@@ -7299,7 +7266,6 @@ mod tests {
                 Setting::EarlyOn,
                 Setting::Sunblock,
                 Setting::HotWaterSchedule,
-                Setting::Theme,
                 Setting::Brightness,
                 Setting::WifiAddress,
                 Setting::Scale,
@@ -7321,17 +7287,7 @@ mod tests {
         rig.rows(2);
         assert_eq!(sent(&rig.press()), vec![("learning_mode".into(), "OFF".into())], "Auto-Schedule off");
         assert!(!rig.machine.nest.as_ref().unwrap().learning);
-        rig.rows(4);
-        assert!(
-            rig.press().is_empty() && rig.machine.mode == Mode::ThemePick { theme: Theme::Nest },
-            "the display preset chooser"
-        );
-        rig.rows(1);
-        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Porcelain });
-        assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Porcelain }], "Thaw's kept");
-        assert_eq!(rig.machine.theme, Theme::Porcelain);
-        assert_eq!(rig.machine.mode, Mode::Settings { selected: 6 }, "back on its row");
-        rig.rows(5);
+        rig.rows(8);
         assert_eq!(rig.press(), vec![Effect::NestDial(true)]);
         assert!(rig.machine.nest_dial);
         rig.rows(1);
@@ -7341,24 +7297,6 @@ mod tests {
         rig.rows(9);
         rig.press();
         assert_eq!(rig.machine.mode, Mode::Chooser(4), "Done: the cards, on Settings");
-    }
-
-    #[test]
-    fn all_six_theme_presets_are_reachable_and_bounded_on_the_ring() {
-        let mut rig = nest_rig();
-        rig.machine.mode = Mode::ThemePick { theme: Theme::Nest };
-        rig.edit_value();
-        for theme in Theme::ALL.into_iter().skip(1) {
-            rig.rows(1);
-            assert_eq!(rig.machine.mode, Mode::ThemePick { theme });
-        }
-        rig.rows(99);
-        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Ember });
-        assert_eq!(rig.press(), vec![Effect::Theme { theme: Theme::Ember }]);
-        assert_eq!(rig.machine.theme, Theme::Ember);
-        rig.machine.mode = Mode::ThemePick { theme: Theme::Ember };
-        rig.rows(-99);
-        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Nest });
     }
 
     #[test]
@@ -7884,7 +7822,6 @@ mod tests {
         assert_eq!(
             rig.machine.settings(),
             vec![
-                Setting::Theme,
                 Setting::Brightness,
                 Setting::WifiAddress,
                 Setting::Scale,
@@ -7953,18 +7890,7 @@ mod tests {
         assert_eq!(rig.machine.nest.as_ref().unwrap().learning, !was_learning);
         assert!(!rig.machine.editing(), "a toggle does not authorize the primary ring");
 
-        let theme = rows.iter().position(|row| *row == Setting::Theme).unwrap();
-        rig.rows(theme as i32 - learning as i32);
-        assert!(Rig::sends(&rig.press()).is_empty());
-        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Nest });
-        assert!(rig.rows(1).is_empty(), "browsing themes does not apply them");
-        assert_eq!(rig.machine.mode, Mode::ThemePick { theme: Theme::Porcelain });
-        assert!(rig.press().contains(&Effect::Theme { theme: Theme::Porcelain }));
-        assert_eq!(rig.machine.theme, Theme::Porcelain);
-        assert_eq!(rig.machine.mode, Mode::Settings { selected: theme });
-        assert!(!rig.machine.editing());
-
-        rig.rows(-(theme as i32));
+        rig.rows(-(learning as i32));
         assert!(sent(&rig.press()).is_empty());
         assert!(matches!(rig.machine.mode, Mode::SettingSet { setting: Setting::EcoLow, .. }));
         assert!(rig.machine.editing(), "selecting the temperature authorizes its editor");

@@ -913,32 +913,18 @@ fn activate(catalog: &Catalog, id: &str) -> Result<(), String> {
 
 /// The validator's exit status when the theme library is missing or has no
 /// validator, as on a unit whose nestlocal is newer than its library.
-pub const NO_VALIDATOR: i32 = 3;
+#[cfg(test)]
+const NO_VALIDATOR: i32 = 3;
 
-/// Uses the production theme host rather than linking a second Lua engine
-/// into nestlocal. A unit missing the updated library cannot validate.
-fn validate_runtime(path: &Path) -> Result<(), String> {
-    use std::process::{Command, Stdio};
-    // The running executable, even once its file is replaced on disk, where
-    // current_exe names a path that no longer exists.
-    let program = if cfg!(target_os = "linux") {
-        PathBuf::from("/proc/self/exe")
-    } else {
-        std::env::current_exe().map_err(err)?
-    };
-    let mut child = Command::new(program)
-        .arg("--validate-theme")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(err)?;
-    wait_validator(&mut child, std::time::Duration::from_secs(10))
+/// Lua-theme rendering and its subprocess loader are unavailable in this
+/// firmware. Retained package-management callers cannot activate a renderer.
+fn validate_runtime(_path: &Path) -> Result<(), String> {
+    Err("legacy Lua themes are not supported".into())
 }
 
 /// The helper is reaped on completion or killed and reaped on any wait
 /// failure. Its wall budget includes decoding, Lua execution and drawing.
+#[cfg(test)]
 fn wait_validator(child: &mut std::process::Child, budget: std::time::Duration) -> Result<(), String> {
     let until = std::time::Instant::now() + budget;
     loop {
@@ -960,46 +946,6 @@ fn wait_validator(child: &mut std::process::Child, budget: std::time::Duration) 
             return Err(failure);
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-}
-
-/// Private subprocess entry point, returning its exit status: 0 for a valid
-/// theme, NO_VALIDATOR without the library's validator, 1 otherwise. The
-/// validator shares no mutable address space with the always-running
-/// thermostat service.
-pub fn validate_child(path: &Path) -> i32 {
-    let limit = libc::rlimit { rlim_cur: 96 * 1024 * 1024, rlim_max: 96 * 1024 * 1024 };
-    if unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) } != 0 {
-        return 1;
-    }
-    #[cfg(target_os = "linux")]
-    let _ = fs::write("/proc/self/oom_score_adj", b"1000");
-    use std::ffi::{c_char, c_void, CString};
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
-        return 1;
-    };
-    unsafe {
-        let library = libc::dlopen(
-            c"/media/scratch/.unfr0zen/lib/libnestlocal_theme.so".as_ptr(),
-            libc::RTLD_LAZY | libc::RTLD_LOCAL,
-        );
-        if library.is_null() {
-            return NO_VALIDATOR;
-        }
-        let symbol = libc::dlsym(library, c"nestlocal_theme_validate".as_ptr());
-        let status = if symbol.is_null() {
-            NO_VALIDATOR
-        } else {
-            let validate: unsafe extern "C" fn(*const c_char) -> bool = std::mem::transmute::<*mut c_void, _>(symbol);
-            if validate(path.as_ptr()) {
-                0
-            } else {
-                1
-            }
-        };
-        libc::dlclose(library);
-        status
     }
 }
 
@@ -1273,6 +1219,13 @@ mod tests {
         assert_eq!(service.request(&json!({"op":"cancel","job":JOB4}), &catalog)["state"], "cancelled");
         assert!(!service.work.join(".stage").exists());
         assert_live();
+    }
+
+    #[test]
+    fn runtime_validation_rejects_legacy_lua_themes_without_loading_a_renderer() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("theme.lua"), "return { name = 'Legacy' }").unwrap();
+        assert_eq!(validate_runtime(root.path()), Err("legacy Lua themes are not supported".into()));
     }
 
     #[test]

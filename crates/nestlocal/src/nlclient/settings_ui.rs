@@ -76,12 +76,30 @@ fn parse_schedule_request(text: &str) -> Option<(String, String)> {
     valid.then(|| (name.to_owned(), value.to_owned()))
 }
 
+fn clear_native_theme_runtime(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("theme.") || matches!(name.as_ref(), "theme-marker.png" | "theme-marker.png.partial") {
+            match std::fs::remove_file(entry.path()) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn init(matter: bool, zigbee: bool, doom: bool, theme: bool, panel: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(DIR)?;
     std::fs::set_permissions(DIR, std::fs::Permissions::from_mode(0o700))?;
-    // The controller draws its own themes. Native settings and the native
-    // dial stay stock while it runs; the separate Lua theme choice is kept.
+    if !theme {
+        clear_native_theme_runtime(Path::new(DIR))?;
+    }
+    // Controller settings and native settings have separate ownership. A
+    // daemon restart also suppresses an older loaded native Lua preload.
     if panel {
         publish("ui.controller", b"1")?;
     } else {
@@ -229,6 +247,34 @@ mod tests {
         sc::pase::{Spake2pVerifierPassword, Spake2pVerifierPasswordRef},
         BasicCommData,
     };
+
+    #[test]
+    fn native_theme_runtime_cleanup_preserves_controller_state_and_link_targets() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("nestlocal-native-theme-cleanup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for name in [
+            "theme.catalog",
+            "theme.native.enabled",
+            "theme.request.partial",
+            "theme-marker.png",
+            "theme-marker.png.partial",
+        ] {
+            std::fs::write(root.join(name), b"legacy").unwrap();
+        }
+        for name in ["ui.theme", "ui.controller", "controller.png"] {
+            std::fs::write(root.join(name), b"controller").unwrap();
+        }
+        symlink("controller.png", root.join("theme.status")).unwrap();
+        clear_native_theme_runtime(&root).unwrap();
+        clear_native_theme_runtime(&root).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, ["controller.png", "ui.controller", "ui.theme"]);
+        assert_eq!(std::fs::read(root.join("controller.png")).unwrap(), b"controller");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn schedule_requests_are_explicit_and_duration_is_bounded() {
