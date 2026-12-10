@@ -1940,17 +1940,21 @@ fn room_reading(card: &ClimateCard) -> Option<String> {
     card.current.map(|current| format!("{}{} in the room", degrees(current), card.unit.trim_start_matches('°')))
 }
 
-/// Area art carries its own lower fade so the active theme remains visible.
+/// Area art carries its own lower fade over the native surface or pack backdrop.
 fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, parked: Parked) -> Canvas {
     let card = &nest.card;
-    let background = if paint::custom() { card_climate_accent(card) } else { climate_colours(card).0 };
+    let background = if super::visual_pack::active().is_some() { paint::SURFACE } else { climate_colours(card).0 };
     let mut p = paint::face(background);
     let photo = card.visual.photo.0.as_ref().expect("room photo checked");
     paint::picture_over(&mut p, &photo.rgb, photo.alpha.as_deref(), photo.size, 480, HALF, HALF);
+    paint::photo_title_contrast(&mut p);
     let title = paint::fit(fonts.medium(), 30.0, &card.name, 0.0, 330.0);
-    // Literal photographic foregrounds stay white even on a light theme.
-    paint::text(&mut p, fonts.medium(), 30.0, HALF, 74.0, &title, 0.0, [1, 1, 1]);
-    paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, [254, 254, 254]);
+    // Photo foregrounds are literal, independent of the surrounding surface's ink.
+    let ink = super::visual_pack::active().and_then(|pack| pack.color("photo_text")).unwrap_or(WHITE);
+    paint::literal_colors(true, || {
+        paint::text(&mut p, fonts.medium(), 30.0, HALF, 74.0, &title, 0.0, [1, 1, 1]);
+        paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, ink);
+    });
     climate_status(&mut p, fonts, nest, setting);
     let words = if card.mode == "off" {
         Some(tr!("state.off").to_owned())
@@ -2548,7 +2552,9 @@ pub fn list_layer(fonts: &Fonts, screen: &Screen, layer: Layer) -> Option<Canvas
         Screen::Settings { rows, nest, nest_dial, time_format, selected } => {
             settings_list(fonts, rows, *nest, *nest_dial, *time_format, *selected, layer)
         }
-        Screen::ModePrompt { nest, selected } => mode_prompt(fonts, nest, *selected, layer),
+        Screen::ModePrompt { nest, selected } => {
+            paint::without_native_background(|| mode_prompt(fonts, nest, *selected, layer))
+        }
         _ => return None,
     })
 }
@@ -4809,6 +4815,136 @@ fn alarm_open(fonts: &Fonts, card: &AlarmCard, arm: &AlarmMode, sensors: &[Strin
 mod tests {
     use super::super::model::{Cards, Event, Glance, Line, Nest};
     use super::{event_when, glance_date, line_said, GlanceIn, Said};
+
+    fn native_background_pack(image: bool) -> super::super::visual_pack::Pack {
+        use base64::Engine;
+        let mut document = serde_json::json!({"api":1,"id":"test-native-background","name":"Backdrop","version":"1",
+            "palette":{"background":"#112233","text":"#010203","climate":"#aabbcc"},
+            "scenes":{"climate.card":{"nodes":[{"op":"native"}]}}});
+        if image {
+            let pixels: Vec<_> = (0..4)
+                .flat_map(|y| {
+                    (0..4).flat_map(move |x| {
+                        if x >= 2 {
+                            [0, 0, 0, 0]
+                        } else if y < 2 {
+                            [9, 33, 77, 255]
+                        } else {
+                            [218, 218, 218, 255]
+                        }
+                    })
+                })
+                .collect();
+            let mut png = Vec::new();
+            {
+                let mut encoder = png::Encoder::new(&mut png, 4, 4);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+            }
+            document["images"] =
+                serde_json::json!({"native-background":base64::engine::general_purpose::STANDARD.encode(png)});
+            document["palette"]["photo_text"] = "#ffffff".into();
+        }
+        super::super::visual_pack::Pack::parse(&serde_json::to_vec(&document).unwrap()).unwrap()
+    }
+
+    fn render_pixel(canvas: &super::Canvas, x: u32, y: u32) -> [u8; 3] {
+        let pixel = canvas.pixmap.pixel(x, y).unwrap();
+        [pixel.red(), pixel.green(), pixel.blue()]
+    }
+
+    #[test]
+    fn native_background_composes_photo_alpha_and_heading_contrast() {
+        use super::super::{
+            model::{Art, Pic},
+            paint, visual_pack,
+        };
+        let fonts = paint::Fonts::built_in();
+        paint::preview_at(480);
+        let mut nest = Nest::of_card(&rooms_card("", 20.0, 18.6));
+        nest.card.visual.photo = Pic(Some(std::sync::Arc::new(Art {
+            size: 480,
+            rgb: [200, 160, 80].repeat(480 * 480),
+            alpha: Some(
+                (0..480)
+                    .flat_map(|y| {
+                        std::iter::repeat_n(
+                            if y < 220 {
+                                255
+                            } else if y < 280 {
+                                128
+                            } else {
+                                0
+                            },
+                            480,
+                        )
+                    })
+                    .collect(),
+            ),
+        })));
+        for image in [false, true] {
+            visual_pack::with_test_pack(native_background_pack(image), || {
+                let base = paint::face(paint::ACCENT_CLIMATE);
+                let screen = super::Screen::NestCard { nest: std::borrow::Cow::Borrowed(&nest), now: 0.0 };
+                let drawn = super::draw(&fonts, &screen, None);
+                assert_eq!(render_pixel(&drawn, 20, 40), [72, 58, 29], "one 64% photo title scrim");
+                assert_eq!(render_pixel(&drawn, 20, 180), [200, 160, 80], "the scrim ends before the photo fade");
+                assert_eq!(
+                    render_pixel(&drawn, 470, 470),
+                    [17, 34, 51],
+                    "transparent backdrop pixels use palette.background"
+                );
+                let lower = if image { [218, 218, 218] } else { [17, 34, 51] };
+                assert_eq!(
+                    render_pixel(&drawn, 20, 470),
+                    lower,
+                    "photographic fallback never fills with climate accent"
+                );
+                let under = if image { render_pixel(&base, 20, 250) } else { [17, 34, 51] };
+                let expected = std::array::from_fn::<_, 3, _>(|k| {
+                    ((under[k] as f32 * 127.0 + [200, 160, 80][k] as f32 * 128.0) / 255.0).round() as u8
+                });
+                assert!(render_pixel(&drawn, 20, 250).iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1));
+                assert!(
+                    drawn.pixmap.data().as_chunks::<4>().0[45 * 480..75 * 480]
+                        .iter()
+                        .any(|p| p[..3] == [255, 255, 255]),
+                    "photo_text and its white fallback are not remapped to the dark text palette"
+                );
+                if !image {
+                    assert_eq!(
+                        render_pixel(&base, 20, 470),
+                        [170, 187, 204],
+                        "other native faces retain their old palette fallback"
+                    );
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn native_background_does_not_change_runtime_prompts_or_their_list_layers() {
+        use super::super::{paint, visual_pack};
+        let fonts = paint::Fonts::built_in();
+        let mut nest = Nest::of_card(&rooms_card("", 20.0, 18.6));
+        let prompt = super::Screen::ModePrompt { nest: std::borrow::Cow::Borrowed(&nest), selected: 1 };
+        let render = |image| {
+            visual_pack::with_test_pack(native_background_pack(image), || {
+                [super::draw(&fonts, &prompt, None), super::list_layer(&fonts, &prompt, super::Layer::Plain).unwrap()]
+            })
+        };
+        let plain = render(false);
+        let supplied = render(true);
+        for (plain, supplied) in plain.iter().zip(supplied) {
+            assert_eq!(plain.pixmap.data(), supplied.pixmap.data());
+        }
+        nest.asked = Some(super::model::Asked { phase: "idle".into(), rooms: vec![] });
+        let asked = super::Screen::NestCard { nest: std::borrow::Cow::Borrowed(&nest), now: 0.0 };
+        let plain = visual_pack::with_test_pack(native_background_pack(false), || super::draw(&fonts, &asked, None));
+        let supplied = visual_pack::with_test_pack(native_background_pack(true), || super::draw(&fonts, &asked, None));
+        assert_eq!(plain.pixmap.data(), supplied.pixmap.data());
+    }
 
     fn rooms_card(rooms: &str, target: f64, current: f64) -> super::ClimateCard {
         serde_json::from_str(&format!(

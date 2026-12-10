@@ -17,6 +17,15 @@ circles, lines, text, SVG paths, named icons, images and native-scene compositio
 on a canonical 480-unit canvas. Font roles, alignment, tracking, colors, sizes
 and positions are pack data; packs can include custom TTFs, PNGs and glyph paths.
 
+From Thaw 1.7.0, capability `native_background_image: true` adds a reserved
+optional `images["native-background"]` resource using the existing API 1 PNG
+format and limits. Native scenes composite it over `palette.background` across
+the 480-unit canvas before native controls and alpha-faded room photos. The
+image comes entirely from the external pack. Full-photo thermostat titles use
+optional `palette.photo_text` (near-white fallback) over a generic dark top
+contrast fade. Other labels keep the pack's text colors. No theme names,
+background images or appearance palettes are compiled into Thaw.
+
 ## Runtime boundary
 
 Packs draw an existing controller scene from its read-only display bindings.

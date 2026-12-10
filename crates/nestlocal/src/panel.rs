@@ -79,6 +79,7 @@ impl Panel {
             "artwork": self.enabled(), "area_photos": self.enabled(),
             "themes": [],
             "visual_packs": self.enabled(), "renderer_api": 1,
+            "native_background_image": true,
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
         })
     }
