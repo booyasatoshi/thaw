@@ -73,17 +73,6 @@ impl Bridge {
         let on_off = |k: &str| format!("{{{{ 'ON' if value_json.{k} else 'OFF' }}}}");
         if self.panel.enabled() {
             add(
-                "select",
-                "ui_theme",
-                "Display theme",
-                fields! {
-                    "state_topic" => format!("{}/ui/theme", self.mqtt.base),
-                    "command_topic" => format!("{set}ui_theme"),
-                    "options" => vec!["Cobalt", "Juniper", "Ember", "Aurora", "Porcelain", "Nest"],
-                    "entity_category" => "config", "icon" => "mdi:palette",
-                },
-            );
-            add(
                 "button",
                 "screen_wake",
                 "Wake panel",
@@ -852,6 +841,8 @@ impl Bridge {
                 ("switch", "update_pre_releases"),
                 ("switch", "act_as_thermostat"),
                 ("sensor", "infrared_light"),
+                ("select", "theme"),
+                ("select", "ui_theme"),
             ] {
                 self.publish(&format!("{}/{component}/{id}/{key}/config", self.mqtt.discovery), true, b"");
             }

@@ -35,7 +35,7 @@ const DOOM_WAD_SHA256: &str = "1d7d43be501e67d927e415e0b8f3e29c3bf33075e85972181
 
 /// What the app cannot be built without. The kernel and x-loader are left out:
 /// without Docker the firmware build goes on without them.
-const REQUIRED: [&str; 27] = [
+const REQUIRED: [&str; 25] = [
     "u-boot-recovery.bin",
     "u-boot-recovery.json",
     "u-boot-recovery-onyx.bin",
@@ -61,8 +61,6 @@ const REQUIRED: [&str; 27] = [
     "unfr0zen-apply-armv7",
     "localcloud/liblocalcloud.so",
     "onyx/recovery-logo.bgrx.gz",
-    "theme/libunfr0zen-theme.so",
-    "theme/libnestlocal_theme.so",
 ];
 
 fn firmware_missing(root: &Path) -> Vec<&'static str> {
@@ -77,9 +75,6 @@ fn build_firmware(root: &Path) {
     let nestlocal = [
         root.join("crates/nestlocal"),
         root.join("crates/thaw-pixels"),
-        root.join("crates/nestlocal-theme"),
-        root.join("platform/common/theme"),
-        root.join("utils/themes/release.pub"),
         root.join("platform/common/zbwake"),
         root.join("platform/diamond3/zbwake"),
         root.join("platform/onyx/zbwake"),
@@ -459,55 +454,6 @@ fn preloads(root: &Path, out: &Path) {
     fs::write(out.join("liblocalcloud.so"), data).unwrap();
 }
 
-/// What draws customizable themes on the gen 3 (platform/common/theme): the
-/// library preloaded into nlclient and nestlocal's theme library it loads;
-/// and the shared Lua helpers listed in themes.rs.
-fn theme(root: &Path, out: &Path) {
-    let themes = root.join("crates/nestlocal/themes");
-    let common = themes.join("common");
-    println!("cargo:rerun-if-changed={}", common.display());
-    let (mut files, mut dirs) = (Vec::new(), vec![common]);
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
-            let path = entry.unwrap().path();
-            println!("cargo:rerun-if-changed={}", path.display());
-            if path.is_dir() {
-                dirs.push(path)
-            } else {
-                files.push(path)
-            }
-        }
-    }
-    files.sort();
-    let list: String = files
-        .iter()
-        .map(|path| {
-            // The name on the unit, whatever the build host's separator.
-            let name = path
-                .strip_prefix(&themes)
-                .unwrap()
-                .components()
-                .map(|part| part.as_os_str().to_str().unwrap())
-                .collect::<Vec<_>>()
-                .join("/");
-            format!("({name:?}, include_bytes!({:?}).as_slice()),", path.display().to_string())
-        })
-        .collect();
-    fs::write(out.join("themes.rs"), format!("&[{list}]")).unwrap();
-    for name in ["libunfr0zen-theme.so", "libnestlocal_theme.so"] {
-        let library = root.join("build/theme").join(name);
-        println!("cargo:rerun-if-changed={}", library.display());
-        let data = fs::read(&library)
-            .unwrap_or_else(|_| panic!("build/theme/{name} is missing: build it first (utils/build-firmware.sh)"));
-        assert_eq!(
-            (&data[..6], data[16], data[18]),
-            (&b"\x7fELF\x01\x01"[..], 3, 40),
-            "{name} is not an ARM shared library"
-        );
-        gzip(&data, &out.join(format!("{name}.gz")));
-    }
-}
-
 fn custom_screen(root: &Path, out: &Path) {
     for name in ["custom-screen.o", "custom-screen-legacy.o", "j49-rcs-screen.o"] {
         let object = root.join("build").join(name);
@@ -532,7 +478,6 @@ fn main() {
     doom(&root, &out);
     custom_screen(&root, &out);
     preloads(&root, &out);
-    theme(&root, &out);
     // The gen3's radio image serves Thread and Zigbee alike, the gen2's
     // Thread image Thread alone; the Thread host tools beside them.
     for (dir, name, embedded) in [

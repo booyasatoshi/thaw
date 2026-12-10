@@ -2,7 +2,6 @@
 //! animated; its cached artwork patch is restored before each 8 Hz frame.
 
 use super::{
-    illustrations,
     model::{Card, ClimateCard, Light, Pic},
     paint::{self, Canvas, Live},
     screens::Screen,
@@ -15,7 +14,7 @@ enum Kind {
     Fan { speed: f32 },
     Climate { cooling: bool },
     HvacFan { background: [u8; 3], photo: Pic },
-    Weather { condition: String },
+    Weather { condition: String, art: Pic },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,11 +41,18 @@ impl Spec {
 
     fn weather(condition: &str, dim: bool) -> Option<Spec> {
         (!dim && !condition.is_empty()).then(|| Spec {
-            kind: Kind::Weather { condition: condition.to_lowercase().replace('_', "-") },
+            kind: Kind::Weather { condition: condition.to_lowercase().replace('_', "-"), art: Pic::default() },
             cx: 240.0,
             cy: 145.0,
             scale: 1.0,
         })
+    }
+
+    fn with_weather_art(mut self, visual: &super::model::Visual) -> Self {
+        if let Kind::Weather { art, .. } = &mut self.kind {
+            *art = Pic(visual.shown().cloned());
+        }
+        self
     }
 
     pub fn for_card(card: &Card) -> Option<Spec> {
@@ -88,10 +94,9 @@ impl Spec {
             {
                 Some(Spec::device(Kind::Climate { cooling: card.action == "cooling" }))
             }
-            Card::Face(card)
-                if card.glance.layout == super::model::Layout::Weather && card.glance.visual.shown().is_none() =>
-            {
+            Card::Face(card) if card.glance.layout == super::model::Layout::Weather => {
                 Self::weather(&card.glance.weather.as_ref()?.condition, card.glance.dim)
+                    .map(|spec| spec.with_weather_art(&card.glance.visual))
             }
             _ => None,
         }
@@ -138,10 +143,9 @@ impl Spec {
             {
                 Some(Spec::device(Kind::Climate { cooling: nest.card.action == "cooling" }))
             }
-            Screen::Glance { at }
-                if at.glance.layout == super::model::Layout::Weather && at.glance.visual.shown().is_none() =>
-            {
+            Screen::Glance { at } if at.glance.layout == super::model::Layout::Weather => {
                 Self::weather(&at.glance.weather.as_ref()?.condition, at.glance.dim)
+                    .map(|spec| spec.with_weather_art(&at.glance.visual))
             }
             _ => None,
         }
@@ -285,7 +289,7 @@ impl Spec {
                     );
                 }
             }
-            Kind::Weather { condition } => {
+            Kind::Weather { condition, art } => {
                 let rain = condition.contains("rain")
                     || matches!(condition.as_str(), "pouring" | "showers" | "sleet" | "wintry-mix");
                 let snow = condition.contains("snow") || matches!(condition.as_str(), "flurries" | "hail");
@@ -295,13 +299,17 @@ impl Spec {
                     || matches!(condition.as_str(), "fog" | "foggy" | "mist");
                 if floating {
                     let drift = if cloud { (seconds * 0.65).sin() * 3.0 } else { 0.0 };
-                    illustrations::weather(
-                        p,
-                        condition,
-                        self.cx + drift,
-                        self.cy + if cloud { (seconds * 0.9).sin() * 2.0 } else { 0.0 },
-                        192.0,
-                    );
+                    if let Some(art) = &art.0 {
+                        paint::picture_over(
+                            p,
+                            &art.rgb,
+                            art.alpha.as_deref(),
+                            art.size,
+                            192u32.min(art.size),
+                            self.cx + drift,
+                            self.cy + if cloud { (seconds * 0.9).sin() * 2.0 } else { 0.0 },
+                        );
+                    }
                 }
                 if rain || snow {
                     for i in 0..9 {
@@ -356,7 +364,8 @@ impl Frame {
     pub fn new(mut canvas: Canvas, spec: Spec) -> Frame {
         // A full-size weather face has no text in its art rectangle. Its
         // original object can float over a clean gradient without ghosts.
-        let floating = matches!(spec.kind, Kind::Weather { .. }) && (spec.scale - 1.0).abs() < 0.001;
+        let floating =
+            matches!(&spec.kind, Kind::Weather { art, .. } if art.0.is_some()) && (spec.scale - 1.0).abs() < 0.001;
         if floating {
             let gradient = paint::face(paint::BLACK);
             let mut restore = Live::new(&gradient);

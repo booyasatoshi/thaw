@@ -77,5 +77,5 @@ fn legacy_tiles_keep_system_info_and_fit_the_name_array() {
         assert!(built.manifest["factories"].get("legalinfo").is_some());
         assert_eq!(built.manifest["factories"].as_object().unwrap().len(), 1);
     }
-    assert!(builder::build(&stock, &object, &[Section::Themes]).is_err());
+    assert_eq!(Section::ALL, Section::LEGACY);
 }

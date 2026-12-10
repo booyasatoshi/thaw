@@ -32,7 +32,8 @@ pub struct Bridge {
     /// The stand-in sensor, with -external-temperature (sensor/).
     pub sensor: OnceLock<Arc<crate::sensor::Sensor>>,
     sensor_endpoint: OnceLock<()>,
-    /// The home screen themes, with -themes (nlclient/theme.rs).
+    /// Legacy Lua-theme protocol fixtures have no production attachment.
+    #[cfg(test)]
     themes: OnceLock<Arc<crate::nlclient::theme::Catalog>>,
     /// unfr0zen's versions and updates (update/).
     updates: OnceLock<Arc<crate::update::Updates>>,
@@ -91,6 +92,7 @@ impl Bridge {
             readings: Arc::default(),
             sensor: OnceLock::new(),
             sensor_endpoint: OnceLock::new(),
+            #[cfg(test)]
             themes: OnceLock::new(),
             updates: OnceLock::new(),
             occupancy: Arc::new(Occupancy::default()),
@@ -202,6 +204,7 @@ impl Bridge {
 
     /// Publishes the themes on offer and the one shown, again as they
     /// change, and takes set/theme.
+    #[cfg(test)]
     pub fn attach_themes(self: &Arc<Self>, themes: Arc<crate::nlclient::theme::Catalog>) {
         let bridge = Arc::downgrade(self);
         themes.on_change(move || {
@@ -215,9 +218,17 @@ impl Bridge {
         self.publish_theme_inventory();
     }
 
-    /// The home screen themes, with -themes.
+    /// Lua-theme protocol fixtures are available only to tests. Production
+    /// cannot attach a catalog or start its legacy management worker.
     pub fn themes(&self) -> Option<&Arc<crate::nlclient::theme::Catalog>> {
-        self.themes.get()
+        #[cfg(test)]
+        {
+            self.themes.get()
+        }
+        #[cfg(not(test))]
+        {
+            None
+        }
     }
 
     pub fn attach_sensor(self: &Arc<Self>, sensor: Arc<crate::sensor::Sensor>) {

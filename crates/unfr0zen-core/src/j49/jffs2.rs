@@ -853,6 +853,12 @@ impl Volume for Slot {
         Ok(())
     }
 
+    fn remove_tree(&mut self, name: &str) -> Result<()> {
+        // Unlinking a directory makes every entry below it unreachable;
+        // the rewritten image keeps only nodes reached from the root.
+        self.remove(name)
+    }
+
     fn remount(&mut self, _writable: bool) -> Result<()> {
         Ok(())
     }
@@ -976,6 +982,19 @@ pub(crate) mod tests {
         assert_eq!(back.read("etc/a").unwrap(), None);
         assert_eq!(back.directory("usr/share/doom").unwrap(), Some("0:0 700".into()));
         assert_eq!(back.directory("usr/share").unwrap(), Some("0:0 755".into()));
+    }
+
+    #[test]
+    fn feature_tree_removal_survives_image_reload_without_touching_neighbors() {
+        let mut slot = empty(20);
+        slot.write("legacy/.marketplace/old/theme.lua", b"legacy", "0:0", 0o644).unwrap();
+        slot.write("controller/pack.json", b"keep", "0:0", 0o600).unwrap();
+        slot.remove_tree("legacy").unwrap();
+        slot.remove_tree("legacy").unwrap();
+        let mut back = reload(&slot);
+        assert!(back.entries("legacy").unwrap().is_none());
+        assert!(back.read("legacy/.marketplace/old/theme.lua").unwrap().is_none());
+        assert_eq!(back.read("controller/pack.json").unwrap().unwrap().2, b"keep");
     }
 
     #[test]

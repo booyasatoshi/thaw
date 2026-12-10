@@ -22,7 +22,7 @@ mod zigbee;
 use nestlocal::device;
 
 use cloud::{liveness, store, structure, weather};
-use nlclient::{brightness, doom, eventlog, screen, settings_ui, theme};
+use nlclient::{brightness, doom, eventlog, screen, settings_ui};
 use system::{clock, entropy, logger, network, power, wake};
 use thermostat::{bridge, heatlink, motion, naming};
 use update::scratch;
@@ -115,13 +115,6 @@ fn main() {
                 std::process::exit(1);
             }
         }
-    }
-    if args.first().is_some_and(|arg| arg == "--validate-theme") {
-        std::process::exit(if args.len() == 2 {
-            nlclient::theme_install::validate_child(std::path::Path::new(&args[1]))
-        } else {
-            1
-        });
     }
     let mut config = match flags::parse(&args) {
         Ok(c) => c,
@@ -453,12 +446,6 @@ async fn run(config: flags::Config) {
     }
     if config.doom {
         doom::start();
-    }
-    if config.themes {
-        let themes = theme::start(store.clone(), config.serial.clone(), outdoor.clone());
-        if let Some(bridge) = &bridge {
-            bridge.attach_themes(themes);
-        }
     }
     if config.panel {
         let (language, from) = locale::start(&config.language, &config.settings);

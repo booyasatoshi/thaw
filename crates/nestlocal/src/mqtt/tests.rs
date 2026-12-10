@@ -8,6 +8,20 @@ use crate::thermostat::naming::Naming;
 use serde_json::json;
 
 #[test]
+fn retired_theme_selectors_are_not_offered_by_the_controller() {
+    let b = test_bridge();
+    b.panel.enable();
+    assert_eq!(b.panel.capabilities()["theme_selection"], false);
+    assert_eq!(b.panel.capabilities()["themes"], json!([]));
+    b.announce(&obj(json!({})), &obj(json!({})));
+    let offered = b.mqtt.announced.lock().unwrap().clone().unwrap();
+    for key in ["theme", "ui_theme"] {
+        assert!(!offered.contains_key(&format!("homeassistant/select/nestlocal_s/{key}/config")));
+    }
+    assert!(b.panel.receive("ui_theme", b"Cobalt").is_none());
+}
+
+#[test]
 fn only_the_supply_limit_command_is_kept_from_retained_replays() {
     let b = test_bridge();
     assert!(b.supply_command("nestlocal/S/set/opentherm_live_supply_limit"));

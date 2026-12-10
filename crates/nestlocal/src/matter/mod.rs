@@ -315,6 +315,7 @@ fn watch_changes(bridge: &Bridge) -> Changes {
     bridge.brightness.on_change(move || {
         let _ = brightness.try_send(());
     });
+    #[cfg(test)]
     if let Some(themes) = bridge.themes() {
         let themes_changed = changed.clone();
         themes.on_change(move || {

@@ -1,52 +1,24 @@
-//! Customizable home screen themes (-themes): Lua themes installed on the
-//! scratch volume draw the home screen's dial
-//! inside nlclient, on the GPU or the CPU as nlclient draws, through the theme preload (platform/common/theme) and the theme
-//! library (crates/nestlocal-theme). This side
-//! offers them in the settings menu's THEMES entry, keeps the choice, and
-//! hands the library the chosen theme with the device and shared buckets.
-//! Themes are added by hand too: the catalog follows the folder as it
-//! changes, and a theme picked again, the one shown included, is loaded
-//! again by the library (`picked`), which is how one that failed is retried.
-//!
-//! The files, under settings_ui::DIR: theme.catalog (`id<TAB>label` lines)
-//! and theme.status (the chosen theme's label) for the Themes page, which
-//! answers in theme.request; theme.native.enabled while a theme is chosen
-//! (absent for stock), theme.native.json for the library (`theme`,
-//! `picked`: how many times a theme has been picked since nestlocal started, the
-//! device and shared buckets as `dev` and `shared`, `state` as MQTT's state
-//! topic has it, and `weather`: Home Assistant's outdoor readings, conditions
-//! and forecast, weather::Outdoor::known), theme-marker.png (the display's
-//! size square, every pixel RGBA 12 34 56 ff) for the preload to mark the
-//! theme's place in nlclient's drawing with, and theme.native.ready once all
-//! of these are written. theme.hold, before the display lights for a theme
-//! picked over MQTT, has the preload keep the backlight off until the new
-//! theme's first frame is in.
-//!
-//! The same themes and choice go to MQTT (mqtt/) through a Catalog: the
-//! themes on offer as the folder has them, the one shown, and a pick by id
-//! or label, which goes through theme.request as the THEMES page's does.
-//!
-//! theme.rs, paint.rs, soft.rs, typeset.rs, display.rs and gpu/ are
-//! client-ng's theme host and painters, built into the theme library only.
+//! Legacy Lua-theme catalog types retained for compatibility checks.
+//! Runtime selection is unsupported; controller visuals arrive as renderer API 1
+//! packs through the native controller interface.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+#[cfg(test)]
+use std::sync::Arc;
+use std::sync::Mutex;
+#[cfg(test)]
 use std::time::Duration;
 
+#[cfg(test)]
 use serde_json::{json, Value};
 
+#[cfg(test)]
 use crate::cloud::json::Fields;
-use crate::cloud::store::Store;
-use crate::cloud::weather::Outdoor;
-use crate::{logf, nlclient::settings_ui, thermostat::bridge};
+#[cfg(test)]
+use crate::{nlclient::settings_ui, thermostat::bridge};
 
-/// Where the setup installs the themes (unfr0zen-core's common::scratch::THEMES),
-/// one directory each. A scratch volume wiped since leaves only stock.
+/// Legacy Lua-theme directory inspected by retained management helpers.
 pub(super) const INSTALLED: &str = "/media/scratch/.unfr0zen/themes";
-
-/// The theme chosen in the THEMES settings entry, kept across restarts.
-const CHOSEN: &str = "/media/data/nestlocal.theme";
 
 /// nlclient's own dial, offered first.
 const STOCK: &str = "stock";
@@ -108,6 +80,7 @@ pub(super) fn themes(root: &Path) -> Vec<String> {
 
 /// What the catalog is made of: the themes offered, and when each one's
 /// theme.lua, which names it, last changed.
+#[cfg(test)]
 fn listed(root: &Path) -> Vec<(String, Option<std::time::SystemTime>)> {
     themes(root)
         .into_iter()
@@ -119,24 +92,25 @@ fn listed(root: &Path) -> Vec<(String, Option<std::time::SystemTime>)> {
 }
 
 /// The themes offered, each as its id and label.
+#[cfg(test)]
 fn entries(root: &Path, listed: &[(String, Option<std::time::SystemTime>)]) -> Vec<(String, String)> {
     listed.iter().map(|(id, _)| (id.clone(), label(root, id))).collect()
 }
 
 /// theme.catalog: an `id<TAB>label` line for each theme offered.
+#[cfg(test)]
 fn catalog(root: &Path, listed: &[(String, Option<std::time::SystemTime>)]) -> String {
     entries(root, listed).iter().map(|(id, label)| format!("{id}\t{label}\n")).collect()
 }
 
-/// The themes on offer and the one shown, for MQTT, kept as the theme
-/// thread finds them.
+/// Legacy catalog state for compatibility tests. Production leaves it empty
+/// and exposes no attachment or selection worker.
 #[derive(Default)]
 pub struct Catalog {
     /// The themes offered, as id and label, and the id of the one shown.
     state: Mutex<(Vec<(String, String)>, String)>,
+    #[cfg(test)]
     on_change: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
-    /// The next pick lights the display once it is shown (pick).
-    wake: AtomicBool,
 }
 
 impl Catalog {
@@ -157,10 +131,12 @@ impl Catalog {
 
     /// Runs `f`, with any given before, whenever the themes offered or the
     /// one shown change.
+    #[cfg(test)]
     pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
         self.on_change.lock().unwrap().push(Box::new(f));
     }
 
+    #[cfg(test)]
     fn set(&self, offered: Vec<(String, String)>, chosen: &str) {
         let changed = {
             let mut state = self.state.lock().unwrap();
@@ -185,10 +161,8 @@ impl Catalog {
             .map(|(id, _)| id.clone())
     }
 
-    /// Shows the theme `name`, an id or a label, as the THEMES page picks
-    /// it, and lights the display for it as a command from Home Assistant
-    /// does: once the theme is in place, so the display does not light on
-    /// the one before.
+    /// Resolves a legacy id or label. Runtime selection is unsupported;
+    /// compatibility tests retain the former request-file transport.
     pub fn pick(&self, name: &str) -> Result<(), String> {
         let id = self.find(name.trim()).ok_or_else(|| {
             let offered: Vec<_> = self.offered().into_iter().map(|(_, label)| label).collect();
@@ -197,17 +171,21 @@ impl Catalog {
         self.pick_id(&id)
     }
 
-    pub(super) fn pick_id(&self, id: &str) -> Result<(), String> {
-        self.wake.store(true, Ordering::SeqCst);
-        settings_ui::publish("theme.request", id.as_bytes()).map_err(|e| e.to_string())
+    pub(super) fn pick_id(&self, _id: &str) -> Result<(), String> {
+        #[cfg(test)]
+        {
+            settings_ui::publish("theme.request", _id.as_bytes()).map_err(|e| e.to_string())
+        }
+        #[cfg(not(test))]
+        {
+            Err("legacy Lua themes are not supported".into())
+        }
     }
 }
 
-/// How often the themes' folder is looked at for the catalog.
-const CATALOG_EVERY: Duration = Duration::from_secs(2);
-
 /// The marker image: the theme's size (the display's), in a colour the
 /// preload knows it by.
+#[cfg(test)]
 fn marker() -> Result<Vec<u8>, String> {
     let size = crate::device::current().display;
     let mut out = Vec::new();
@@ -221,6 +199,7 @@ fn marker() -> Result<Vec<u8>, String> {
 }
 
 /// theme.native.json: the theme and what the library draws from.
+#[cfg(test)]
 fn state(theme: &str, picked: u64, dev: Value, shared: Value, weather: Fields) -> Vec<u8> {
     let shown = match (&dev, &shared) {
         (Value::Object(dev), Value::Object(shared)) => Value::Object(bridge::state(dev, shared)),
@@ -229,161 +208,6 @@ fn state(theme: &str, picked: u64, dev: Value, shared: Value, weather: Fields) -
     json!({"theme": theme, "picked": picked, "dev": dev, "shared": shared, "state": shown, "weather": weather})
         .to_string()
         .into_bytes()
-}
-
-/// Makes `name` the theme shown: its label for the Themes page, and the
-/// library on or off.
-fn select(root: &Path, name: &str) -> std::io::Result<()> {
-    settings_ui::publish("theme.status", label(root, name).as_bytes())?;
-    let enabled = Path::new(settings_ui::DIR).join("theme.native.enabled");
-    if name == "stock" {
-        match std::fs::remove_file(enabled) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
-    } else {
-        settings_ui::publish("theme.native.enabled", b"1")
-    }
-}
-
-/// A power loss while selecting a theme leaves the old or new complete ID.
-fn persist_choice(name: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let path = Path::new(CHOSEN);
-    let temp = path.with_extension("theme.tmp");
-    let mut file = std::fs::File::create(&temp)?;
-    file.write_all(name.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(temp, path)?;
-    std::fs::File::open(path.parent().unwrap())?.sync_all()
-}
-
-/// Offers the themes and serves the chosen one, from the buckets of the
-/// unit `serial` and the weather in `outdoor`; the catalog returned follows
-/// them.
-pub fn start(store: Arc<Store>, serial: String, outdoor: Arc<Outdoor>) -> Arc<Catalog> {
-    let shared_catalog = Arc::new(Catalog::default());
-    let kept = shared_catalog.clone();
-    let (tx, rx) = mpsc::channel::<()>();
-    let (device, shared) = (format!("device.{serial}"), format!("shared.{serial}"));
-    let watched = (device.clone(), shared.clone());
-    store.watch(move |o| {
-        if o.key == watched.0 || o.key == watched.1 {
-            let _ = tx.send(());
-        }
-    });
-    let spawned = std::thread::Builder::new().name("theme".into()).spawn(move || {
-        let root = Path::new(INSTALLED);
-        let mut offered = listed(root);
-        let mut looked = std::time::Instant::now();
-        let mut picked = 0u64;
-        let mut theme = std::fs::read_to_string(CHOSEN).map(|n| n.trim().to_string()).unwrap_or_default();
-        if !installed(root, &theme) {
-            theme = "stock".into();
-        }
-        let buckets = |key: &str| store.get(key).map_or(Value::Null, |o| Value::Object(o.value));
-        let publish = |theme: &str, picked: u64, weather: &Fields| {
-            settings_ui::publish(
-                "theme.native.json",
-                &state(theme, picked, buckets(&device), buckets(&shared), weather.clone()),
-            )
-        };
-        let mut weather = outdoor.known();
-        let ready = marker()
-            .map_err(std::io::Error::other)
-            .and_then(|png| settings_ui::publish("theme-marker.png", &png))
-            .and_then(|()| settings_ui::publish("theme.catalog", catalog(root, &offered).as_bytes()))
-            .and_then(|()| publish(&theme, picked, &weather))
-            .and_then(|()| select(root, &theme))
-            .and_then(|()| settings_ui::publish("theme.native.ready", b"1"));
-        if let Err(e) = ready {
-            return logf!("theme: {e}");
-        }
-        kept.set(entries(root, &offered), &theme);
-        logf!("theme: {}", label(root, &theme));
-        loop {
-            let mut changed = match rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(()) => true,
-                Err(mpsc::RecvTimeoutError::Timeout) => false,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-            };
-            changed |= rx.try_iter().count() > 0;
-            let known = outdoor.known();
-            if known != weather {
-                weather = known;
-                changed = true;
-            }
-            // The Themes page reads the catalog as it opens: a theme added
-            // or removed by hand is there by then.
-            if looked.elapsed() >= CATALOG_EVERY {
-                looked = std::time::Instant::now();
-                let now = listed(root);
-                if now != offered {
-                    offered = now;
-                    if let Err(e) = settings_ui::publish("theme.catalog", catalog(root, &offered).as_bytes()) {
-                        logf!("theme: {e}");
-                    }
-                    kept.set(entries(root, &offered), &theme);
-                }
-            }
-            let request = Path::new(settings_ui::DIR).join("theme.request");
-            if let Ok(name) = std::fs::read_to_string(&request) {
-                let _ = std::fs::remove_file(&request);
-                let name = name.trim();
-                // The theme shown picked again is loaded again.
-                if installed(root, name) && (name != theme || name != STOCK) {
-                    // Confirm a selection only after its durable ID and the
-                    // native settings state agree.
-                    let selected = persist_choice(name).and_then(|()| {
-                        if name != STOCK {
-                            publish(name, picked + 1, &weather)?;
-                        }
-                        select(root, name)
-                    });
-                    if let Err(e) = selected {
-                        logf!("theme: {e}");
-                        let _ = persist_choice(&theme);
-                        let _ = publish(&theme, picked, &weather);
-                        let _ = select(root, &theme);
-                        kept.wake.store(false, Ordering::SeqCst);
-                        continue;
-                    }
-                    theme = name.to_string();
-                    picked += 1;
-                    logf!("theme: {}", label(root, &theme));
-                    offered = listed(root);
-                    if let Err(e) = settings_ui::publish("theme.catalog", catalog(root, &offered).as_bytes()) {
-                        logf!("theme: {e}");
-                    }
-                    kept.set(entries(root, &offered), &theme);
-                    // A pick from MQTT lights the display now that the theme
-                    // is in place: nlclient takes the request as it commits
-                    // the device bucket sent again.
-                    if kept.wake.swap(false, Ordering::SeqCst) {
-                        // Stock is nlclient's own, which the preload does not draw.
-                        let held = theme == STOCK || settings_ui::publish("theme.hold", b"1").is_ok();
-                        if !held {
-                            logf!("theme: the display may light on the theme before");
-                        }
-                        if let Err(e) = settings_ui::request_wake() {
-                            logf!("display wake: {e}");
-                        }
-                        store.resend(&device);
-                    }
-                    changed = true;
-                }
-            }
-            if changed {
-                if let Err(e) = publish(&theme, picked, &weather) {
-                    logf!("theme: {e}");
-                }
-            }
-        }
-    });
-    if let Err(e) = spawned {
-        logf!("theme: {e}");
-    }
-    shared_catalog
 }
 
 #[cfg(test)]

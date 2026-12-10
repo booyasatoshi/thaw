@@ -1,6 +1,6 @@
 //! What the binary carries (build.rs) for any device: the initramfs's busybox,
 //! nestlocal for --mqtt, unfr0zen-apply for the setup bundle, Doom with its
-//! WAD for --doom, and the customizable themes nestlocal installs with. Each device's own firmware is in its module.
+//! WAD for --doom. Each device's own firmware is in its module.
 
 use std::io::Read;
 
@@ -74,33 +74,6 @@ pub fn doom() -> Overlay {
             ),
         ],
     }
-}
-
-/// Shared Lua helpers, with paths relative to the theme installation directory.
-const THEMES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/themes.rs"));
-
-/// Customizable home screen themes: the library preloaded into
-/// nlclient, nestlocal's theme library it draws the themes with, and the
-/// shared helpers, which go on the scratch volume with the library.
-pub fn theme() -> Overlay {
-    let mut files = vec![
-        (
-            unfr0zen_core::setup::THEME_PRELOAD.into(),
-            0o755,
-            gunzip(include_bytes!(concat!(env!("OUT_DIR"), "/libunfr0zen-theme.so.gz"))),
-        ),
-        (
-            unfr0zen_core::setup::THEME_LIBRARY.into(),
-            0o755,
-            gunzip(include_bytes!(concat!(env!("OUT_DIR"), "/libnestlocal_theme.so.gz"))),
-        ),
-    ];
-    files.extend(
-        THEMES
-            .iter()
-            .map(|(name, data)| (format!("{}/{name}", unfr0zen_core::common::scratch::THEMES), 0o644, data.to_vec())),
-    );
-    Overlay { directories: Vec::new(), files }
 }
 
 /// The onboard Thread transport's host side, installed only when selected;

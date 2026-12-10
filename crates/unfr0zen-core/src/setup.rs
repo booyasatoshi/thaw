@@ -165,34 +165,32 @@ const NLCLIENT_START: (&str, &str, &str) = (
     "\n LD_PRELOAD=/nestlabs/lib/liblocalcloud.so ${STARTDAEMON} -q -b -p \"${NLCLIENTPIDFILE}\" -a \"${NLCLIENTAPP}\" ",
     "\n LD_PRELOAD=\"/nestlabs/lib/liblocalcloud.so /nestlabs/lib/libunfr0zen-theme.so\" ${STARTDAEMON} -q -b -p \"${NLCLIENTPIDFILE}\" -a \"${NLCLIENTAPP}\" ");
 
-/// monit's rule for nlclient, and the line restarting it past 28 MB, which a
-/// theme drawn on the CPU takes nlclient past: raised with themes. A rule
-/// with another limit is left as it is.
+/// Restore the native client's stock memory limit after retiring the Lua
+/// renderer. An independently configured limit stays as it is.
 const NLCLIENT_MONIT: &str = "etc/monit.d/nlclient.monitrc";
 const NLCLIENT_MEMORY: (&str, &str) =
     ("if mem > 28000 KB for 2 cycles then restart", "if mem > 44000 KB for 2 cycles then restart");
 
-/// nlclient's memory limit with themes or as stock, where the rule has it.
-fn set_up_nlclient_memory(tree: &mut Tree, theme: bool) -> Result<()> {
+fn set_up_nlclient_memory(tree: &mut Tree) -> Result<()> {
     let (stock, themed) = NLCLIENT_MEMORY;
     let rule = text(tree, NLCLIENT_MONIT)?;
-    let set = if theme { rule.replace(stock, themed) } else { rule.replace(themed, stock) };
+    let set = rule.replace(themed, stock);
     if set != rule {
         put(tree, NLCLIENT_MONIT, set);
     }
     Ok(())
 }
 
-/// nlclient started with the local cloud library on a unit running
-/// nestlocal, and the theme preload too with `theme`; as stock without.
-fn set_up_local_cloud(tree: &mut Tree, enabled: bool, theme: bool) -> Result<()> {
+/// Start nlclient with the local cloud library, removing any retired Lua
+/// preload from an earlier setup; as stock without nestlocal.
+fn set_up_local_cloud(tree: &mut Tree, enabled: bool) -> Result<()> {
     let (stock, preloaded, with_theme) = NLCLIENT_START;
     let mut script = text(tree, NESTLABS)?.replace(with_theme, stock).replace(preloaded, stock);
     if enabled {
         if script.matches(stock).count() != 1 {
             return device(format!("expected one line starting nlclient in {NESTLABS}"));
         }
-        script = script.replace(stock, if theme { with_theme } else { preloaded });
+        script = script.replace(stock, preloaded);
     }
     put(tree, NESTLABS, script);
     Ok(())
@@ -560,10 +558,7 @@ pub struct Options {
     pub wwn_boiler: bool,
     /// Doom's files: the DOOM settings entry offers it and nestlocal launches it.
     pub doom: Option<Overlay>,
-    /// Customizable home screen themes: the theme preload and
-    /// nestlocal's theme library (THEME_PRELOAD, THEME_LIBRARY), preloaded into
-    /// nlclient, bound to the unit's nlclient (nlclient::theme), and offered
-    /// by nestlocal in the THEMES settings entry.
+    /// Retired native Lua overlay, accepted from older callers and ignored.
     pub theme: Option<Overlay>,
     /// Optional approved splash and boot-animation PNGs supplied by the bundle.
     pub boot_artwork: Option<Overlay>,
@@ -662,8 +657,6 @@ pub struct PreparedScreen {
     originals: Originals,
     screen: Option<(String, u32, String)>,
     patch: Option<crate::nlclient::Patch>,
-    /// Customizable home screen themes are on: bound to this nlclient.
-    themes: bool,
 }
 
 /// Whether the setup installs nestlocal: for an integration, or again where
@@ -685,29 +678,24 @@ pub fn silences_heat_link(target: Device, settings: &crate::bundle::Settings) ->
 }
 
 /// Reads the installed screen and its backup and prepares the journal, bindings and artwork.
-/// themes: the setup carries the themes' files, which come with nestlocal
-/// on a unit with a scratch volume, for an nlclient the theme preload binds.
+/// The legacy theme argument is retained for callers of older setup
+/// engines; native Lua theme payloads are no longer installed.
 pub fn prepare_screen(
     volume: &mut impl Volume,
     target: Device,
     settings: &crate::bundle::Settings,
-    themes: bool,
+    _themes: bool,
     temperature_screen: &[u8],
     build_screen: &dyn ScreenBuilder,
 ) -> Result<PreparedScreen> {
     let (mut tree, mut originals) = (Tree::new(), Originals::new());
-    let mut themes = themes && volume.scratch() && installs_nestlocal(volume, settings)?;
     // nlclient's journal carries its internet check URL too, so undo and
     // upgrades take it back with the screen.
     // The settings menu shows an entry for each feature on.
-    let sections = |source: &[u8]| -> Vec<_> {
+    let sections = |_source: &[u8]| -> Vec<_> {
         [
             (settings.zigbee, crate::nlclient::menu::Section::Zigbee),
             (settings.matter.is_some(), crate::nlclient::menu::Section::Matter),
-            (
-                themes && !settings.panel && crate::nlclient::theme::supported(source),
-                crate::nlclient::menu::Section::Themes,
-            ),
             (settings.doom, crate::nlclient::menu::Section::Doom),
         ]
         .into_iter()
@@ -825,25 +813,6 @@ pub fn prepare_screen(
                 Some(journal) => journal,
                 None => build_screen(&source)?,
             };
-            // The theme preload's bindings, for this stock nlclient; none
-            // without themes, or for firmware it does not bind (5.6-7).
-            fetch(volume, &mut tree, &mut originals, &[crate::nlclient::theme::BINDINGS], false, false)?;
-            let bindings = if themes {
-                crate::nlclient::theme::bindings(&source)
-                    .inspect_err(|error| log::warn!("Customizable home screen themes skipped: {error}"))
-                    .ok()
-            } else {
-                None
-            };
-            themes = bindings.is_some();
-            match bindings {
-                Some(bindings) => {
-                    tree.insert(crate::nlclient::theme::BINDINGS.into(), (bindings, 0o644));
-                }
-                None => {
-                    tree.remove(crate::nlclient::theme::BINDINGS);
-                }
-            }
             let current = crate::nlclient::Patch::parse(&journal)?;
             let patch = if let Some(previous) = previous.filter(|p| p.output_sha == *sha) {
                 crate::nlclient::Patch::upgrade(&previous, current)?
@@ -870,15 +839,13 @@ pub fn prepare_screen(
             }
             screen_patch = Some(patch);
         } else {
-            themes = false;
             tree.remove(crate::nlclient::JOURNAL);
             log::warn!("Settings screens skipped: nlclient is not an ELF executable");
         }
     } else {
-        themes = false;
         log::warn!("Settings screens skipped: nlclient is absent");
     }
-    Ok(PreparedScreen { tree, originals, screen, patch: screen_patch, themes })
+    Ok(PreparedScreen { tree, originals, screen, patch: screen_patch })
 }
 
 /// Sets up host copies of the device's files in patch_root0.py's order, with
@@ -928,72 +895,65 @@ pub fn set_up_owned(
     })
 }
 
-/// Files in the themes tree are user's data. Setup can seed missing paths
-/// but must neither replace an existing entry nor follow a symlink ancestor.
-fn seed_theme_path(volume: &mut impl Volume, name: &str) -> Result<bool> {
-    if !scratch::theme_data(name) {
-        return Ok(true);
+/// Thaw retires the independent Lua native-dial subsystem. Only
+/// its dedicated paths are removed; controller packs and preferences live
+/// elsewhere under media/data and must remain intact.
+fn legacy_theme_removals(volume: &mut impl Volume) -> Result<Vec<String>> {
+    let mut paths: Vec<String> = [
+        scratch::THEMES,
+        scratch::THEME_COMMON,
+        scratch::THEME_GUARD,
+        "media/scratch/.unfr0zen/theme.profile",
+        "media/scratch/.unfr0zen/theme.bench",
+        "media/data/nestlocal.theme",
+        "media/data/nestlocal.theme.tmp",
+        THEME_PRELOAD,
+        THEME_LIBRARY,
+        scratch::name(THEME_LIBRARY),
+        crate::nlclient::theme::BINDINGS,
+        "nestlabs/share/images/G_unfr0zen_themes_80px.png",
+        "nestlabs/share/images/G_unfr0zen_themes_52px.png",
+        "media/data/thaw-theme",
+        "media/data/thaw-theme.pending",
+        "media/data/fledge-theme",
+        "media/data/fledge-theme.pending",
+        "media/data/thaw-artwork",
+        "media/data/fledge-artwork",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    // Atomic writes interrupted before their rename can leave staging files.
+    for name in [
+        THEME_PRELOAD,
+        THEME_LIBRARY,
+        scratch::name(THEME_LIBRARY),
+        crate::nlclient::theme::BINDINGS,
+        "nestlabs/share/images/G_unfr0zen_themes_80px.png",
+        "nestlabs/share/images/G_unfr0zen_themes_52px.png",
+    ] {
+        paths.push(format!("{name}.unfr0zen"));
     }
-    let mut parents = vec![name];
-    let mut at = name;
-    while at != scratch::THEMES {
-        at = at.rsplit_once('/').unwrap().0;
-        parents.push(at);
+    // StatePath's previous naming migration archived conflicting legacy
+    // values at these bounded, dedicated names.
+    for base in ["media/data/thaw-theme", "media/data/thaw-theme.pending", "media/data/thaw-artwork"] {
+        paths.push(format!("{base}.legacy"));
+        paths.extend((1..100).map(|suffix| format!("{base}.legacy.{suffix}")));
     }
-    for path in parents.into_iter().rev() {
-        match volume.entry_kind(path)? {
-            None => return Ok(true),
-            Some(EntryKind::Directory) if path != name => {}
-            Some(_) => return Ok(false),
-        }
-    }
-    Ok(false)
-}
-
-/// A shared theme module still as an earlier setup seeded it, which this
-/// setup may update: its owner, mode and digest. A module the user changed,
-/// and every other theme file, stays theirs.
-fn unmodified_seed(
-    volume: &mut impl Volume,
-    name: &str,
-    legacy: &mut Option<String>,
-) -> Result<Option<(String, u32, String)>> {
-    let Some(module) = name.strip_prefix(scratch::THEMES).and_then(|rest| rest.strip_prefix("/common/")) else {
-        return Ok(None);
-    };
-    // Only under real directories, as seeding made it.
-    let mut at = name;
-    while at != scratch::THEMES {
-        at = at.rsplit_once('/').unwrap().0;
-        if volume.entry_kind(at)? != Some(EntryKind::Directory) {
-            return Ok(None);
-        }
-    }
-    if volume.entry_kind(name)? != Some(EntryKind::File) {
-        return Ok(None);
-    }
-    let Some(current) = volume.inspect(name)? else {
-        return Ok(None);
-    };
-    // What was seeded: the firmware's own copy from the last setup or, from
-    // a setup that kept none, its integrity manifest's line.
-    let seeded = match volume.inspect(&format!("{}/{module}", scratch::THEME_COMMON))? {
-        Some((_, _, sha)) => Some(sha),
-        None => {
-            if legacy.is_none() {
-                let manifest = volume.read(scratch::MANIFEST)?.map(|(_, _, data)| data).unwrap_or_default();
-                *legacy = Some(String::from_utf8_lossy(&manifest).into_owned());
+    let mut present = Vec::new();
+    for name in paths {
+        let mut parent = name.as_str();
+        while let Some((next, _)) = parent.rsplit_once('/') {
+            if matches!(volume.entry_kind(next)?, Some(EntryKind::File | EntryKind::Other)) {
+                return device(format!("legacy theme cleanup: {next} is not a directory"));
             }
-            let suffix = format!("  themes/common/{module}");
-            legacy
-                .as_deref()
-                .unwrap_or_default()
-                .lines()
-                .find_map(|line| line.strip_suffix(&suffix))
-                .map(str::to_string)
+            parent = next;
         }
-    };
-    Ok((seeded.as_deref() == Some(current.2.as_str())).then_some(current))
+        if volume.entry_kind(&name)?.is_some() {
+            present.push(name);
+        }
+    }
+    Ok(present)
 }
 
 /// Runs setup with a screen prepared from the same unit and settings.
@@ -1042,15 +1002,14 @@ pub fn set_up_with_screen<V: Volume>(
     if volume.shell_binary()? != "0 755" {
         return device("the mounted volume has no root-owned mode-755 bin/busybox or bin/toybox");
     }
-    let PreparedScreen { tree: screen_files, originals: inspected, screen, patch: screen_patch, themes } =
+    // Older bundles may still carry the overlay. Never reinstall it while
+    // removing the retired native-dial subsystem.
+    options.theme = None;
+    let legacy_themes = legacy_theme_removals(volume)?;
+    let PreparedScreen { tree: screen_files, originals: inspected, screen, patch: screen_patch } =
         prepare(volume, &options)?;
     log::info!("Reading the root volume's files");
-    if !themes {
-        options.theme = None;
-    }
     let (mut tree, mut originals) = (Tree::new(), Originals::new());
-    // Shared theme modules updated in place, as the user left them unchanged.
-    let mut updated_seeds = BTreeSet::new();
     fetch(volume, &mut tree, &mut originals, rootfs.files, true, true)?;
     let optional = (rootfs.optional_files)(&options);
     fetch(volume, &mut tree, &mut originals, &optional.iter().map(String::as_str).collect::<Vec<_>>(), false, false)?;
@@ -1139,23 +1098,6 @@ pub fn set_up_with_screen<V: Volume>(
             overlay.files.append(&mut doom.files);
             overlay.directories.append(&mut doom.directories);
         }
-        if let Some(theme) = options.theme.as_mut() {
-            let overlay = overlay.as_mut().unwrap();
-            let (_, _, line) = overlay.files.iter_mut().find(|(name, _, _)| name == nestlocal::OPTIONS).unwrap();
-            line.pop();
-            line.extend_from_slice(b" -themes\n");
-            let firmware: Vec<_> = theme
-                .files
-                .iter()
-                .filter_map(|(name, mode, data)| {
-                    let module = name.strip_prefix(scratch::THEMES)?.strip_prefix("/common/")?;
-                    Some((format!("{}/{module}", scratch::THEME_COMMON), *mode, data.clone()))
-                })
-                .collect();
-            overlay.files.extend(firmware);
-            overlay.files.append(&mut theme.files);
-            overlay.directories.append(&mut theme.directories);
-        }
         if options.panel {
             let overlay = overlay.as_mut().unwrap();
             let (_, _, line) = overlay.files.iter_mut().find(|(name, _, _)| name == nestlocal::OPTIONS).unwrap();
@@ -1194,28 +1136,12 @@ pub fn set_up_with_screen<V: Volume>(
         for name in STALE_SECRETS {
             tree.remove(name);
         }
-        let names: Vec<&str> =
-            overlay.files.iter().map(|(name, _, _)| name.as_str()).filter(|name| !scratch::theme_data(name)).collect();
+        let names: Vec<&str> = overlay.files.iter().map(|(name, _, _)| name.as_str()).collect();
         fetch(volume, &mut tree, &mut originals, &names, false, false)?;
-        let mut legacy = None;
         for (name, mode, data) in overlay.files.drain(..) {
-            if scratch::theme_data(&name) {
-                if seed_theme_path(volume, &name)? {
-                    originals.insert(name.clone(), None);
-                } else if let Some(current) = unmodified_seed(volume, &name, &mut legacy)? {
-                    originals.insert(name.clone(), Some(current));
-                    updated_seeds.insert(name.clone());
-                } else {
-                    continue;
-                }
-            }
             tree.insert(name, (data, mode));
         }
-        for directory in overlay.directories.drain(..) {
-            if seed_theme_path(volume, &directory.0)? {
-                directories.push(directory);
-            }
-        }
+        directories.append(&mut overlay.directories);
     }
     set_up_backplate_sim(&mut tree, options.backplate_sim)?;
     log::info!("Setting up hosts, profile and nlclient's cloud");
@@ -1263,10 +1189,10 @@ pub fn set_up_with_screen<V: Volume>(
     }
     fetch(volume, &mut tree, &mut originals, &[NLCLIENT_MONIT], false, true)?;
     if tree.contains_key(NLCLIENT_MONIT) {
-        set_up_nlclient_memory(&mut tree, options.theme.is_some())?;
+        set_up_nlclient_memory(&mut tree)?;
     }
     if tree.contains_key(NESTLABS) {
-        set_up_local_cloud(&mut tree, overlay.is_some(), options.theme.is_some())?;
+        set_up_local_cloud(&mut tree, overlay.is_some())?;
     } else if overlay.is_some() {
         return device(format!("{NESTLABS} is missing: nlclient could not reach nestlocal"));
     }
@@ -1343,6 +1269,7 @@ pub fn set_up_with_screen<V: Volume>(
             crate::nlclient::theme::BINDINGS,
         ])
         .chain(legacy.iter().copied())
+        .filter(|name| !legacy_themes.iter().any(|legacy| legacy == *name))
         .filter(|name| originals.get(*name).is_some_and(Option::is_some) && !tree.contains_key(*name))
         .collect();
     // The writes own the tree's files, each hashed once and freed once on
@@ -1361,18 +1288,11 @@ pub fn set_up_with_screen<V: Volume>(
         }
     }
     let mut folders = Vec::new();
-    let mut theme_folders = Vec::new();
     for (name, mode) in directories {
-        if scratch::theme_data(&name) {
-            if seed_theme_path(volume, &name)? {
-                theme_folders.push((name, mode));
-            }
-        } else if volume.directory(&name)? != Some(format!("0:0 {mode:o}")) {
+        if volume.directory(&name)? != Some(format!("0:0 {mode:o}")) {
             folders.push((name, mode));
         }
     }
-    theme_folders.sort();
-    folders.extend(theme_folders);
 
     let mut changes: Vec<Change> = folders
         .iter()
@@ -1395,6 +1315,9 @@ pub fn set_up_with_screen<V: Volume>(
     for name in &removals {
         let old = originals.get(*name).cloned().flatten().map(|(_, _, sha)| sha);
         changes.push(Change { name: name.to_string(), action: "remove", old, new: None });
+    }
+    for name in &legacy_themes {
+        changes.push(Change { name: name.to_string(), action: "remove", old: None, new: None });
     }
     if patch_screen {
         changes.push(Change {
@@ -1439,31 +1362,14 @@ pub fn set_up_with_screen<V: Volume>(
     }
 
     volume.remount(true)?;
-    let mut skipped = BTreeSet::new();
     for (name, mode) in &folders {
-        if scratch::theme_data(name) {
-            if !seed_theme_path(volume, name)? || !volume.make_seed_directory(name, *mode)? {
-                skipped.insert(format!("{name}/"));
-            }
-        } else {
-            volume.make_directory(name, *mode)?;
-        }
+        volume.make_directory(name, *mode)?;
     }
     log::info!("Writing {} files", writes.len());
     for write in writes.iter_mut().filter(|write| !WRITTEN_LAST.contains(&write.name.as_str())) {
         let Write { name, data, sha, owner, mode, .. } = write;
         check_staging_space(volume, name, data.len() as u64)?;
-        if scratch::theme_data(name) && updated_seeds.contains(name.as_str()) {
-            volume.write(name, data, owner, *mode)?;
-        } else if scratch::theme_data(name) {
-            if !seed_theme_path(volume, name)? || !volume.write_seed(name, data, owner, *mode)? {
-                skipped.insert(name.clone());
-                *data = Vec::new();
-                continue;
-            }
-        } else {
-            volume.write(name, data, owner, *mode)?;
-        }
+        volume.write(name, data, owner, *mode)?;
         *data = Vec::new();
         let written = || Some((owner.clone(), *mode, sha.clone()));
         // Confirm the full backup reached flash before replacing nlclient.
@@ -1478,6 +1384,9 @@ pub fn set_up_with_screen<V: Volume>(
     for name in &removals {
         volume.remove(name)?;
     }
+    for name in &legacy_themes {
+        volume.remove_tree(name)?;
+    }
     if patch_screen {
         log::info!("Patching nlclient");
         let patch = screen_patch.as_ref().unwrap();
@@ -1491,7 +1400,6 @@ pub fn set_up_with_screen<V: Volume>(
             write.data = Vec::new();
         }
     }
-    changes.retain(|change| !skipped.contains(&change.name));
     volume.remount(false)?;
     if patch_screen {
         let result = volume.inspect(crate::nlclient::BINARY)?;
@@ -1502,8 +1410,7 @@ pub fn set_up_with_screen<V: Volume>(
         }
     }
     if !writes.is_empty() {
-        let names: Vec<String> =
-            writes.iter().filter(|write| !skipped.contains(&write.name)).map(|write| write.name.clone()).collect();
+        let names: Vec<String> = writes.iter().map(|write| write.name.clone()).collect();
         log::info!("Reading {} files back from flash", names.len());
         for (name, (sha, owner_mode)) in volume.digests(&names)? {
             let Write { sha: written, owner, mode, .. } =
@@ -1520,10 +1427,12 @@ pub fn set_up_with_screen<V: Volume>(
             return device(format!("{name} is still on the volume after removal"));
         }
     }
-    for (name, mode) in &folders {
-        if skipped.contains(&format!("{name}/")) {
-            continue;
+    for name in &legacy_themes {
+        if volume.entry_kind(name)?.is_some() {
+            return device(format!("{name} is still on the volume after legacy theme cleanup"));
         }
+    }
+    for (name, mode) in &folders {
         if volume.directory(name)? != Some(format!("0:0 {mode:o}")) {
             return device(format!("directory {name} does not read back as 0:0 {mode:o}"));
         }
@@ -1824,6 +1733,14 @@ esac
         fn remove(&mut self, name: &str) -> Result<()> {
             self.commands.push(format!("rm {name}"));
             self.files.remove(name);
+            Ok(())
+        }
+        fn remove_tree(&mut self, name: &str) -> Result<()> {
+            self.commands.push(format!("rm tree {name}"));
+            let in_tree =
+                |path: &String| path == name || path.strip_prefix(name).is_some_and(|suffix| suffix.starts_with('/'));
+            self.files.retain(|path, _| !in_tree(path));
+            self.directories.retain(|path, _| !in_tree(path));
             Ok(())
         }
         fn remount(&mut self, writable: bool) -> Result<()> {
@@ -2341,203 +2258,7 @@ esac
     }
 
     #[test]
-    fn setup_seeds_theme_data_without_replacing_the_selected_dial_or_dependencies() {
-        let pki = nestlocal::generate_pki().unwrap();
-        let root = scratch::THEMES;
-        let common = format!("{root}/common");
-        let color = format!("{common}/color.lua");
-        let anim = format!("{common}/anim.lua");
-        let analog = format!("{root}/analog/theme.lua");
-        let weather = format!("{root}/weather/shared.lua");
-        let local_asset = format!("{root}/analog/extra.png");
-        let chosen = "media/data/nestlocal.theme";
-        let setup = |volume: &mut FakeVolume, theme: Option<Overlay>| {
-            set_up_with_screen(
-                volume,
-                Device::Diamond3,
-                Options { theme, mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }), ..options() },
-                b"ARMV7".to_vec(),
-                &mut no_pki,
-                false,
-                |_, options| {
-                    Ok(PreparedScreen {
-                        tree: Tree::new(),
-                        originals: Originals::new(),
-                        screen: None,
-                        patch: None,
-                        themes: options.theme.is_some(),
-                    })
-                },
-            )
-            .unwrap()
-        };
-        let bundle = || Overlay {
-            files: vec![
-                (THEME_PRELOAD.into(), 0o755, b"new preload".to_vec()),
-                (THEME_LIBRARY.into(), 0o755, b"new renderer".to_vec()),
-                (color.clone(), 0o644, b"new shared color".to_vec()),
-                (anim.clone(), 0o644, b"new animation module".to_vec()),
-            ],
-            directories: Vec::new(),
-        };
-        // A new installation contains only the shared modules; Stock is
-        // built into nlclient and has no folder on scratch.
-        let mut fresh = nestlocal_unit(Some(&pki));
-        setup(&mut fresh, Some(bundle()));
-        assert_eq!(fresh.text(&color), "new shared color");
-        assert_eq!(fresh.text(&anim), "new animation module");
-        assert!(!fresh.files.contains_key(&analog));
-        assert!(!fresh.files.contains_key(&weather));
-
-        // An existing unit has a modified formerly-bundled dial, a sibling
-        // dependency, a locally added asset, and a customized common file.
-        let mut upgraded = nestlocal_unit(Some(&pki));
-        for path in [root, common.as_str(), &format!("{root}/analog"), &format!("{root}/weather")] {
-            upgraded.directories.insert(path.into(), "0:0 750".into());
-        }
-        upgraded.files.insert(analog.clone(), ("0:0".into(), 0o640, b"favorite dial".to_vec()));
-        upgraded.files.insert(weather.clone(), ("0:0".into(), 0o644, b"shared dependency".to_vec()));
-        upgraded.files.insert(local_asset.clone(), ("0:0".into(), 0o644, vec![0, 1, 2, 255]));
-        upgraded.files.insert(color.clone(), ("0:0".into(), 0o600, b"customized common".to_vec()));
-        upgraded.files.insert(chosen.into(), ("0:0".into(), 0o644, b"analog".to_vec()));
-        upgraded.files.insert(
-            scratch::MANIFEST.into(),
-            (
-                "0:0".into(),
-                0o644,
-                format!(
-                    "{}  themes/analog/theme.lua\n{}  themes/common/color.lua\n",
-                    sha256_hex(b"old"),
-                    sha256_hex(b"old")
-                )
-                .into_bytes(),
-            ),
-        );
-        let preserved = upgraded.files.clone();
-        upgraded.concurrent_seed = Some(anim.clone());
-        let changes = setup(&mut upgraded, Some(bundle()));
-        assert_eq!(upgraded.text(&anim), "concurrent local data");
-        assert_eq!(upgraded.files[&anim].1, 0o600);
-        assert!(!names(&changes).contains(anim.as_str()));
-        for path in [&analog, &weather, &local_asset, &color, &chosen.to_string()] {
-            assert_eq!(upgraded.files[path], preserved[path], "{path}");
-            assert!(!names(&changes).contains(path.as_str()), "{path}");
-        }
-        assert_eq!(upgraded.directories[root], "0:0 750");
-        assert_eq!(upgraded.directories[&common], "0:0 750");
-        // A repair seeds missing modules without touching surviving ones.
-        fresh.files.remove(&anim);
-        setup(&mut fresh, Some(bundle()));
-        assert_eq!(fresh.text(&anim), "new animation module");
-        assert!(!upgraded.text(scratch::MANIFEST).contains("themes/"), "user data is not firmware-integrity managed");
-        // Disabling the feature removes its renderer, not user data; a later
-        // setup can enable it again offline.
-        setup(&mut upgraded, None);
-        setup(&mut upgraded, Some(bundle()));
-        for path in [&analog, &weather, &local_asset, &color, &chosen.to_string()] {
-            assert_eq!(upgraded.files[path], preserved[path], "{path}");
-        }
-    }
-
-    #[test]
-    fn setup_updates_shared_theme_modules_the_user_left_unchanged() {
-        let pki = nestlocal::generate_pki().unwrap();
-        let common = format!("{}/common", scratch::THEMES);
-        let (color, geom, anim) =
-            (format!("{common}/color.lua"), format!("{common}/geom.lua"), format!("{common}/anim.lua"));
-        let firmware = |module: &str| format!("{}/{module}", scratch::THEME_COMMON);
-        let setup = |volume: &mut FakeVolume, version: &str| {
-            let files = ["color.lua", "geom.lua", "anim.lua"]
-                .iter()
-                .map(|module| (format!("{common}/{module}"), 0o644, format!("{module} {version}").into_bytes()))
-                .collect();
-            set_up_with_screen(
-                volume,
-                Device::Diamond3,
-                Options {
-                    theme: Some(Overlay { files, directories: Vec::new() }),
-                    mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }),
-                    ..options()
-                },
-                b"ARMV7".to_vec(),
-                &mut no_pki,
-                false,
-                |_, options| {
-                    Ok(PreparedScreen {
-                        tree: Tree::new(),
-                        originals: Originals::new(),
-                        screen: None,
-                        patch: None,
-                        themes: options.theme.is_some(),
-                    })
-                },
-            )
-            .unwrap()
-        };
-        // A unit set up before the firmware kept its own copy: its manifest
-        // records what was seeded. color.lua is as seeded, geom.lua was edited.
-        let mut unit = nestlocal_unit(Some(&pki));
-        for path in [scratch::THEMES, common.as_str()] {
-            unit.directories.insert(path.into(), "0:0 755".into());
-        }
-        unit.files.insert(color.clone(), ("0:0".into(), 0o644, b"color.lua 1".to_vec()));
-        unit.files.insert(geom.clone(), ("0:0".into(), 0o644, b"my geometry".to_vec()));
-        let manifest = format!(
-            "{}  themes/common/color.lua\n{}  themes/common/geom.lua\n",
-            sha256_hex(b"color.lua 1"),
-            sha256_hex(b"geom.lua 1")
-        );
-        unit.files.insert(scratch::MANIFEST.into(), ("0:0".into(), 0o644, manifest.into_bytes()));
-        let changes = setup(&mut unit, "2");
-        assert_eq!(unit.text(&color), "color.lua 2");
-        assert!(names(&changes).contains(color.as_str()));
-        assert_eq!(unit.text(&geom), "my geometry");
-        assert!(!names(&changes).contains(geom.as_str()));
-        assert_eq!(unit.text(&anim), "anim.lua 2");
-        // The firmware's own copy is complete and integrity-managed.
-        for module in ["color.lua", "geom.lua", "anim.lua"] {
-            assert_eq!(unit.text(&firmware(module)), format!("{module} 2"));
-        }
-        assert!(unit.text(scratch::MANIFEST).contains("theme-common/geom.lua"));
-        // The next update compares with that copy.
-        unit.files.insert(anim.clone(), ("0:0".into(), 0o644, b"my animation".to_vec()));
-        setup(&mut unit, "3");
-        assert_eq!(unit.text(&color), "color.lua 3");
-        assert_eq!(unit.text(&geom), "my geometry");
-        assert_eq!(unit.text(&anim), "my animation");
-        assert_eq!(unit.text(&firmware("anim.lua")), "anim.lua 3");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn theme_seed_paths_never_follow_existing_links_or_replace_entries() {
-        use std::os::unix::fs::symlink;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(scratch::THEMES);
-        std::fs::create_dir_all(path.join("common")).unwrap();
-        std::fs::write(path.join("common/existing.lua"), b"custom").unwrap();
-        symlink("missing", path.join("common/dangling.lua")).unwrap();
-        symlink("existing.lua", path.join("common/linked.lua")).unwrap();
-        symlink(dir.path(), path.join("analog")).unwrap();
-        let mut volume = crate::local::LocalVolume::new(dir.path());
-        let seed = |volume: &mut crate::local::LocalVolume, name: &str| {
-            seed_theme_path(volume, &format!("{}/{name}", scratch::THEMES)).unwrap()
-        };
-        assert!(!seed(&mut volume, "common/existing.lua"));
-        for name in ["common/dangling.lua", "common/linked.lua"] {
-            assert!(!seed(&mut volume, name));
-            let name = format!("{}/{name}", scratch::THEMES);
-            assert!(unmodified_seed(&mut volume, &name, &mut None).unwrap().is_none());
-        }
-        assert!(!seed(&mut volume, "analog/theme.lua"));
-        assert!(!seed(&mut volume, "common"));
-        assert!(seed(&mut volume, "common/new.lua"));
-        assert!(seed(&mut volume, "new/theme.lua"));
-        assert_eq!(std::fs::read(path.join("common/existing.lua")).unwrap(), b"custom");
-    }
-
-    #[test]
-    fn controller_panel_hides_native_theme_picker_without_removing_theme_support() {
+    fn setup_never_installs_native_themes_or_their_picker() {
         let firmware = std::env::var_os("NLCLIENT_FIRMWARE_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::Path::new(env!("UNFR0ZEN_ROOT")).join(".work/firmware"));
@@ -2557,55 +2278,113 @@ esac
                 true,
                 b"",
                 &|source, sections| {
-                    assert_eq!(sections.contains(&crate::nlclient::menu::Section::Themes), !panel);
+                    assert!(sections.is_empty());
                     Ok(crate::nlclient::tests::journal(source, &[source, b"screen"].concat()))
                 },
             )
             .unwrap();
-            assert!(prepared.themes, "disabling the panel can restore the saved native theme");
+            assert!(!prepared.tree.contains_key(crate::nlclient::theme::BINDINGS));
         }
     }
 
     #[test]
-    fn themes_preload_into_nlclient_bound_to_its_build_and_are_withdrawn_when_off() {
-        let firmware = std::env::var_os("NLCLIENT_FIRMWARE_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::Path::new(env!("UNFR0ZEN_ROOT")).join(".work/firmware"));
-        let Ok(stock_nlclient) = std::fs::read(firmware.join("nlclient-gen3-6.5-14")) else {
-            assert!(std::env::var_os("NLCLIENT_REQUIRE_FIRMWARE").is_none(), "strict checks need the gen 3 sample");
-            return;
-        };
+    fn controller_update_removes_all_legacy_theme_data_and_preserves_external_packs() {
         let pki = nestlocal::generate_pki().unwrap();
-        let mut volume = nestlocal_unit(Some(&pki));
-        volume.files.insert(crate::nlclient::BINARY.into(), ("0:0".into(), 0o755, stock_nlclient.clone()));
-        let theme = Overlay {
-            files: vec![
-                (THEME_PRELOAD.into(), 0o755, b"\x7fELF preload".to_vec()),
-                (THEME_LIBRARY.into(), 0o755, b"\x7fELF library".to_vec()),
-            ],
-            directories: Vec::new(),
-        };
-        let on =
-            Options { theme: Some(theme), mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }), ..options() };
-        set_up(&mut volume, &on, false).unwrap();
-        assert!(volume.text(nestlocal::OPTIONS).trim_end().ends_with(" -themes"));
-        assert!(volume.text(NESTLABS).contains(NLCLIENT_START.2));
-        assert_eq!(volume.files[THEME_PRELOAD].2, b"\x7fELF preload");
-        assert_eq!(volume.files[scratch::name(THEME_LIBRARY)].2, b"\x7fELF library");
-        assert!(!volume.files.contains_key(THEME_LIBRARY), "kept off the root volume");
-        let bindings = &volume.files[crate::nlclient::theme::BINDINGS];
-        assert_eq!((bindings.1, &bindings.2), (0o644, &crate::nlclient::theme::bindings(&stock_nlclient).unwrap()));
-        assert!(names(&set_up(&mut volume, &on, false).unwrap()).is_empty(), "a second run changes nothing");
-        // Off: nlclient starts without the preload, unbound, and its libraries go.
-        let changes = set_up(&mut volume, &Options { theme: None, ..on.clone() }, false).unwrap();
-        for name in [THEME_PRELOAD, scratch::name(THEME_LIBRARY), crate::nlclient::theme::BINDINGS] {
-            assert!(changes.iter().any(|c| c.name == name && c.action == "remove"), "{name}");
+        let build = FakeBuild::new();
+        build.makes(&[&build.stock()[..], b"screen"].concat());
+        for panel in [false, true] {
+            let mut volume = nestlocal_unit(Some(&pki));
+            volume.files.insert(nestlocal::RANDOM_SEED.into(), ("0:0".into(), 0o600, vec![1; 64]));
+            volume.files.get_mut(NESTLABS).unwrap().2 =
+                NESTLABS_SCRIPT.replace(NLCLIENT_START.0, NLCLIENT_START.2).into_bytes();
+            volume.files.insert(NLCLIENT_MONIT.into(), ("0:0".into(), 0o644, NLCLIENT_MEMORY.1.as_bytes().to_vec()));
+            volume.files.insert(crate::nlclient::BINARY.into(), ("0:0".into(), 0o755, build.stock()));
+            let obsolete = [
+                THEME_PRELOAD.to_string(),
+                format!("{THEME_PRELOAD}.unfr0zen"),
+                THEME_LIBRARY.to_string(),
+                scratch::name(THEME_LIBRARY).to_string(),
+                crate::nlclient::theme::BINDINGS.to_string(),
+                "media/data/nestlocal.theme".into(),
+                "media/data/nestlocal.theme.tmp".into(),
+                "media/data/thaw-theme".into(),
+                "media/data/thaw-theme.pending".into(),
+                "media/data/fledge-theme".into(),
+                "media/data/fledge-theme.pending".into(),
+                "media/data/thaw-theme.legacy.99".into(),
+                "media/data/thaw-artwork/face.png".into(),
+                "media/data/fledge-artwork/face.png".into(),
+                "media/data/thaw-artwork.legacy/face.png".into(),
+                scratch::THEME_GUARD.into(),
+                "media/scratch/.unfr0zen/theme.profile".into(),
+                "media/scratch/.unfr0zen/theme.bench".into(),
+                format!("{}/edited/theme.lua", scratch::THEMES),
+                format!("{}/.marketplace/old/manifest.json", scratch::THEMES),
+                format!("{}/color.lua", scratch::THEME_COMMON),
+            ];
+            for name in &obsolete {
+                volume.files.insert(name.clone(), ("0:0".into(), 0o644, b"legacy user's theme".to_vec()));
+            }
+            for name in [
+                scratch::THEMES,
+                scratch::THEME_COMMON,
+                "media/data/thaw-artwork",
+                "media/data/fledge-artwork",
+                "media/data/thaw-artwork.legacy",
+            ] {
+                volume.directories.insert(name.into(), "0:0 755".into());
+            }
+            let preserved = [
+                "media/data/thaw-visual-packs/active.json",
+                "media/data/thaw-visual-packs/custom/theme.lua",
+                "media/data/thaw-clock-format",
+                "media/data/mqtt-art-cache/@artwork/custom.png",
+                "media/scratch/.unfr0zen/themes-other/keep.lua",
+            ];
+            for name in preserved {
+                volume.files.insert(name.into(), ("0:0".into(), 0o600, b"controller user's data".to_vec()));
+            }
+            let options = Options {
+                panel,
+                mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }),
+                // A previous bundle's overlay must not put deleted files back.
+                theme: Some(Overlay {
+                    files: vec![(THEME_PRELOAD.into(), 0o755, b"old overlay".to_vec())],
+                    directories: vec![(scratch::THEMES.into(), 0o755)],
+                }),
+                ..options()
+            };
+            let dry = build.set_up(&mut volume, &options, true).unwrap();
+            assert!(volume.commands.is_empty(), "planning cleanup writes nothing");
+            assert!(obsolete.iter().all(|name| volume.files.contains_key(name)));
+            assert_eq!(build.set_up(&mut volume, &options, false).unwrap(), dry);
+            assert!(obsolete.iter().all(|name| !volume.files.contains_key(name)));
+            assert!(!volume.directories.contains_key(scratch::THEMES));
+            assert!(!volume.directories.contains_key(scratch::THEME_COMMON));
+            for name in preserved {
+                assert_eq!(volume.files[name], ("0:0".into(), 0o600, b"controller user's data".to_vec()));
+            }
+            assert_eq!(volume.text(nestlocal::OPTIONS).contains(" -panel\n"), panel);
+            assert!(!volume.text(nestlocal::OPTIONS).contains("-themes"));
+            assert!(!volume.text(NESTLABS).contains("libunfr0zen-theme"));
+            assert_eq!(volume.text(NLCLIENT_MONIT), NLCLIENT_MEMORY.0);
+            assert!(!volume.text(scratch::MANIFEST).contains("theme"));
+            assert!(build.set_up(&mut volume, &options, false).unwrap().is_empty(), "cleanup is idempotent");
         }
-        assert!(!volume.text(nestlocal::OPTIONS).contains("-themes"));
-        assert!(
-            volume.text(NESTLABS).contains(NLCLIENT_START.1) && !volume.text(NESTLABS).contains("libunfr0zen-theme")
-        );
-        assert!(!volume.files.contains_key(crate::nlclient::theme::BINDINGS));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_theme_cleanup_refuses_a_storage_symlink_before_changing_external_data() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("media")).unwrap();
+        std::fs::write(external.path().join("thaw-theme"), b"external data").unwrap();
+        symlink(external.path(), root.path().join("media/data")).unwrap();
+        let mut volume = crate::local::LocalVolume::new(root.path());
+        assert!(legacy_theme_removals(&mut volume).unwrap_err().to_string().contains("media/data"));
+        assert_eq!(std::fs::read(external.path().join("thaw-theme")).unwrap(), b"external data");
     }
 
     /// A compact UI build has no dial the preload binds: the setup goes on
@@ -2642,7 +2421,7 @@ esac
         )
         .unwrap();
         assert!(!built.borrow().is_empty());
-        assert!(built.borrow().iter().all(|sections| !sections.contains(&crate::nlclient::menu::Section::Themes)));
+        assert!(built.borrow().iter().all(Vec::is_empty));
         assert!(!volume.text(nestlocal::OPTIONS).contains("-themes"));
         assert!(volume.text(NESTLABS).contains(NLCLIENT_START.1));
         assert!(!volume.files.contains_key(THEME_PRELOAD));
@@ -2866,19 +2645,18 @@ esac
     }
 
     #[test]
-    fn themes_raise_nlclients_28_mb_memory_limit_and_put_it_back() {
+    fn retiring_native_themes_restores_only_their_memory_limit() {
         let limited =
             "check process nlclient matching /nestlabs/sbin/nlclient\n  if mem > 28000 KB for 2 cycles then restart\n";
         let higher =
             "check process nlclient matching /nestlabs/sbin/nlclient\n  if mem > 160000 KB for 2 cycles then restart\n";
-        let mut tree = Tree::from([(NLCLIENT_MONIT.to_string(), (limited.as_bytes().to_vec(), 0o600))]);
-        set_up_nlclient_memory(&mut tree, true).unwrap();
-        assert!(text(&tree, NLCLIENT_MONIT).unwrap().contains("if mem > 44000 KB"));
+        let legacy = limited.replace("28000", "44000");
+        let mut tree = Tree::from([(NLCLIENT_MONIT.to_string(), (legacy.into_bytes(), 0o600))]);
         assert_eq!(tree[NLCLIENT_MONIT].1, 0o600);
-        set_up_nlclient_memory(&mut tree, false).unwrap();
+        set_up_nlclient_memory(&mut tree).unwrap();
         assert_eq!(text(&tree, NLCLIENT_MONIT).unwrap(), limited);
         let mut tree = Tree::from([(NLCLIENT_MONIT.to_string(), (higher.as_bytes().to_vec(), 0o600))]);
-        set_up_nlclient_memory(&mut tree, true).unwrap();
+        set_up_nlclient_memory(&mut tree).unwrap();
         assert_eq!(text(&tree, NLCLIENT_MONIT).unwrap(), higher);
     }
 

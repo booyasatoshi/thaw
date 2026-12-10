@@ -14,14 +14,14 @@ enum Kind {
 
 /// Name, kind, default and help, in the order -h lists them.
 const FLAGS: &[(&str, Kind, &str, &str)] = &[
-    ("panel", Kind::Bool, "false", "enable Home Assistant control cards and native panel themes (requires MQTT)"),
-    ("render-ui-preview", Kind::Text, "", "render panel theme examples into this directory, then exit without connecting to a thermostat"),
+    ("panel", Kind::Bool, "false", "enable Home Assistant control cards and external visual packs (requires MQTT)"),
+    ("render-ui-preview", Kind::Text, "", "render neutral controller previews into this directory, then exit without connecting to a thermostat"),
     ("language", Kind::Text, "", "panel language; empty follows the thermostat's language"),
     ("cert", Kind::Text, "/etc/nestlocal/server.crt", "TLS certificate (signed by the CA added to ca-bundle.pem)"),
     ("discovery", Kind::Text, "homeassistant", "Home Assistant discovery prefix"),
     ("device-name-file", Kind::Text, "", "file holding the unit's name in Home Assistant and Matter (its NodeLabel), <serial> standing for the unit's serial; empty keeps the last, at first \"Nest Thermostat\""),
     ("doom", Kind::Bool, "false", "offer Doom in the settings menu's DOOM entry and launch it from there (nlclient/doom.rs)"),
-    ("themes", Kind::Bool, "false", "offer customizable home screen themes in the settings menu's THEMES entry, drawn in nlclient by the theme preload (theme/)"),
+    ("themes", Kind::Bool, "false", "obsolete compatibility flag; Lua home-screen themes are removed"),
     ("event-log", Kind::Text, crate::nlclient::eventlog::EVENT_LOG, "nlclient event log (alternate path for simulation)"),
     ("external-temperature", Kind::Bool, "false", "regulate from an external thermometer's readings, as a Nest Temperature Sensor nlclient hears (sensor/); gen 1 and gen 2 need the nlclient RCS input patch"),
     ("sensors", Kind::Text, "/media/data/nestlocal-sensors.json", "paired KR1 sensors and their keys on gen 3 and Thermostat E"),
@@ -257,7 +257,7 @@ pub fn parse(args: &[String]) -> Result<Config, Option<String>> {
         discovery: get("discovery"),
         device_name_file: get("device-name-file"),
         doom: flag("doom"),
-        themes: flag("themes"),
+        themes: false,
         event_log: get("event-log"),
         external_temperature: flag("external-temperature"),
         sensors: get("sensors"),
@@ -304,6 +304,14 @@ mod tests {
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn obsolete_theme_flag_cannot_enable_the_retired_subsystem() {
+        for value in ["-themes", "-themes=true", "-themes=false"] {
+            let config = parse(&[value.to_owned()]).unwrap();
+            assert!(!config.themes);
+        }
     }
 
     #[test]

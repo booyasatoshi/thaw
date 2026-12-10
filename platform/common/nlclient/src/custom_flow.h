@@ -12,8 +12,8 @@ enum custom_page {
     CUSTOM_ZIGBEE_PAIRING,
     CUSTOM_MATTER_CONFIRM,
     CUSTOM_DOOM,
-    CUSTOM_THEMES,
-    CUSTOM_SCHEDULE,
+    /* Slot 8 belonged to the retired native theme page. */
+    CUSTOM_SCHEDULE = 9,
     CUSTOM_HOLD,
     CUSTOM_HOLD_DURATION,
     CUSTOM_SCHEDULE_HOME,
@@ -40,31 +40,21 @@ static inline int custom_menu_insert_before(const char *name, int after_temperat
 enum {
     SECTION_ZIGBEE = 1,
     SECTION_MATTER = 2,
-    SECTION_THEMES = 4,
+    /* Bit 4 is reserved for retired firmware. */
     SECTION_DOOM = 8,
     SECTION_SCHEDULE = 16,
 };
-#define CUSTOM_SCREENS 5
-/* The controller has its own theme picker; its native-settings handover
- * uses the stock dial rather than the independent Lua home-dial themes. */
-static inline unsigned int custom_menu_sections(unsigned int sections, int controller) {
-    return (sections & (controller ? ~(unsigned int)SECTION_THEMES : ~0u)) | SECTION_SCHEDULE;
+#define CUSTOM_SCREENS 4
+static inline unsigned int custom_menu_sections(unsigned int sections) {
+    return (sections & (SECTION_ZIGBEE | SECTION_MATTER | SECTION_DOOM)) | SECTION_SCHEDULE;
 }
 /* The `i`th own screen's section bit and name. A function rather than a
  * table: the payload has no data relocations. */
 static inline unsigned int custom_screen_section(unsigned int i) {
-    return i == 0   ? SECTION_ZIGBEE
-           : i == 1 ? SECTION_MATTER
-           : i == 2 ? SECTION_THEMES
-           : i == 3 ? SECTION_SCHEDULE
-                    : SECTION_DOOM;
+    return i == 0 ? SECTION_ZIGBEE : i == 1 ? SECTION_MATTER : i == 2 ? SECTION_SCHEDULE : SECTION_DOOM;
 }
 static inline const char *custom_screen_name(unsigned int i) {
-    return i == 0   ? "unfr0zenzigbee"
-           : i == 1 ? "unfr0zenmatter"
-           : i == 2 ? "unfr0zenthemes"
-           : i == 3 ? "unfr0zenschedule"
-                    : "unfr0zendoom";
+    return i == 0 ? "unfr0zenzigbee" : i == 1 ? "unfr0zenmatter" : i == 2 ? "unfr0zenschedule" : "unfr0zendoom";
 }
 
 /* The page an entry opens on, by its screen's name: the UNFR0ZEN page (the
@@ -72,20 +62,17 @@ static inline const char *custom_screen_name(unsigned int i) {
 static inline enum custom_page custom_root(const char *name) {
     return custom_same(name, "unfr0zenzigbee")     ? CUSTOM_ZIGBEE
            : custom_same(name, "unfr0zenmatter")   ? CUSTOM_MATTER
-           : custom_same(name, "unfr0zenthemes")   ? CUSTOM_THEMES
            : custom_same(name, "unfr0zendoom")     ? CUSTOM_DOOM
            : custom_same(name, "unfr0zenschedule") ? CUSTOM_SCHEDULE_HOME
                                                    : CUSTOM_HOME;
 }
 
 /* What the screen asks nestlocal for: Matter's pairing or its cancelling,
- * Zigbee's pairing, Doom's launch, and from REQUEST_THEME on the theme
- * page's choice. */
+ * Zigbee's pairing, and Doom's launch. */
 enum custom_request {
     REQUEST_MATTER_PAIRING = 0,
     REQUEST_ZIGBEE_PAIRING = 1,
     REQUEST_DOOM = 2,
-    REQUEST_THEME = 3,
     REQUEST_SCHEDULE_ON = -1,
     REQUEST_SCHEDULE_OFF = -2,
     REQUEST_HOLD_ON = -3,
@@ -100,7 +87,7 @@ enum {
     CHOOSE_EXIT = 2,
 };
 
-/* Choice rows on every page but Themes, which has one per theme and Back. */
+/* Maximum choice rows on a page. */
 #define CHOICE_ROWS 5
 
 /* A pairing that nestlocal has not acknowledged after this many status
@@ -111,7 +98,6 @@ struct custom_flow {
     enum custom_page page;
     enum custom_page root;
     int action_failed;
-    int theme_count;
     int hold_minutes;
     int hold_fraction;
     /* Matter has a controller: pairing asks before forgetting it. */
@@ -269,7 +255,7 @@ static inline int custom_matter_refresh(struct custom_flow *flow, const char *st
 /* Acts on the page's entry `choice`, asking `request` for what nestlocal
  * does. Returns CHOOSE_EXIT to leave the screen, else CHOOSE_STAY. */
 static int custom_choose(struct custom_flow *flow, int choice, int (*request)(int, void *), void *context) {
-    if (choice < 0 || choice > (flow->page == CUSTOM_THEMES ? flow->theme_count : CHOICE_ROWS - 1))
+    if (choice < 0 || choice >= CHOICE_ROWS)
         return CHOOSE_STAY;
     flow->action_failed = 0;
     if (flow->page == CUSTOM_HOME) {
@@ -301,12 +287,6 @@ static int custom_choose(struct custom_flow *flow, int choice, int (*request)(in
             if (!flow->action_failed)
                 return custom_back_choice(flow);
         }
-    } else if (flow->page == CUSTOM_THEMES) {
-        /* A theme choice goes back as Back does; the last entry is Back. */
-        if (choice < flow->theme_count)
-            flow->action_failed = request(REQUEST_THEME + choice, context) != 0;
-        if (!flow->action_failed)
-            return custom_back_choice(flow);
     } else if (flow->page == CUSTOM_DOOM) {
         /* Play: nestlocal gives Doom the screen, which comes back to this page. */
         if (choice == 0)

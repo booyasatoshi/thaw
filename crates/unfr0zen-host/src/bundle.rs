@@ -13,10 +13,9 @@ use crate::assets;
 
 /// The bundle for a device: nestlocal, the libraries and objects the setup
 /// installs or links, Thread's and Doom's overlays, and unfr0zen-apply and
-/// the hook scripts, which run on the unit. The gen 3's also has the
-/// customizable themes' overlay; the gen 1's and gen 2's, alike but each
-/// named for its device so an update sets up the right one, the Sensors
-/// view helper and the SSH server they lack.
+/// the hook scripts, which run on the unit. The gen 1's and gen 2's are
+/// alike but each named for its device so an update sets up the right one;
+/// they also carry the Sensors view helper and the SSH server they lack.
 pub fn contents(device: Device) -> Result<(Files, BTreeMap<String, u32>)> {
     let (mut files, mut directories) = match device {
         // The gen E's is the gen 3's, named for it.
@@ -57,7 +56,6 @@ fn omap() -> (Files, BTreeMap<String, u32>) {
     bundle::add_overlay(&mut files, &mut directories, bundle::THREAD, &thread);
     bundle::add_overlay(&mut files, &mut directories, bundle::DOOM, &assets::doom());
     bundle::add_overlay(&mut files, &mut directories, bundle::SSH, &crate::j49::assets::ssh_server());
-    bundle::add_overlay(&mut files, &mut directories, bundle::THEME, &assets::theme());
     (files, directories)
 }
 
@@ -76,7 +74,6 @@ fn imx6() -> (Files, BTreeMap<String, u32>) {
     );
     bundle::add_overlay(&mut files, &mut directories, bundle::THREAD, &thread);
     bundle::add_overlay(&mut files, &mut directories, bundle::DOOM, &assets::doom());
-    bundle::add_overlay(&mut files, &mut directories, bundle::THEME, &assets::theme());
     (files, directories)
 }
 
@@ -116,11 +113,8 @@ mod tests {
         assert_eq!(options.local_cloud, assets::LOCAL_CLOUD);
         assert!(options.thread.unwrap().files.iter().any(|(name, _, _)| name == "usr/share/nestlocal/thread-rcp.bin"));
         assert_eq!(options.doom.unwrap().directories, [("usr/share/doom".to_string(), 0o755)]);
-        let theme = options.theme.unwrap();
-        let (libraries, themes): (Vec<_>, Vec<_>) = theme.files.iter().partition(|(name, _, _)| name.ends_with(".so"));
-        assert!(libraries.len() == 2 && libraries.iter().all(|(_, _, data)| data.starts_with(b"\x7fELF")));
-        assert!(themes.iter().all(|(name, _, _)| name.starts_with("media/scratch/.unfr0zen/themes/common/")));
-        assert!(themes.iter().any(|(name, _, _)| name.ends_with("/common/thermostat.lua")));
+        assert!(options.theme.is_none());
+        assert!(bundle.files.keys().all(|name| !name.starts_with("overlays/theme/")));
         let onyx = assemble(Device::Onyx, "1.0.0").unwrap();
         assert_eq!(onyx.manifest.device, "onyx");
         assert_eq!(onyx.files, bundle.files);
@@ -138,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn the_gen_2_bundle_brings_its_thread_image_ssh_server_sensors_view_themes_and_engine() {
+    fn the_gen_2_bundle_brings_thread_ssh_sensors_and_engine_without_legacy_themes() {
         let bundle = assemble(Device::J49, "1.0.0").unwrap();
         assert!(bundle.file(bundle::APPLY).unwrap().starts_with(b"\x7fELF"));
         assert_eq!(bundle.file(bundle::PRE_SETUP).unwrap(), crate::j49::assets::PRE_SETUP);
@@ -151,10 +145,8 @@ mod tests {
         };
         let options = settings.options(&bundle).unwrap();
         assert_eq!(options.external_temperature_screen, assets::J49_RCS_SCREEN);
-        let theme = options.theme.unwrap();
-        assert!(theme.files.iter().any(|(name, _, data)| name.ends_with(".so") && data.starts_with(b"\x7fELF")));
-        assert!(theme.files.iter().any(|(name, _, _)| name.ends_with("/common/thermostat.lua")));
-        assert!(!theme.files.iter().any(|(name, _, _)| name.ends_with("/theme.lua")));
+        assert!(options.theme.is_none());
+        assert!(bundle.files.keys().all(|name| !name.starts_with("overlays/theme/")));
         assert!(options.ssh_server.unwrap().files.iter().any(|(name, _, _)| name == "usr/sbin/dropbearmulti"));
         let thread = options.thread.unwrap();
         let (_, _, image) =

@@ -523,7 +523,9 @@ impl Settings {
             zigbee: self.zigbee,
             wwn_boiler: self.wwn_boiler,
             doom: self.doom.then(|| bundle.take_overlay(DOOM)).transpose()?,
-            theme: Some(bundle.take_overlay(THEME)?),
+            // Older signed bundles may still include Lua native themes.
+            // Thaw does not consume or reinstall that retired subsystem.
+            theme: None,
             boot_artwork,
             external_temperature: self.external_temperature,
             // Only the gen 2's bundle has these: the gen 3 needs neither.
@@ -556,6 +558,7 @@ impl Settings {
             THREAD => self.thread,
             DOOM => self.doom,
             SSH => self.ssh,
+            THEME => false,
             _ => true,
         }
     }
@@ -762,11 +765,29 @@ mod tests {
         let rebuilt = settings.options(&bundle).unwrap();
         let kept: Settings = serde_json::from_slice(&rebuilt.record).unwrap();
         assert_eq!(kept, Settings { pki: None, ..settings.clone() });
-        assert_eq!(format!("{:?}", Options { record: Vec::new(), ..rebuilt.clone() }), format!("{options:?}"));
+        assert_eq!(
+            format!("{:?}", Options { record: Vec::new(), ..rebuilt.clone() }),
+            format!("{:?}", Options { theme: None, ..options })
+        );
         assert_eq!(rebuilt.doom.unwrap().directories, [("usr/share/doom".to_string(), 0o755)]);
-        assert_eq!(rebuilt.theme.unwrap().files[0].0, crate::setup::THEME_PRELOAD);
+        assert!(rebuilt.theme.is_none(), "a controller ignores legacy theme payloads in older bundles");
         let thread = Settings { thread: true, ..Settings::default() };
         assert!(thread.options(&bundle).unwrap_err().to_string().contains("no thread overlay"));
+    }
+
+    #[test]
+    fn settings_accept_bundles_without_legacy_themes() {
+        let (mut files, mut directories) = contents();
+        files.retain(|name, _| !name.starts_with("overlays/theme/"));
+        directories.retain(|name, _| !name.starts_with("overlays/theme/"));
+        let bundle = Bundle::unpack(&pack(Device::Diamond3, "1", &files, &directories, None)).unwrap();
+        for panel in [false, true] {
+            let settings = Settings { panel, ..Settings::default() };
+            assert!(settings.options(&bundle).unwrap().theme.is_none());
+        }
+        for panel in [false, true] {
+            assert!(!Settings { panel, ..Settings::default() }.wants("overlays/theme/legacy.lua"));
+        }
     }
 
     #[test]
@@ -845,6 +866,6 @@ mod tests {
         assert!(settings.wants("overlays/doom/usr/share/doom/doom1.wad"));
         assert!(!settings.wants("overlays/thread/nestlabs/sbin/ot-daemon"));
         assert!(!settings.wants("overlays/ssh/usr/sbin/dropbearmulti"));
-        assert!(settings.wants("overlays/theme/x"), "themes come with every setup that installs nestlocal");
+        assert!(!settings.wants("overlays/theme/x"), "legacy theme payloads are retired");
     }
 }

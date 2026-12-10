@@ -1,4 +1,4 @@
-//! The settings menu's entries: Zigbee, Matter, Themes, SCHEDULE and Doom
+//! The settings menu's entries: Zigbee, Matter, SCHEDULE and Doom
 //! after its first entry, each but SCHEDULE only with its feature on, and
 //! Thaw in Legal Info's place. Thaw takes Legal Info's factory,
 //! which builds the other entries' screens too and adds them to nlclient's
@@ -61,9 +61,6 @@ pub(super) fn insertion(elf: &Elf, sections: &[Section]) -> Result<Insertion> {
     }
     let mut found = found.pop().unwrap();
     let legacy = super::legacy_abi(elf.data);
-    if legacy && sections.contains(&Section::Themes) {
-        return device("5.6-7 has no reviewed theme preload");
-    }
     found.sections = sections.iter().fold(0, |bits, s| bits | s.bit());
     // The fixed arrays' names: the list, SCHEDULE and the optional entries.
     let capacity = if legacy { 27 } else { 32 };
@@ -310,15 +307,15 @@ fn menu_loop(elf: &Elf, arm: &Arm, list: u32, count: usize) -> Result<(u32, Vec<
 pub enum Section {
     Zigbee,
     Matter,
-    Themes,
-    Doom,
+    // Bit 4 is reserved for retired firmware.
+    Doom = 3,
 }
 
 impl Section {
     /// Every section, in the menu's order.
-    pub const ALL: [Section; 4] = [Section::Zigbee, Section::Matter, Section::Themes, Section::Doom];
+    pub const ALL: [Section; 3] = [Section::Zigbee, Section::Matter, Section::Doom];
 
-    /// The 5.6-7 ABI has no reviewed theme preload.
+    /// Every remaining section is also supported by the 5.6-7 ABI.
     pub const LEGACY: [Section; 3] = [Section::Zigbee, Section::Matter, Section::Doom];
 
     /// Its bit in the screen object's SECTIONS (custom_flow.h).
@@ -459,6 +456,6 @@ mod tests {
     #[test]
     fn section_bits_match_the_screen_objects() {
         let bits: Vec<_> = Section::ALL.iter().map(|s| s.bit()).collect();
-        assert_eq!(bits, [1, 2, 4, 8]);
+        assert_eq!(bits, [1, 2, 8]);
     }
 }

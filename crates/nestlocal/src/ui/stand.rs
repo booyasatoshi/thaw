@@ -218,10 +218,8 @@ mod tests {
         };
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.work/portable-power-preview");
         std::fs::create_dir_all(&directory).unwrap();
-        for (name, theme) in
-            [("nest", paint::Theme::Nest), ("porcelain", paint::Theme::Porcelain), ("aurora", paint::Theme::Aurora)]
         {
-            paint::set_theme(theme);
+            let name = "fallback";
             for side in [320, 480] {
                 paint::preview_at(side);
                 for (state, level, full, elapsed) in [
@@ -242,11 +240,11 @@ mod tests {
                     (
                         "settings",
                         screens::Screen::Settings {
-                            rows: vec![Setting::Done, Setting::Theme, Setting::Brightness, Setting::TimeFormat],
+                            rows: vec![Setting::Done, Setting::Brightness, Setting::TimeFormat],
                             nest: None,
                             nest_dial: false,
                             time_format: 12,
-                            selected: 3,
+                            selected: 2,
                         },
                     ),
                     ("camera", screens::Screen::CameraView { card: &camera }),
@@ -261,7 +259,6 @@ mod tests {
             }
         }
         paint::preview_at(480);
-        paint::set_theme(paint::Theme::Porcelain);
     }
 
     fn save(path: &std::path::Path, canvas: &paint::Canvas) {

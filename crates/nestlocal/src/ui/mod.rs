@@ -104,10 +104,8 @@ use crate::tr;
 ///      own thermostat_rooms (each with its unit)
 ///  19  the fan card (kind "fan": its speed on the ring; direction,
 ///      oscillation and presets on its menu)
-///  20  remotely selected native theme (<base>/set/ui_theme), with its
-///      successfully persisted active name on <base>/ui/theme (retained)
 ///  21  media power commands and supported turn-on/turn-off menu actions
-///  22  shared catalog artwork, area photos, and six complete theme presets
+///  22  shared catalog artwork and area photos
 ///  23  bounded, persistent controller visual packs (renderer API 1)
 pub const PROTOCOL: u32 = 23;
 
@@ -166,10 +164,6 @@ pub struct Ui {
     /// Home Assistant's commands for the Focus card's timer (<base>/set/focus),
     /// waiting for the UI to do them.
     focus_orders: Mutex<Vec<focus::Order>>,
-    /// Last validated theme request, applied and persisted by the UI thread.
-    theme_order: Mutex<Option<UiTheme>>,
-    /// Zero until startup has read the persisted theme; then UiTheme's tag.
-    actual_theme: std::sync::atomic::AtomicU8,
     visual_installer: std::sync::OnceLock<Mutex<visual_install::Installer>>,
 }
 
@@ -185,10 +179,6 @@ impl Ui {
 
     pub fn visual_pack_request(&self, payload: &[u8]) -> serde_json::Value {
         self.visual_installer().lock().unwrap().request(payload)
-    }
-
-    fn reset_visual_pack(&self) -> Result<(), String> {
-        self.visual_installer().lock().unwrap().reset()
     }
 
     /// Takes Home Assistant's cards (<base>/set/ui).
@@ -337,32 +327,6 @@ impl Ui {
         Ok(())
     }
 
-    /// Selects the native display theme. Success means queued; the retained
-    /// theme status changes only after the UI has saved and applied it.
-    pub fn set_theme(&self, arg: &str) -> Result<(), String> {
-        let theme = UiTheme::parse(arg)
-            .ok_or_else(|| "theme must be Cobalt, Juniper, Ember, Aurora, Porcelain or Nest".to_owned())?;
-        *self.theme_order.lock().unwrap() = Some(theme);
-        Ok(())
-    }
-
-    /// The actual active theme, or its persisted choice before UI startup.
-    pub fn theme_name(&self) -> &'static str {
-        self.applied_theme().name()
-    }
-
-    fn applied_theme(&self) -> UiTheme {
-        match self.actual_theme.load(std::sync::atomic::Ordering::Acquire) {
-            1 => UiTheme::Nest,
-            2 => UiTheme::Porcelain,
-            3 => UiTheme::Aurora,
-            4 => UiTheme::Cobalt,
-            5 => UiTheme::Juniper,
-            6 => UiTheme::Ember,
-            _ => UiTheme::kept(&std::fs::read_to_string(crate::system::state::THEME.path()).unwrap_or_default()),
-        }
-    }
-
     /// A picture by its key among the art (a notification's).
     fn art(&self, key: &str) -> Option<Arc<Art>> {
         self.art.lock().unwrap().get(key).cloned()
@@ -410,50 +374,11 @@ pub trait Sender: Send + Sync + 'static {
     /// just happened to it (<base>/focus/event).
     fn focus(&self, _state: &str) {}
     fn focus_event(&self, _event: &str) {}
-    /// The successfully persisted native theme (<base>/ui/theme, retained).
-    fn theme_changed(&self, _name: &str) {}
     /// Durable controller-pack inventory and actual active hash.
     fn visual_pack_changed(&self, _status: &serde_json::Value) {}
 }
 
 const CLOCK_FORMAT: &str = "/media/data/thaw-clock-format";
-
-type UiTheme = paint::Theme;
-
-impl UiTheme {
-    fn parse(arg: &str) -> Option<UiTheme> {
-        match arg.trim().to_ascii_lowercase().as_str() {
-            "nest" => Some(UiTheme::Nest),
-            "porcelain" | "fledge" => Some(UiTheme::Porcelain),
-            "aurora" => Some(UiTheme::Aurora),
-            "cobalt" => Some(UiTheme::Cobalt),
-            "juniper" => Some(UiTheme::Juniper),
-            "ember" => Some(UiTheme::Ember),
-            _ => None,
-        }
-    }
-
-    fn kept(arg: &str) -> UiTheme {
-        Self::parse(arg).unwrap_or(UiTheme::Porcelain)
-    }
-
-    fn storage(self) -> &'static str {
-        match self {
-            UiTheme::Nest => "nest",
-            UiTheme::Porcelain => "porcelain",
-            UiTheme::Aurora => "aurora",
-            UiTheme::Cobalt => "cobalt",
-            UiTheme::Juniper => "juniper",
-            UiTheme::Ember => "ember",
-        }
-    }
-}
-
-/// The legacy theme preference, retained for its compatibility checks.
-#[cfg(test)]
-fn custom_theme(kept: Option<&str>) -> bool {
-    kept.is_none_or(|kept| kept.trim() != "nest")
-}
 
 /// Kept on a gen 2 for its cards to show only full size, sliding side by
 /// side, with dots for the chooser: where zooming out is too slow or its
@@ -984,27 +909,9 @@ impl Runtime {
         self.machine.nest_dial = std::path::Path::new(crate::system::state::NEST_DIAL.path()).exists();
         self.machine.time_format = clockformat::load(CLOCK_FORMAT);
         clockformat::apply(self.machine.time_format);
-        let theme_path = crate::system::state::THEME.path();
-        let stored_theme = std::fs::read_to_string(theme_path).unwrap_or_default();
-        let kept_theme = UiTheme::kept(&stored_theme);
-        if stored_theme.trim().eq_ignore_ascii_case("fledge") {
-            let mode = std::fs::metadata(theme_path).map_or(0o600, |metadata| {
-                use std::os::unix::fs::PermissionsExt;
-                metadata.permissions().mode() & 0o777
-            });
-            if let Err(error) =
-                crate::system::durable::replace(std::path::Path::new(theme_path), kept_theme.storage().as_bytes(), mode)
-            {
-                logf!("ui: cannot normalize theme in {theme_path}: {error}");
-            }
-        }
-        self.machine.theme = kept_theme;
         self.machine.set_wall(Instant::now(), unix_now());
         self.machine.focus = focus::Focus::load();
         self.focus_dirty = true;
-        paint::set_theme(kept_theme);
-        self.ui.actual_theme.store(kept_theme as u8, std::sync::atomic::Ordering::Release);
-        self.sender.theme_changed(kept_theme.name());
         self.sender.visual_pack_changed(&self.ui.visual_pack_status());
         // Take the ring before the first input wait, including startup without
         // retained cards. Other display owners keep their own controls.
@@ -1226,9 +1133,6 @@ impl Runtime {
                 self.glance_tries = tries;
                 logf!("ui: glance to try: {}", if tried.is_some() { "showing" } else { "ended" });
                 self.machine.try_glance(tried, now, lit, &mut effects);
-            }
-            if let Some(theme) = self.ui.theme_order.lock().unwrap().take() {
-                effects.push(Effect::Theme { theme });
             }
             let orders = std::mem::take(&mut *self.ui.focus_orders.lock().unwrap());
             for order in orders {
@@ -2023,7 +1927,7 @@ impl Runtime {
     }
 
     /// The badge is an independent display layer. Rebuild only when the
-    /// supply, percentage, theme, or visibility changes, never per frame.
+    /// supply, percentage, controller pack, or visibility changes, never per frame.
     fn update_battery_badge(&mut self) {
         if self.update_visible {
             return;
@@ -2844,51 +2748,6 @@ impl Runtime {
                     self.draw_home();
                 }
             }
-            Effect::Theme { theme } => {
-                let previous = self.ui.applied_theme();
-                let path = crate::system::state::THEME.path();
-                let pending = crate::system::state::THEME_PENDING.path();
-                let kept = std::fs::write(pending, theme.storage()).and_then(|()| std::fs::rename(pending, path));
-                if let Err(e) = kept {
-                    let _ = std::fs::remove_file(pending);
-                    logf!("ui: cannot save {} theme to {path}: {e}", theme.name());
-                    self.machine.theme = previous;
-                    if let Mode::ThemePick { theme } = &mut self.machine.mode {
-                        *theme = previous;
-                    }
-                    self.force_draw = true;
-                    return;
-                }
-                self.machine.theme = theme;
-                if let Mode::ThemePick { theme: selected } = &mut self.machine.mode {
-                    *selected = theme;
-                }
-                if let Err(error) = self.ui.reset_visual_pack() {
-                    logf!("ui: cannot restore built-in renderer: {error}");
-                }
-                let mut pack_status = self.ui.visual_pack_status();
-                pack_status["reason"] = "native_theme".into();
-                self.sender.visual_pack_changed(&pack_status);
-                paint::set_theme(theme);
-                self.badge_key = None;
-                self.display.set_overlay(None);
-                self.ui.actual_theme.store(theme as u8, std::sync::atomic::Ordering::Release);
-                logf!("ui: the {} theme", theme.name());
-                // Everything drawn so far is in the other theme.
-                self.forget_all();
-                self.stills.clear();
-                self.live = None;
-                self.glide = None;
-                self.ticker = None;
-                self.recolour = None;
-                self.art_frame = None;
-                self.art_static = None;
-                if self.machine.own_thermostat() && self.home.is_some() {
-                    self.draw_home();
-                }
-                self.force_draw = true;
-                self.sender.theme_changed(theme.name());
-            }
             Effect::OpenNestSettings => {
                 self.native_off_dial = false;
                 self.native_input = Instant::now();
@@ -3237,7 +3096,6 @@ impl Runtime {
             Mode::SettingSet { setting, value } => {
                 Screen::SettingSet { setting: *setting, nest: machine.nest.as_ref()?, value: *value }
             }
-            Mode::ThemePick { theme } => Screen::ThemePick { theme: *theme },
             Mode::TimeFormatPick { hours } => Screen::TimeFormatPick { hours: *hours },
             Mode::HeatPumpBalancePick { balance } => Screen::OptionList {
                 card: Cow::Owned(OptionsCard {
@@ -3787,7 +3645,6 @@ fn depth(mode: &Mode, machine: &Machine) -> u8 {
         | Mode::FanList { .. }
         | Mode::DialList { .. }
         | Mode::SettingSet { .. }
-        | Mode::ThemePick { .. }
         | Mode::HeatPumpBalancePick { .. }
         | Mode::BrightnessPick { .. }
         | Mode::BrightnessSet { .. }
@@ -4196,22 +4053,6 @@ mod tests {
         let notification = held.1.as_ref().unwrap();
         assert!(notification.visual.art.0.is_some(), "notifications resolve catalog artwork");
         assert_eq!(notification.picture.as_deref(), Some("camera.porch"), "camera picture keeps its own key");
-    }
-
-    #[test]
-    fn each_display_preset_round_trips_without_aliasing_another() {
-        let ui = Ui::default();
-        for theme in paint::Theme::ALL {
-            assert_eq!(UiTheme::parse(theme.name()), Some(theme));
-            assert_eq!(UiTheme::kept(theme.storage()), theme);
-            ui.set_theme(theme.name()).unwrap();
-            assert_eq!(ui.theme_order.lock().unwrap().take(), Some(theme));
-            ui.actual_theme.store(theme as u8, std::sync::atomic::Ordering::Release);
-            assert_eq!(ui.theme_name(), theme.name());
-        }
-        assert_eq!(UiTheme::kept("fledge"), paint::Theme::Porcelain);
-        assert_eq!(UiTheme::kept("an unknown preset"), paint::Theme::Porcelain);
-        assert!(ui.set_theme("an unknown preset").is_err());
     }
 
     #[test]
@@ -4667,7 +4508,6 @@ mod shots {
     fn draw_times() {
         const DRAW_SLACK: f64 = 2.5;
         let fonts = paint::Fonts::built_in();
-        paint::set_theme(paint::Theme::Porcelain);
         let cards = Cards::parse(br#"{"cards":[
             {"kind":"lights","name":"Bedroom","icon":"mdi:lightbulb-group","lights":[
                 {"id":"light.reading_lamp","name":"Reading Lamp","icon":"m3s:table-lamp","on":true,"dimmable":true,"brightness":60,"rgb":[255,169,87]},
@@ -4730,15 +4570,6 @@ mod shots {
     }
 
     #[test]
-    fn custom_theme_unless_the_nest_s_was_chosen() {
-        assert!(custom_theme(None), "nothing kept: Thaw's, the default");
-        assert!(custom_theme(Some("fledge")) && custom_theme(Some("")), "as before: kept while Thaw's");
-        assert!(!custom_theme(Some("nest\n")));
-    }
-
-    /// Frames from the middle of each transition, from the screens ui_shots
-    /// wrote (run it first, into the same UNFR0ZEN_UI_SHOTS): m-<kind>-<t>.png.
-    #[test]
     #[ignore]
     fn ui_motion_shots() {
         let out = std::env::var("UNFR0ZEN_UI_SHOTS").expect("set UNFR0ZEN_UI_SHOTS");
@@ -4800,7 +4631,6 @@ mod shots {
 
     /// The Focus card's screens, in the built-in fonts:
     /// `UNFR0ZEN_UI_SHOTS=dir cargo test -p nestlocal focus_shots -- --ignored`
-    /// (UNFR0ZEN_UI_THEME=nest for the Nest's look).
     #[test]
     #[ignore]
     fn rooms_shots() {
@@ -4811,9 +4641,8 @@ mod shots {
         let climate = |action: &str, extra: &str| -> model::ClimateCard {
             serde_json::from_str(&format!(r#"{{"id":"climate.hall","name":"Hall","mode":"heat","action":"{action}","target":20,"current":18.6,"min":7,"max":30,"step":0.5,{extra}}}"#)).unwrap()
         };
-        for theme in [paint::Theme::Nest, paint::Theme::Porcelain] {
-            paint::set_theme(theme);
-            let look = if theme == paint::Theme::Nest { "nest" } else { "porcelain" };
+        {
+            let look = "fallback";
             let long = r##""rooms":[{"name":"Nest Temp","current":19.4,"colour":"#F0E442"},{"name":"Living Room","current":16.5,"colour":"#F49AC8"},{"name":"Sigen Invert","current":12.0,"colour":"#4C9AFF"}]"##;
             let beside = r##""rooms":[{"name":"Nest Temp","current":18.0,"colour":"#F0E442"},{"name":"Living Room","current":16.5,"colour":"#F49AC8"}]"##;
             let mut long_away = climate("idle", long);
@@ -4849,8 +4678,8 @@ mod shots {
         let out = std::env::var("UNFR0ZEN_UI_SHOTS").expect("set UNFR0ZEN_UI_SHOTS");
         let fonts = paint::Fonts::built_in();
         let speeds = r#","speedable":true,"speeds":[{"value":33,"label":"low"},{"value":66,"label":"medium"},{"value":100,"label":"high"}]"#;
-        for (look, theme) in [("nest", paint::Theme::Nest), ("porcelain", paint::Theme::Porcelain)] {
-            paint::set_theme(theme);
+        {
+            let look = "fallback";
             for (name, on, value, extra) in [
                 ("percent", true, 40, r#","speedable":true"#),
                 ("medium", true, 66, speeds),
@@ -4874,11 +4703,6 @@ mod shots {
     fn focus_shots() {
         let out = std::env::var("UNFR0ZEN_UI_SHOTS").expect("set UNFR0ZEN_UI_SHOTS");
         let fonts = paint::Fonts::built_in();
-        paint::set_theme(if std::env::var("UNFR0ZEN_UI_THEME").is_ok_and(|t| t == "nest") {
-            paint::Theme::Nest
-        } else {
-            paint::Theme::Porcelain
-        });
         let card: model::FocusCard = serde_json::from_str(r#"{"id":"plumage_focus","name":"Focus"}"#).unwrap();
         let plan = card.plan();
         let t = 1_800_000_000.0;
@@ -4932,11 +4756,6 @@ mod shots {
         let wanted = std::env::var("UNFR0ZEN_UI_LANGUAGE").unwrap_or_default();
         let (language, from) = crate::locale::start(&wanted, "");
         assert!(wanted.is_empty() || wanted.to_ascii_lowercase().starts_with(language), "drawn in {language}: {from}");
-        paint::set_theme(if std::env::var("UNFR0ZEN_UI_THEME").is_ok_and(|t| t == "nest") {
-            paint::Theme::Nest
-        } else {
-            paint::Theme::Porcelain
-        });
         // UNFR0ZEN_UI_SIDE=320: as the gen 2's panel shows them.
         if let Some(side) = std::env::var("UNFR0ZEN_UI_SIDE").ok().and_then(|s| s.parse().ok()) {
             paint::preview_at(side);
@@ -5782,10 +5601,6 @@ mod shots {
         save(
             &screens::draw(&fonts, &Screen::SettingSet { setting: Setting::EcoLow, nest: &idle, value: 12.0 }, None),
             &format!("{out}/t9-eco-set.png"),
-        );
-        save(
-            &screens::draw(&fonts, &Screen::ThemePick { theme: paint::Theme::Porcelain }, None),
-            &format!("{out}/t10-theme.png"),
         );
         let cold = state(serde_json::json!({"action": "heating", "target": 22.0, "current_temperature": 19.5,
             "time_to_target": "2026-11-08T21:38:00Z"}));

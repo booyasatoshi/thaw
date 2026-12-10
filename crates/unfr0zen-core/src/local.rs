@@ -229,6 +229,32 @@ impl Volume for LocalVolume {
         }
     }
 
+    fn remove_tree(&mut self, name: &str) -> Result<()> {
+        let parts: Vec<_> = std::path::Path::new(name).components().collect();
+        if parts.is_empty() || parts.iter().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+            return device(format!("not a relative feature path: {name}"));
+        }
+        let mut parent = self.root.clone();
+        for part in &parts[..parts.len() - 1] {
+            parent.push(part.as_os_str());
+            match fs::symlink_metadata(&parent) {
+                Ok(metadata) if !metadata.is_dir() => {
+                    return device(format!("{name} has a parent that is not a directory"));
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error.into()),
+                _ => {}
+            }
+        }
+        let path = self.path(name);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path).map_err(Into::into),
+            Ok(_) => fs::remove_file(path).map_err(Into::into),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn remount(&mut self, writable: bool) -> Result<()> {
         // Remounting read-only commits the UBIFS journal; a live root, which
         // processes hold files open on, only syncs.
@@ -296,6 +322,28 @@ mod tests {
         volume.remove("etc/nestlocal/options").unwrap();
         volume.remove("etc/nestlocal/options").unwrap();
         assert_eq!(volume.read("etc/nestlocal/options").unwrap(), None);
+    }
+
+    #[test]
+    fn feature_tree_removal_never_follows_symlinks_or_removes_neighboring_data() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let mut volume = LocalVolume::new(root.path());
+        fs::create_dir_all(root.path().join("legacy/.marketplace/old")).unwrap();
+        fs::create_dir(root.path().join("controller")).unwrap();
+        fs::write(root.path().join("controller/pack.json"), b"keep").unwrap();
+        fs::write(root.path().join("legacy/.marketplace/old/theme.lua"), b"legacy").unwrap();
+        symlink("../controller", root.path().join("legacy/link")).unwrap();
+        volume.remove_tree("legacy").unwrap();
+        volume.remove_tree("legacy").unwrap();
+        assert!(!root.path().join("legacy").exists());
+        assert_eq!(fs::read(root.path().join("controller/pack.json")).unwrap(), b"keep");
+        symlink("controller", root.path().join("legacy")).unwrap();
+        assert!(volume.remove_tree("legacy/pack.json").is_err(), "a parent link cannot redirect cleanup");
+        volume.remove_tree("legacy").unwrap();
+        assert_eq!(fs::read(root.path().join("controller/pack.json")).unwrap(), b"keep");
+        assert!(volume.remove_tree("../controller").is_err());
+        assert!(volume.remove_tree("/controller").is_err());
     }
 
     #[test]
