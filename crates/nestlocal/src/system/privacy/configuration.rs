@@ -49,6 +49,7 @@ pub(super) struct Configuration {
     listen: Value,
     destinations: Value,
     connectivity: OnceLock<Value>,
+    firewall: OnceLock<Value>,
 }
 
 impl Configuration {
@@ -94,6 +95,7 @@ impl Configuration {
                 "releases":configured_endpoint(&config.releases,"https",443),
             }),
             connectivity: OnceLock::new(),
+            firewall: OnceLock::new(),
         }
     }
 
@@ -107,6 +109,7 @@ impl Configuration {
             "credentials":{
                 "native_device_auth":credentials(&self.paths.settings),
                 "account_association":"not_checked",
+                "account_association_reason":"device_credentials_do_not_identify_account",
             },
             "native_routing":{
                 "registration":registration(&self.paths.client),
@@ -120,7 +123,7 @@ impl Configuration {
                     "nlclient":connectivity(&self.paths.nlclient,"/nestlabs/sbin/nlclient"),
                     "connmand":connectivity(&self.paths.connmand,"/usr/sbin/connmand"),
                 })),
-                "firewall":{"status":"not_measured","device_rules":"not_checked","router_policy":"not_checked"},
+                "firewall":self.firewall.get_or_init(super::enforcement::collect),
             },
             "destinations":destinations,
         })
@@ -151,7 +154,7 @@ fn regular_file(path: &Path) -> Result<File, &'static str> {
     Ok(file)
 }
 
-fn bounded_file(path: &Path, limit: usize) -> Result<Vec<u8>, &'static str> {
+pub(super) fn bounded_file(path: &Path, limit: usize) -> Result<Vec<u8>, &'static str> {
     let file = regular_file(path)?;
     let metadata = file.metadata().map_err(file_status)?;
     if metadata.len() > limit as u64 {

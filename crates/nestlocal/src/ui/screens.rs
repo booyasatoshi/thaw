@@ -925,7 +925,7 @@ fn light_card(fonts: &Fonts, card: &LightsCard, light: &Light) -> Canvas {
     if light.icon.is_empty() {
         light.icon = card.icon.clone();
     }
-    let value = light.brightness.unwrap_or(100);
+    let value = light.brightness.unwrap_or(0);
     // Among the cards, no hold hint: a hold there puts the screen away.
     let mut p = light_dim_still(fonts, &light, light.on, false, None);
     if light.dimmable {
@@ -2729,7 +2729,7 @@ fn light_dim_moving(
         };
         card_rail(p, live.as_deref_mut(), if on { amount } else { 0.0 }, accent, on);
         if on && light.dimmable {
-            big_number_on(p, live, fonts, value as f64, false, "%", number_tint(light.brightness_ring(), value as i32));
+            light_level_on(p, live, fonts, light, value);
         }
         return;
     }
@@ -2749,7 +2749,32 @@ fn light_dim_moving(
         &if on { vec![top] } else { vec![] },
     );
     if on {
-        big_number_on(p, live, fonts, value as f64, false, "%", number_tint(light.brightness_ring(), value as i32));
+        light_level_on(p, live, fonts, light, value);
+    }
+}
+
+fn light_level_on(p: &mut Canvas, live: Option<&mut paint::Live>, fonts: &Fonts, light: &Light, value: u8) {
+    if light.brightness.is_some() || value > 0 {
+        return big_number_on(
+            p,
+            live,
+            fonts,
+            value as f64,
+            false,
+            "%",
+            number_tint(light.brightness_ring(), value as i32),
+        );
+    }
+    if paint::custom() {
+        return card_number(p, live, fonts, "—", "", 120.0, paint::INK);
+    }
+    let font = fonts.digits();
+    let x = HALF - paint::measure(font, 170.0, "—", 0.0) / 2.0;
+    match live {
+        Some(live) => paint::number_live(p, live, &[(font, 170.0, x, NUMBER_BASELINE, "—", 0.0)], WHITE),
+        None => {
+            paint::text_at(p, font, 170.0, x, NUMBER_BASELINE, "—", 0.0, WHITE, 1.0);
+        }
     }
 }
 
@@ -3886,7 +3911,22 @@ fn options_card(fonts: &Fonts, card: &OptionsCard) -> Canvas {
         card_chip(&mut p, fonts, if lock { "DOOR LOCK" } else { "SELECTED" }, accent);
         card_words(&mut p, fonts, card.current.as_deref().unwrap_or("—"), 56.0, paint::INK);
         if lock {
-            card_footer(&mut p, fonts, "Press to choose");
+            let hint = match card.current.as_deref() {
+                Some(state)
+                    if state.eq_ignore_ascii_case("locked")
+                        && card.options.iter().any(|option| option.eq_ignore_ascii_case("unlock")) =>
+                {
+                    "Hold to unlock"
+                }
+                Some(state)
+                    if state.eq_ignore_ascii_case("unlocked")
+                        && card.options.iter().any(|option| option.eq_ignore_ascii_case("lock")) =>
+                {
+                    "Hold to lock"
+                }
+                _ => "",
+            };
+            card_footer(&mut p, fonts, hint);
         }
         return p;
     }
