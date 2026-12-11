@@ -98,6 +98,12 @@ enum Request {
         qos: u8,
         retain: bool,
     },
+    /// Best-effort QoS 0, never retained; expiry includes Linux suspend.
+    Ephemeral {
+        topic: String,
+        payload: Vec<u8>,
+        expires: Duration,
+    },
     Subscribe {
         filter: String,
     },
@@ -207,7 +213,9 @@ impl Client {
     pub fn queued_publishes(connection: &mut Connection) -> Vec<(String, Vec<u8>)> {
         std::iter::from_fn(|| connection.rx.try_recv().ok())
             .filter_map(|r| match r {
-                Request::Publish { topic, payload, .. } => Some((topic, payload)),
+                Request::Publish { topic, payload, .. } | Request::Ephemeral { topic, payload, .. } => {
+                    Some((topic, payload))
+                }
                 _ => None,
             })
             .collect()
@@ -233,6 +241,16 @@ impl Client {
                 .tx
                 .try_send(Request::Publish { topic: topic.into(), payload: payload.to_vec(), qos, retain })
                 .is_ok()
+    }
+
+    /// Queues transient observations with no retry/retention. The transport
+    /// drops an expired request and bounds its socket write by the same TTL.
+    pub fn publish_ephemeral(&self, topic: &str, payload: &[u8], ttl: Duration) -> bool {
+        let Some(expires) = crate::sensor::boot_time().checked_add(ttl).filter(|_| !ttl.is_zero()) else {
+            return false;
+        };
+        self.is_connected()
+            && self.tx.try_send(Request::Ephemeral { topic: topic.into(), payload: payload.to_vec(), expires }).is_ok()
     }
 
     /// How long since the last packet to the broker, by the wall clock.
@@ -273,10 +291,12 @@ impl Connection {
     #[cfg(test)]
     pub fn queued_publish(&mut self, name: &str) -> Option<(Vec<u8>, u8, bool)> {
         while let Ok(request) = self.rx.try_recv() {
-            if let Request::Publish { topic, payload, qos, retain } = request {
-                if topic == name {
+            match request {
+                Request::Publish { topic, payload, qos, retain } if topic == name => {
                     return Some((payload, qos, retain));
                 }
+                Request::Ephemeral { topic, payload, .. } if topic == name => return Some((payload, 0, false)),
+                _ => {}
             }
         }
         None
@@ -378,6 +398,21 @@ impl Connection {
                             self.pinged.store(unix_now(), Ordering::Relaxed);
                             answer_due = Some(tokio::time::Instant::now() + PING_ANSWER);
                         }
+                        Request::Ephemeral { topic, payload, expires } => {
+                            if crate::sensor::boot_time() >= expires {
+                                continue;
+                            }
+                            let packet = encode(Request::Publish { topic, payload, qos: 0, retain: false }, 0);
+                            match write_ephemeral(&mut wr, &packet, expires).await {
+                                Ok(true) => {},
+                                Ok(false) => continue,
+                                Err(error) => {
+                                    // A partial MQTT packet cannot be followed by another packet.
+                                    self.redial = true;
+                                    return Err(error);
+                                }
+                            }
+                        }
                         request => {
                             next_id = next_id.wrapping_add(1).max(1);
                             if let Request::Subscribe { filter } = &request {
@@ -450,6 +485,45 @@ impl Connection {
             }
         }
     }
+}
+
+/// Returns false only if the request expired before any write was attempted.
+/// After a write starts, expiry is an error: the caller must close the stream.
+async fn write_ephemeral(
+    writer: &mut (impl AsyncWrite + Unpin),
+    packet: &[u8],
+    expires: Duration,
+) -> std::io::Result<bool> {
+    use std::pin::Pin;
+    use std::task::Poll;
+    let remaining = expires.saturating_sub(crate::sensor::boot_time());
+    if remaining.is_zero() {
+        return Ok(false);
+    }
+    let mut offset = 0;
+    let write = std::future::poll_fn(|context| {
+        while offset < packet.len() {
+            // A pending socket can wake after system suspend; Tokio's timer
+            // alone does not count that time, so also check before each poll.
+            if crate::sensor::boot_time() >= expires {
+                return Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "ephemeral MQTT publish expired",
+                )));
+            }
+            match Pin::new(&mut *writer).poll_write(context, &packet[offset..]) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Ok(0)) => return Poll::Ready(Err(std::io::ErrorKind::WriteZero.into())),
+                Poll::Ready(Ok(count)) => offset += count,
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+            }
+        }
+        Poll::Ready(Ok(()))
+    });
+    tokio::time::timeout(remaining, write)
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "ephemeral MQTT publish expired"))??;
+    Ok(true)
 }
 
 fn refused(code: u8) -> String {
@@ -536,7 +610,7 @@ fn encode(request: Request, id: u16) -> Vec<u8> {
             body.push(1);
             packet(0x82, body)
         }
-        Request::Ping | Request::Redial(_) => unreachable!("handled by the session"),
+        Request::Ping | Request::Redial(_) | Request::Ephemeral { .. } => unreachable!("handled by the session"),
     }
 }
 
@@ -611,6 +685,53 @@ pub mod tests {
     /// A QoS 0 PUBLISH, as a broker sends it.
     pub fn publish_packet(topic: &str, payload: &[u8]) -> Vec<u8> {
         encode(Request::Publish { topic: topic.into(), payload: payload.to_vec(), qos: 0, retain: false }, 0)
+    }
+
+    #[tokio::test]
+    async fn ephemeral_expiry_discards_a_queued_packet_without_writing() {
+        let (client, mut connection) = Client::connected_for_tests();
+        let before = crate::sensor::boot_time();
+        assert!(client.publish_ephemeral("beacons", b"stale", Duration::from_secs(1)));
+        let Request::Ephemeral { topic, payload, expires } = connection.rx.try_recv().unwrap() else {
+            panic!("expected an ephemeral request");
+        };
+        assert!(expires >= before + Duration::from_secs(1));
+        let packet = encode(Request::Publish { topic, payload, qos: 0, retain: false }, 0);
+        let (mut writer, mut reader) = tokio::io::duplex(64);
+        assert!(!write_ephemeral(&mut writer, &packet, Duration::ZERO).await.unwrap());
+        drop(writer);
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await.unwrap();
+        assert!(bytes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ephemeral_partial_write_expires_instead_of_finishing_late() {
+        let (mut writer, mut reader) = tokio::io::duplex(4);
+        let expires = crate::sensor::boot_time() + Duration::from_millis(100);
+        let result = write_ephemeral(&mut writer, &[7; 16], expires).await;
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        drop(writer);
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await.unwrap();
+        assert_eq!(bytes, vec![7; 4]);
+    }
+
+    #[tokio::test]
+    async fn ephemeral_publish_is_qos_zero_and_unretained_on_the_wire() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (client, mut connection) = connection(listener.local_addr().unwrap().port());
+        assert!(!client.publish_ephemeral("beacons", b"offline", Duration::from_secs(1)));
+        let task = tokio::spawn(async move { connection.session(&Recorder::default()).await });
+        let mut buffer = BytesMut::new();
+        let mut broker = accept(&listener, &mut buffer).await;
+        until_connected(&client).await;
+        assert!(!client.publish_ephemeral("beacons", b"expired", Duration::ZERO));
+        assert!(client.publish_ephemeral("beacons", b"fresh", Duration::from_secs(1)));
+        let (header, body) = next_packet(&mut broker, &mut buffer).await.unwrap();
+        assert_eq!(header, 0x30);
+        assert_eq!(parse_publish(header, &body).unwrap(), ("beacons".into(), b"fresh".to_vec(), None));
+        task.abort();
     }
 
     #[test]

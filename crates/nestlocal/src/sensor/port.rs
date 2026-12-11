@@ -27,6 +27,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -287,18 +288,87 @@ pub(super) fn fetch_master() -> io::Result<(OwnedFd, bool)> {
     Err(last)
 }
 
+/// Uploads a unit-supplied image with a deadline and cooperative cancellation.
+/// A cancelled loader is reaped before another owner receives the UART.
+pub(crate) fn load_firmware(ble: &Da14580, firmware: &str, wanted: &impl Fn() -> bool) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let mut command = Command::new("/nestlabs/sbin/da-loader");
+    command.args([ble.node, firmware, "57600", "no-rtscts", &reset_dir(ble)]);
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: only async-signal-safe calls run between fork and exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "BLE owner exited"));
+            }
+            Ok(())
+        });
+    }
+    if !wanted() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    let mut child = command.spawn()?;
+    let began = Instant::now();
+    let result = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                break if status.success() { Ok(()) } else { Err(io::Error::other("BLE firmware upload failed")) };
+            }
+            Err(e) => break Err(e),
+            Ok(None) => {}
+        }
+        if !wanted() {
+            break Err(io::ErrorKind::Interrupted.into());
+        }
+        if began.elapsed() >= Duration::from_secs(20) {
+            break Err(io::Error::new(io::ErrorKind::TimedOut, "BLE firmware upload timed out"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::write(Path::new(&reset_dir(ble)).join("value"), b"1");
+    }
+    result
+}
+
+struct Sleeping {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Sleeping {
+    fn start(ble: &'static Da14580) -> io::Result<Self> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancelled = stop.clone();
+        let thread = std::thread::Builder::new().name("ble-sleep".into()).spawn(move || {
+            sleep_real_chip(ble, &cancelled);
+        })?;
+        Ok(Self { stop, thread: Some(thread) })
+    }
+}
+
+impl Drop for Sleeping {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// Gives the real chip Nest's sleep firmware, as nlclient does when it has no
 /// use for BLE: left in its boot ROM the chip would draw more.
-fn sleep_real_chip(ble: &'static Da14580) {
-    let reset = reset_dir(ble);
-    let status = std::process::Command::new("/nestlabs/sbin/da-loader")
-        .args([ble.node, SLEEP_FIRMWARE, "57600", "no-rtscts", &reset])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    match status {
-        Ok(status) if status.success() => logf!("BLE stand-in: the BLE chip sleeps"),
-        Ok(status) => logf!("BLE stand-in: BLE chip's sleep firmware: {status}"),
+fn sleep_real_chip(ble: &'static Da14580, stop: &AtomicBool) {
+    match load_firmware(ble, SLEEP_FIRMWARE, &|| !stop.load(Ordering::SeqCst)) {
+        Ok(()) => logf!("BLE stand-in: the BLE chip sleeps"),
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
         Err(e) => logf!("BLE stand-in: BLE chip's sleep firmware: {e}"),
     }
 }
@@ -392,6 +462,11 @@ impl StandIn {
     }
 }
 
+struct Options {
+    keys: Keys,
+    beacons: bool,
+}
+
 fn run(
     ble: &'static Da14580,
     sensor: Option<Arc<Sensor>>,
@@ -399,13 +474,17 @@ fn run(
     inotify: File,
     value: PathBuf,
     wake: Option<OwnedFd>,
-    keys: Keys,
+    options: Options,
 ) {
+    let Options { keys, beacons } = options;
     let reset = Path::new(&reset_dir(ble)).join("value");
     let relay_wanted = || !lease::requested() && !keys.read().unwrap().is_empty();
     let mut stand_in = StandIn::new(Chip::new());
     loop {
         if relay_wanted() {
+            if beacons {
+                crate::beacons::radio_state("paused", Some("physical_sensors"));
+            }
             let scan = super::relay::uart::run(
                 Path::new(ble.node),
                 &reset,
@@ -418,17 +497,37 @@ fn run(
             stand_in = StandIn::new(Chip::running(scan));
         }
 
-        let mut sleeping: Option<std::thread::JoinHandle<()>> = None;
+        let mut sleeping: Option<Sleeping> = None;
+        let mut receiver = None;
         while !relay_wanted() {
             if lease::requested() {
-                if let Some(loader) = sleeping.take() {
-                    let _ = loader.join();
+                // Drop joins and closes the scanner before Matter is given the UART.
+                drop(receiver.take());
+                drop(sleeping.take());
+                if beacons {
+                    crate::beacons::radio_state("paused", Some("matter_commissioning"));
                 }
                 lease::set_lent(lease::requested());
+            } else if beacons && crate::beacons::enabled() {
+                lease::set_lent(false);
+                drop(sleeping.take());
+                if receiver.as_ref().is_some_and(crate::beacons::radio::Receiver::finished) {
+                    drop(receiver.take());
+                }
+                if receiver.is_none() {
+                    match crate::beacons::radio::Receiver::start(ble) {
+                        Ok(started) => receiver = Some(started),
+                        Err(_) => crate::beacons::radio_state("unavailable", Some("radio_error")),
+                    }
+                }
             } else {
                 lease::set_lent(false);
+                drop(receiver.take());
+                if beacons {
+                    crate::beacons::radio_state("disabled", None);
+                }
                 if sleeping.is_none() {
-                    sleeping = Some(std::thread::spawn(move || sleep_real_chip(ble)));
+                    sleeping = Sleeping::start(ble).ok();
                 }
             }
             stand_in.turn(
@@ -440,18 +539,17 @@ fn run(
             );
         }
         lease::set_lent(false);
-        if let Some(loader) = sleeping {
-            let _ = loader.join();
-        }
+        drop(receiver);
+        drop(sleeping);
         // nlclient loads its firmware and configures its scan on the real chip.
         write_all(master.as_raw_fd(), &[RESTART_BLE]);
     }
 }
 
 /// Puts the stand-in in place, then runs it: relaying nlclient's BLE to the
-/// real chip, or answering it while the real chip sleeps. Returns once
-/// nlclient may start.
-pub fn start(sensor: Option<Arc<Sensor>>, ble: &'static Da14580, keys: Keys) -> io::Result<()> {
+/// real chip, or answering it while the real chip sleeps, is borrowed by Matter
+/// or receives opted-in beacons. Returns once nlclient may start.
+pub fn start(sensor: Option<Arc<Sensor>>, ble: &'static Da14580, keys: Keys, beacons: bool) -> io::Result<()> {
     fs::create_dir_all(DIR)?;
     let (inotify, value) = cover_reset(ble)?;
     let (master, had_one) = fetch_master()?;
@@ -475,7 +573,7 @@ pub fn start(sensor: Option<Arc<Sensor>>, ble: &'static Da14580, keys: Keys) -> 
     };
     std::thread::Builder::new()
         .name("ble-stand-in".into())
-        .spawn(move || run(ble, sensor, master.into(), inotify.into(), value, wake, keys))?;
+        .spawn(move || run(ble, sensor, master.into(), inotify.into(), value, wake, Options { keys, beacons }))?;
     logf!("BLE stand-in: nlclient's BLE goes to {}", ble.uart);
     Ok(())
 }

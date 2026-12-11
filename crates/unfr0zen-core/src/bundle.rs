@@ -391,6 +391,9 @@ pub struct Settings {
     /// Opt-in native Home Assistant cards, retained by bundle updates.
     #[serde(default)]
     pub panel: bool,
+    /// Keep the passive BLE owner's boot opt-in across signed updates.
+    #[serde(default)]
+    pub ble_beacons: bool,
     pub matter: Option<MatterSettings>,
     pub thread: bool,
     pub zigbee: bool,
@@ -451,6 +454,7 @@ impl Settings {
             backplate_sim: options.backplate_sim,
             block_cloud: options.block_cloud,
             panel: options.panel,
+            ble_beacons: options.ble_beacons,
             mqtt: options.mqtt.as_ref().map(|mqtt| MqttSettings {
                 url: mqtt.url.clone(),
                 user: mqtt.user.clone(),
@@ -498,6 +502,7 @@ impl Settings {
             backplate_sim: self.backplate_sim,
             block_cloud: self.block_cloud,
             panel: self.panel,
+            ble_beacons: self.ble_beacons,
             mqtt: self
                 .mqtt
                 .as_ref()
@@ -727,6 +732,22 @@ mod tests {
         saved.as_object_mut().unwrap().remove("panel");
         let settings: Settings = serde_json::from_value(saved).unwrap();
         assert!(!settings.panel);
+    }
+
+    #[test]
+    fn beacon_settings_default_off_and_survive_a_bundle_update() {
+        let mut saved = serde_json::to_value(Settings::default()).unwrap();
+        saved.as_object_mut().unwrap().remove("ble_beacons");
+        let old: Settings = serde_json::from_value(saved).unwrap();
+        assert!(!old.ble_beacons);
+
+        let (files, directories) = contents();
+        let bundle = Bundle::unpack(&pack(Device::Diamond3, "1", &files, &directories, None)).unwrap();
+        let settings = Settings { ble_beacons: true, ..old };
+        let options = settings.options(&bundle).unwrap();
+        assert!(options.ble_beacons);
+        assert!(Settings::new(&options, None).ble_beacons);
+        assert!(serde_json::from_slice::<Settings>(&options.record).unwrap().ble_beacons);
     }
 
     #[test]

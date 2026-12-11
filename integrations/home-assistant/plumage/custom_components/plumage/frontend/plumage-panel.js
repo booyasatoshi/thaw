@@ -386,8 +386,14 @@ function canonicalPictureId(id) {
     : id;
 }
 function mergeCardSettings(older, current) {
-  if (older && current && typeof older === "object" && typeof current === "object" &&
-      !Array.isArray(older) && !Array.isArray(current)) {
+  if (
+    older &&
+    current &&
+    typeof older === "object" &&
+    typeof current === "object" &&
+    !Array.isArray(older) &&
+    !Array.isArray(current)
+  ) {
     const out = Object.assign(Object.create(null), older);
     for (const [key, value] of Object.entries(current))
       out[key] = Object.hasOwn(out, key) ? mergeCardSettings(out[key], value) : value;
@@ -398,10 +404,8 @@ function mergeCardSettings(older, current) {
 function canonicalIdMap(raw, own = false) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
   const out = Object.create(null);
-  const mappedId = (id) => own && id === LEGACY_CARD_IDS.own
-    ? OWN_LIMITS : canonicalPictureId(canonicalCardId(id));
-  const keys = Object.keys(raw).sort((a, b) =>
-    Number(mappedId(a) === a) - Number(mappedId(b) === b));
+  const mappedId = (id) => (own && id === LEGACY_CARD_IDS.own ? OWN_LIMITS : canonicalPictureId(canonicalCardId(id)));
+  const keys = Object.keys(raw).sort((a, b) => Number(mappedId(a) === a) - Number(mappedId(b) === b));
   for (const key of keys) {
     const id = mappedId(key);
     out[id] = Object.hasOwn(out, id) ? mergeCardSettings(out[id], raw[key]) : raw[key];
@@ -422,9 +426,9 @@ function canonicalOptions(raw) {
   if (Object.hasOwn(out, "wake_device")) out.wake_device = canonicalCardId(out.wake_device);
   for (const key of ["names", "faces", "limits", "rooms", "alarms", "cameras"])
     if (Object.hasOwn(out, key)) out[key] = canonicalIdMap(out[key], ["limits", "rooms"].includes(key));
-  if (out.faces) out.faces = Object.fromEntries(Object.entries(out.faces).map(([id, face]) => [id, canonicalGlance(face)]));
-  for (const key of ["glance_settings", "glance"])
-    if (Object.hasOwn(out, key)) out[key] = canonicalGlance(out[key]);
+  if (out.faces)
+    out.faces = Object.fromEntries(Object.entries(out.faces).map(([id, face]) => [id, canonicalGlance(face)]));
+  for (const key of ["glance_settings", "glance"]) if (Object.hasOwn(out, key)) out[key] = canonicalGlance(out[key]);
   return out;
 }
 const FOCUS_PROTOCOL = 16;

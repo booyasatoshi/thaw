@@ -216,6 +216,8 @@ impl SetupInputs {
             block_cloud: self.block_cloud,
             mqtt,
             panel: self.panel,
+            // The first receiver slice has no recovery-app switch.
+            ble_beacons: false,
             matter: matter
                 .then(|| Matter::from_pairing_code(code.unwrap_or(nestlocal::DEFAULT_MATTER_CODE)))
                 .transpose()?,

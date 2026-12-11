@@ -25,7 +25,7 @@ def card_id(value: Any) -> Any:
     if not isinstance(value, str):
         return value
     if value.startswith(LEGACY_FACE_PREFIX):
-        return f"{FACE_DOMAIN}.{value[len(LEGACY_FACE_PREFIX):]}"
+        return f"{FACE_DOMAIN}.{value[len(LEGACY_FACE_PREFIX) :]}"
     if value == LEGACY_FOCUS_ID:
         return f"{FOCUS_DOMAIN}.focus"
     return value
@@ -34,7 +34,7 @@ def card_id(value: Any) -> Any:
 def picture_id(value: Any) -> Any:
     """A face's generated battery picture key follows its synthetic card ID."""
     if isinstance(value, str) and value.startswith("battery:"):
-        return f"battery:{card_id(value[len('battery:'):])}"
+        return f"battery:{card_id(value[len('battery:') :])}"
     return value
 
 

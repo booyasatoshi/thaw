@@ -202,6 +202,7 @@ impl Bridge {
         tokio::spawn(self.clone().keep_time());
         tokio::spawn(self.clone().keep_boost());
         tokio::spawn(self.clone().publish_changes());
+        tokio::spawn(self.clone().publish_beacons());
         tokio::spawn(connection.run(self.clone()));
     }
 
@@ -276,8 +277,37 @@ impl Bridge {
         }
     }
 
+    /// Only receiver health is retained. Observations are bounded and drained
+    /// even while disconnected, so a reconnect never replays stale presence.
+    async fn publish_beacons(self: Arc<Self>) {
+        let mut last = Value::Null;
+        let mut heartbeat = Instant::now();
+        loop {
+            let state = crate::beacons::snapshot();
+            let mut signature = state.clone();
+            signature.as_object_mut().unwrap().remove("published_at_ms");
+            if (signature != last || heartbeat.elapsed() >= Duration::from_secs(15))
+                && self.publish(&format!("{}/beacons/state", self.mqtt.base), true, state.to_string().as_bytes())
+            {
+                last = signature;
+                heartbeat = Instant::now();
+            }
+            if let Some(batch) = crate::beacons::take_batch() {
+                if let Some(client) = self.mqtt.client.get() {
+                    client.publish_ephemeral(
+                        &format!("{}/beacons/advertisements", self.mqtt.base),
+                        batch.to_string().as_bytes(),
+                        Duration::from_secs(2),
+                    );
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
     fn connected(&self) {
         logf!("mqtt: connected");
+        crate::beacons::connected();
         *self.mqtt.announced.lock().unwrap() = None;
         *self.mqtt.hot_water_times.lock().unwrap() = None;
         *self.mqtt.state_published.lock().unwrap() = None;
@@ -297,6 +327,7 @@ impl Bridge {
         self.publish_update();
         self.publish_panel();
         self.publish_privacy();
+        self.publish_beacon_state();
         if self.themes().is_some() {
             self.publish_theme_inventory();
         } else if !self.mqtt.themes_enabled.load(Ordering::Relaxed) {
@@ -504,6 +535,14 @@ impl Bridge {
         self.mqtt.client.get().is_some_and(|c| c.publish(topic, payload, 0, retain))
     }
 
+    fn publish_beacon_state(&self) {
+        self.publish(
+            &format!("{}/beacons/state", self.mqtt.base),
+            true,
+            crate::beacons::snapshot().to_string().as_bytes(),
+        );
+    }
+
     fn changed(&self, o: &Object) {
         self.publish_raw(o);
         self.mqtt.state_due.notify_one();
@@ -694,6 +733,13 @@ impl Bridge {
     /// bucket, which then reaches nlclient on its held subscribe.
     pub fn command(&self, topic: &str, payload: &[u8]) {
         let name = topic.strip_prefix(&format!("{}/set/", self.mqtt.base)).unwrap_or(topic);
+        if name == "beacons" {
+            if let Err(error) = crate::beacons::command(payload) {
+                logf!("beacons: {error}");
+            }
+            self.publish_beacon_state();
+            return;
+        }
         if name == "check_update" {
             if let Some(updates) = self.updates() {
                 updates.check_now();
@@ -718,6 +764,9 @@ impl client::Handler for Bridge {
         Bridge::connected(self);
     }
     fn message(&self, topic: &str, payload: &[u8], retained: bool) {
+        if retained && topic.strip_prefix(&self.mqtt.base) == Some("/set/beacons") {
+            return logf!("mqtt: ignored retained beacon configuration command");
+        }
         if retained
             && self.panel.enabled()
             && topic.strip_prefix(&format!("{}/set/", self.mqtt.base)).is_some_and(crate::panel::transient_command)
