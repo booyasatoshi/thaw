@@ -529,6 +529,8 @@ pub struct Options {
     pub mqtt: Option<Mqtt>,
     /// Native Home Assistant control cards and panel themes; requires MQTT.
     pub panel: bool,
+    /// Prepare the gen 3 BLE owner for optional passive beacon reception.
+    pub ble_beacons: bool,
     pub matter: Option<Matter>,
     /// The name MQTT and Matter give the unit; None keeps the unit's.
     pub device_name: Option<String>,
@@ -984,6 +986,9 @@ pub fn set_up_with_screen<V: Volume>(
     if options.panel && options.mqtt.is_none() {
         return device("--panel requires --mqtt");
     }
+    if options.ble_beacons && options.mqtt.is_none() {
+        return device("--ble-beacons requires --mqtt");
+    }
     if options.panel && !matches!(target, Device::J49 | Device::Diamond3) {
         return device("--panel supports Nest Learning Thermostat generations 2 and 3");
     }
@@ -1103,6 +1108,12 @@ pub fn set_up_with_screen<V: Volume>(
             let (_, _, line) = overlay.files.iter_mut().find(|(name, _, _)| name == nestlocal::OPTIONS).unwrap();
             line.pop();
             line.extend_from_slice(b" -panel\n");
+        }
+        if options.ble_beacons {
+            let overlay = overlay.as_mut().unwrap();
+            let (_, _, line) = overlay.files.iter_mut().find(|(name, _, _)| name == nestlocal::OPTIONS).unwrap();
+            line.pop();
+            line.extend_from_slice(b" -ble-beacons\n");
         }
         if options.external_temperature {
             let overlay = overlay.as_mut().unwrap();
@@ -2232,6 +2243,26 @@ esac
         assert!(set_up(&mut volume, &options, false).unwrap().is_empty());
         set_up(&mut volume, &Options { panel: false, ..options }, false).unwrap();
         assert!(!volume.text(nestlocal::OPTIONS).contains("-panel"));
+    }
+
+    #[test]
+    fn beacon_boot_option_survives_setup_and_can_be_disabled() {
+        let pki = nestlocal::generate_pki().unwrap();
+        let mut volume = nestlocal_unit(Some(&pki));
+        let requested =
+            Options { ble_beacons: true, mqtt: Some(Mqtt { url: "broker".into(), ..Mqtt::default() }), ..options() };
+        set_up(&mut volume, &requested, false).unwrap();
+        assert_eq!(volume.text(nestlocal::OPTIONS).matches("-ble-beacons").count(), 1);
+        assert!(set_up(&mut volume, &requested, false).unwrap().is_empty());
+        set_up(&mut volume, &Options { ble_beacons: false, ..requested }, false).unwrap();
+        assert!(!volume.text(nestlocal::OPTIONS).contains("-ble-beacons"));
+
+        let mut volume = FakeVolume::new(stock());
+        assert!(set_up(&mut volume, &Options { ble_beacons: true, ..options() }, false)
+            .unwrap_err()
+            .to_string()
+            .contains("--ble-beacons requires --mqtt"));
+        assert!(volume.commands.is_empty());
     }
 
     #[test]

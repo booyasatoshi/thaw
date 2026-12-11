@@ -36,7 +36,13 @@ The existing retained `nestlocal/<serial>/update` payload remains compatible
 with Home Assistant's strict MQTT update schema:
 
 ```json
-{"installed_version":"v1.4.1","latest_version":"v1.4.2","release_url":null,"in_progress":true,"update_percentage":42.5}
+{
+  "installed_version": "v1.4.1",
+  "latest_version": "v1.4.2",
+  "release_url": null,
+  "in_progress": true,
+  "update_percentage": 42.5
+}
 ```
 
 `update_percentage` is null outside the measured download phase. The existing
@@ -45,7 +51,17 @@ Its JSON attributes refer to the separate retained
 `nestlocal/<serial>/update/progress` topic:
 
 ```json
-{"phase":"downloading","bytes_received":4250000,"total_bytes":10000000,"download_percent":42.5,"started_at":1796850000,"updated_at":1796850012,"reported_at":1796850015,"target_version":"v1.4.2","detail":"Connecting to the package server"}
+{
+  "phase": "downloading",
+  "bytes_received": 4250000,
+  "total_bytes": 10000000,
+  "download_percent": 42.5,
+  "started_at": 1796850000,
+  "updated_at": 1796850012,
+  "reported_at": 1796850015,
+  "target_version": "v1.4.2",
+  "detail": "Connecting to the package server"
+}
 ```
 
 Phases are `idle`, `downloading`, `verifying`, `installing`, `restarting`,

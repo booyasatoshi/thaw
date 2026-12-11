@@ -15,9 +15,7 @@ from typing import Any
 
 # Load the dependency-free migration boundary without importing Home Assistant
 # or the integration package: this utility runs while HA is stopped.
-_canonical_options = run_path(
-    str(Path(__file__).parent / "custom_components" / "plumage" / "ids.py")
-)["options"]
+_canonical_options = run_path(str(Path(__file__).parent / "custom_components" / "plumage" / "ids.py"))["options"]
 
 
 def migrate_registries(documents: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:

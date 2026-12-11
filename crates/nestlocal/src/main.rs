@@ -4,6 +4,7 @@
 // matter/'s handler chain is a deeply nested type.
 #![recursion_limit = "256"]
 
+mod beacons;
 mod cloud;
 mod flags;
 mod health;
@@ -37,9 +38,9 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 const NLCLIENT_MAY_START: &str = "nlclient-may-start";
 
 /// Whether nestlocal holds the gen 3's BLE chip, nlclient talking to its
-/// stand-in: for the external thermometer, and for Matter's pairing to borrow.
+/// stand-in: for the external thermometer, Matter pairing or opted-in beacons.
 fn holds_da14580(config: &flags::Config) -> bool {
-    config.external_temperature || config.matter
+    config.external_temperature || config.matter || config.ble_beacons
 }
 
 /// rustls's cryptography: ring, for the server and the broker alike.
@@ -168,6 +169,13 @@ fn main() {
         return;
     }
     system::state::migrate();
+    beacons::initialize(
+        std::path::PathBuf::from(format!("{}.beacons", config.state)),
+        config.ble_beacons && device::current().da14580().is_some(),
+    );
+    if config.ble_beacons && device::current().da14580().is_none() {
+        beacons::radio_state("unavailable", Some("unsupported_hardware"));
+    }
     // Without Matter, nlsleepd's library must not set its patterns.
     if !config.matter {
         let _ = std::fs::remove_file(matter::wake_patterns::LIST);
@@ -309,8 +317,13 @@ async fn run(config: flags::Config) {
     }
     #[cfg(target_os = "linux")]
     if let (true, Some(ble)) = (holds_da14580(&config), device::current().da14580()) {
-        if let Err(e) = sensor::port::start(sensor.clone(), ble, paired_keys.clone().unwrap_or_default()) {
+        if let Err(e) =
+            sensor::port::start(sensor.clone(), ble, paired_keys.clone().unwrap_or_default(), config.ble_beacons)
+        {
             logf!("BLE stand-in: {e}");
+            if config.ble_beacons {
+                beacons::radio_state("unavailable", Some("ownership_failed"));
+            }
         }
     }
     // nestlocal.init holds nlclient back until here; its first commit takes

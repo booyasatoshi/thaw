@@ -91,6 +91,7 @@ impl Panel {
             "direct_primary_controls": true,
             "photo_foreground_outline": true,
             "privacy_report": crate::system::privacy::capability(),
+            "ble_beacons": crate::beacons::capability(),
             "configuration_chime": self.enabled().then(|| json!({"schema":1,"command":"configuration_applied"})),
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
         })

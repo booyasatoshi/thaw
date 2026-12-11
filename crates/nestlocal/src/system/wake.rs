@@ -191,7 +191,7 @@ pub fn start(
     on_wake: impl Fn() + Send + Sync + 'static,
     holding: impl Fn() -> bool + Send + Sync + 'static,
 ) {
-    if broker_port.is_none() && !matter && !zigbee {
+    if broker_port.is_none() && !matter && !zigbee && !crate::beacons::enabled() {
         return;
     }
     let wake = broker_port.map(|port| Arc::new(Wake::new(port)));
@@ -202,13 +202,13 @@ pub fn start(
     tokio::spawn(run(wake, matter, zigbee, iface, Arc::new(on_wake)));
 }
 
-/// What else holds the unit awake (start): the MQTT connection, an update
-/// and a live OpenTherm supply write (Bridge::holds_awake).
+/// What else holds the unit awake (start): the MQTT connection, an update,
+/// a live OpenTherm supply write (Bridge::holds_awake), and passive BLE reception.
 type Holding = Box<dyn Fn() -> bool + Send + Sync>;
 static HOLDING: std::sync::OnceLock<Holding> = std::sync::OnceLock::new();
 
 fn holding() -> bool {
-    HOLDING.get().is_some_and(|holding| holding())
+    crate::beacons::radio::active() || HOLDING.get().is_some_and(|holding| holding())
 }
 
 /// Serves the sniffer and the sleep entity and keeps the registration up;
