@@ -646,9 +646,10 @@ fn context<'a>(screen: &'a Screen<'_>) -> Context<'a> {
             c.visual(&light.visual);
             match screen {
                 Screen::LightDim { on, value, .. } => {
+                    let known = light.brightness.is_some() || *value > 0;
                     c.put("on", on);
-                    c.put("value", value);
-                    c.put("unit", "%");
+                    c.put("value", if known { value.to_string() } else { "—".to_owned() });
+                    c.put("unit", if known { "%" } else { "" });
                     c.put("state", if *on { "On" } else { "Off" });
                 }
                 Screen::LightWarmth { value, .. } => {

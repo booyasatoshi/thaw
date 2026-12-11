@@ -264,8 +264,6 @@ pub const HUE_MAX: u16 = 356;
 /// How long a dimmer turned down holds at its lowest before turning on
 /// down turns the light off: a quick spin that only meant to dim stops there.
 const DETENT: Duration = Duration::from_millis(250);
-/// How far the cards follow a turn past either end, in counts.
-pub const END_GIVE: i32 = CARD_STEP / 6;
 pub const SNAP: Duration = Duration::from_millis(250);
 /// How long the screen stays, untouched, on the cards or anything opened
 /// from them, before it times out (Home Assistant's card_idle, if set).
@@ -527,6 +525,7 @@ pub enum Mode {
         slot: usize,
         light: usize,
         on: bool,
+        /// Zero until Home Assistant reports brightness or the ring sets it.
         value: u8,
     },
     /// A light's white, in kelvin, and its colour, by hue: dials of their own.
@@ -546,6 +545,11 @@ pub enum Mode {
     },
     /// A camera, full screen, its picture refreshed while it shows.
     Camera {
+        slot: usize,
+    },
+    /// A lock's reported state, full screen; holding requests the opposite
+    /// state only when Home Assistant offers that action.
+    LockView {
         slot: usize,
     },
     /// A select's options, `selected` highlighted (its last row Back).
@@ -730,6 +734,7 @@ impl Mode {
             | Mode::LightWarmth { slot, .. }
             | Mode::LightHue { slot, .. }
             | Mode::Camera { slot }
+            | Mode::LockView { slot }
             | Mode::Volume { slot, .. }
             | Mode::OptionList { slot, .. }
             | Mode::Members { slot, .. }
@@ -1359,6 +1364,9 @@ impl Machine {
             }
             Mode::Camera { slot } => matches!(cards.cards.get(*slot), Some(Card::Camera(_))),
             Mode::OptionList { slot, .. } => matches!(cards.cards.get(*slot), Some(Card::Options(_))),
+            Mode::LockView { slot } => {
+                matches!(cards.cards.get(*slot), Some(Card::Options(card)) if card.id.starts_with("lock."))
+            }
             Mode::CoverSet { slot, .. } => matches!(cards.cards.get(*slot), Some(Card::Cover(_))),
             Mode::FanSet { slot, .. } | Mode::FanList { slot, .. } => {
                 matches!(cards.cards.get(*slot), Some(Card::Fan(_)))
@@ -1832,6 +1840,7 @@ impl Machine {
                 Mode::LightDim { .. }
                     | Mode::Volume { .. }
                     | Mode::Camera { .. }
+                    | Mode::LockView { .. }
                     | Mode::CoverSet { .. }
                     | Mode::FanSet { .. }
                     | Mode::Dial { .. }
@@ -1844,6 +1853,13 @@ impl Machine {
     /// Returns true when the safety policy has completely handled this input.
     fn safe_input(&mut self, input: Input, out: &mut Vec<Effect>) -> bool {
         match input {
+            Input::LongPress if matches!(self.mode, Mode::LockView { .. }) => {
+                if let Mode::LockView { slot } = self.mode {
+                    out.push(Effect::Click);
+                    self.toggle_lock(slot, out);
+                }
+                true
+            }
             Input::Press if self.mode.primary_control() => {
                 out.push(Effect::Click);
                 if self.editing {
@@ -1873,6 +1889,10 @@ impl Machine {
                 } else {
                     if let Mode::Chooser(index) = self.mode {
                         self.open(index, out);
+                    }
+                    if let Mode::LockView { slot } = self.mode {
+                        self.toggle_lock(slot, out);
+                        return true;
                     }
                     if self.mode == Mode::Home {
                         let mode = self.thermostat();
@@ -2139,16 +2159,6 @@ impl Machine {
                     self.turn = 0;
                 }
                 self.turn += value;
-                if cards {
-                    // At an end the cards give a little, then spring back.
-                    let at = if let Mode::Chooser(index) = self.mode { index } else { self.place(Slot::Thermostat) };
-                    if at == 0 {
-                        self.turn = self.turn.max(-END_GIVE);
-                    }
-                    if at + 1 == self.deck().len() {
-                        self.turn = self.turn.min(END_GIVE);
-                    }
-                }
                 self.movement += value;
                 if matches!(self.mode, Mode::Volume { .. }) {
                     self.volume_at = Some(now);
@@ -2425,9 +2435,8 @@ impl Machine {
     fn turned(&mut self, steps: i32, out: &mut Vec<Effect>) {
         let deck = self.deck().len() as i32;
         if let Mode::Home | Mode::Chooser(_) = self.mode {
-            // The cards stop at either end, as Nest settings do.
             let from = if let Mode::Chooser(index) = self.mode { index } else { self.place(Slot::Thermostat) } as i32;
-            let index = (from + steps).clamp(0, deck - 1);
+            let index = (from + steps).rem_euclid(deck);
             if index != from {
                 out.push(Effect::Click);
                 self.go(Mode::Chooser(index as usize), out);
@@ -2517,7 +2526,11 @@ impl Machine {
                 }
             }
             // A face open: the ring does nothing (it has no value to set).
-            Mode::AlarmView { .. } | Mode::AlarmOpen { .. } | Mode::ActionView { .. } | Mode::FaceView { .. } => return,
+            Mode::AlarmView { .. }
+            | Mode::AlarmOpen { .. }
+            | Mode::ActionView { .. }
+            | Mode::FaceView { .. }
+            | Mode::LockView { .. } => return,
             // The Focus card: the length to start, or a minute a step on or
             // off a block; nothing while busy or waiting.
             Mode::FocusView { .. } => {
@@ -2679,6 +2692,7 @@ impl Machine {
             | Mode::Native
             | Mode::Alert { .. }
             | Mode::Camera { .. }
+            | Mode::LockView { .. }
             | Mode::Glance
             | Mode::AlarmView { .. }
             | Mode::AlarmOpen { .. }
@@ -2704,7 +2718,7 @@ impl Machine {
                     // dimmer: held, it switches; pressed, its menu.
                     Some(Card::Lights(card)) if card.lights.len() == 1 => {
                         let light = &card.lights[0];
-                        Mode::LightDim { slot, light: 0, on: light.on, value: light.brightness.unwrap_or(100) }
+                        Mode::LightDim { slot, light: 0, on: light.on, value: light.brightness.unwrap_or(0) }
                     }
                     Some(Card::Lights(_)) => Mode::LightList { slot, selected: 0 },
                     Some(Card::Climate(_)) => self.dial_at(Dial::Card(slot)),
@@ -2720,6 +2734,7 @@ impl Machine {
                         self.pictured = Some(self.last_input);
                         Mode::Camera { slot }
                     }
+                    Some(Card::Options(card)) if card.id.starts_with("lock.") => Mode::LockView { slot },
                     Some(Card::Options(card)) => {
                         let at = card.current.as_ref().and_then(|c| card.options.iter().position(|o| o == c));
                         Mode::OptionList { slot, selected: at.unwrap_or(0) }
@@ -2772,7 +2787,7 @@ impl Machine {
                             slot,
                             light: selected,
                             on: light.on,
-                            value: light.brightness.unwrap_or(100),
+                            value: light.brightness.unwrap_or(0),
                         };
                         self.begin_primary_edit();
                     }
@@ -2858,6 +2873,7 @@ impl Machine {
                 }
             }
             Mode::Camera { slot } => self.go(Mode::Chooser(self.place(Slot::Card(slot))), out),
+            Mode::LockView { slot } => self.go(Mode::Chooser(self.place(Slot::Card(slot))), out),
             Mode::OptionList { slot, selected } => {
                 if let Some(Card::Options(card)) = self.cards.cards.get_mut(slot) {
                     if let Some(option) = card.options.get(selected).cloned() {
@@ -4100,10 +4116,27 @@ impl Machine {
     /// A light's dimmer, as it is now.
     fn dimmer(&self, slot: usize, light: usize) -> Mode {
         let (on, value) = match self.card(slot) {
-            Some(Card::Lights(card)) => (card.lights[light].on, card.lights[light].brightness.unwrap_or(100)),
-            _ => (false, 100),
+            Some(Card::Lights(card)) => (card.lights[light].on, card.lights[light].brightness.unwrap_or(0)),
+            _ => (false, 0),
         };
         Mode::LightDim { slot, light, on, value }
+    }
+
+    /// A lock request never replaces its reported state. Unknown, moving,
+    /// unavailable or jammed locks have no inferred opposite action.
+    fn toggle_lock(&mut self, slot: usize, out: &mut Vec<Effect>) {
+        let Some(Card::Options(card)) = self.card(slot) else { return };
+        if !card.id.starts_with("lock.") {
+            return;
+        }
+        let option = match card.current.as_deref() {
+            Some(state) if state.eq_ignore_ascii_case("locked") => "Unlock",
+            Some(state) if state.eq_ignore_ascii_case("unlocked") => "Lock",
+            _ => return,
+        };
+        if let Some(option) = card.options.iter().find(|offered| offered.as_str() == option) {
+            out.push(Effect::Send(Command::Select(card.id.clone(), option.clone())));
+        }
     }
 
     /// Switches a light, showing it switched until Home Assistant says.
@@ -6818,16 +6851,15 @@ mod tests {
             assert_eq!(rig.machine.mode, Mode::Chooser(index));
         }
         assert!(Rig::sends(&rig.turn(CARD_STEP)).is_empty());
-        assert_eq!(rig.machine.mode, Mode::Chooser(4), "settings is the last: they stop there");
+        assert_eq!(rig.machine.mode, Mode::Chooser(0), "after settings: back to the thermostat");
+        rig.turn(-CARD_STEP);
+        assert_eq!(rig.machine.mode, Mode::Chooser(4), "before the thermostat: settings");
+        rig.turn(CARD_STEP);
+        assert_eq!(rig.machine.mode, Mode::Chooser(0));
         rig.turn(-CARD_STEP * 9);
-        assert_eq!(rig.machine.mode, Mode::Chooser(0), "and at the thermostat, the first");
-        assert!(rig.turn(-CARD_STEP).is_empty(), "nothing before it");
-        assert!(
-            rig.machine.position().unwrap() >= -(END_GIVE as f32) / CARD_STEP as f32,
-            "past the end: only a little give"
-        );
+        assert_eq!(rig.machine.mode, Mode::Chooser(1), "a longer turn keeps wrapping");
         rig.wait(SNAP * 2);
-        assert_eq!(rig.machine.position(), Some(0.0), "and back");
+        assert_eq!(rig.machine.position(), Some(1.0));
     }
 
     #[test]

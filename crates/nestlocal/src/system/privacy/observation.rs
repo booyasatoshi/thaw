@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 const CONNECTION_LIMIT: usize = 64;
+const LISTENER_LIMIT: usize = 32;
 const TABLE_BYTES: usize = 256 * 1024;
 const TABLE_ROWS: usize = 2048;
 const PROCESS_LIMIT: usize = 128;
@@ -21,6 +22,7 @@ const PROCESS_FDS: usize = 128;
 #[derive(Clone, Copy)]
 struct Limits {
     connections: usize,
+    listeners: usize,
     table_bytes: usize,
     table_rows: usize,
     processes: usize,
@@ -33,6 +35,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             connections: CONNECTION_LIMIT,
+            listeners: LISTENER_LIMIT,
             table_bytes: TABLE_BYTES,
             table_rows: TABLE_ROWS,
             processes: PROCESS_LIMIT,
@@ -51,6 +54,10 @@ struct TableCoverage {
     malformed_rows: usize,
     excluded_non_peer_rows: usize,
     omitted_remote_rows: usize,
+    listener_rows_scanned: usize,
+    listener_rows_retained: usize,
+    omitted_listener_rows: usize,
+    listeners_truncated: bool,
     truncated: bool,
     permission_denied: bool,
     unavailable_reason: Option<&'static str>,
@@ -71,6 +78,8 @@ struct Attribution {
 struct Connection {
     protocol: &'static str,
     family: &'static str,
+    local_address: IpAddr,
+    local_port: u16,
     destination: IpAddr,
     port: u16,
     state: u8,
@@ -114,7 +123,7 @@ fn endpoint(text: &str, ipv6: bool) -> Option<(IpAddr, u16)> {
 fn parse_row(line: &str, protocol: &'static str, ipv6: bool) -> Option<Connection> {
     let mut fields = line.split_whitespace();
     fields.next()?.strip_suffix(':')?.parse::<usize>().ok()?;
-    endpoint(fields.next()?, ipv6)?;
+    let (local_address, local_port) = endpoint(fields.next()?, ipv6)?;
     let (destination, port) = endpoint(fields.next()?, ipv6)?;
     let state = fields.next()?;
     if state.len() != 2 || !state.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -126,7 +135,16 @@ fn parse_row(line: &str, protocol: &'static str, ipv6: bool) -> Option<Connectio
         return None;
     }
     let inode = inode.parse::<u64>().ok()?;
-    Some(Connection { protocol, family: if ipv6 { "ipv6" } else { "ipv4" }, destination, port, state, inode })
+    Some(Connection {
+        protocol,
+        family: if ipv6 { "ipv6" } else { "ipv4" },
+        local_address,
+        local_port,
+        destination,
+        port,
+        state,
+        inode,
+    })
 }
 
 fn peer(connection: &Connection) -> bool {
@@ -151,13 +169,15 @@ fn table(
     protocol: &'static str,
     ipv6: bool,
     connections: &mut Vec<Connection>,
+    listeners: &mut Vec<Connection>,
     limits: Limits,
 ) -> TableCoverage {
     let (bytes, truncated) = match read_bounded(path, limits.table_bytes) {
         Ok(read) => read,
         Err(error) => return unavailable(error.kind()),
     };
-    let mut coverage = TableCoverage { status: "observed_snapshot", truncated, ..Default::default() };
+    let mut coverage =
+        TableCoverage { status: "observed_snapshot", truncated, listeners_truncated: truncated, ..Default::default() };
     let mut lines = bytes.split(|byte| *byte == b'\n');
     let header = lines.next().and_then(|line| std::str::from_utf8(line).ok()).unwrap_or_default();
     if !header.contains("local_address") || !(header.contains("rem_address") || header.contains("remote_address")) {
@@ -169,6 +189,7 @@ fn table(
         }
         if coverage.rows_scanned >= limits.table_rows {
             coverage.truncated = true;
+            coverage.listeners_truncated = true;
             break;
         }
         coverage.rows_scanned += 1;
@@ -178,6 +199,17 @@ fn table(
         };
         if !peer(&connection) {
             coverage.excluded_non_peer_rows += 1;
+            if connection.protocol == "tcp" && connection.state == 0x0a {
+                coverage.listener_rows_scanned += 1;
+                if listeners.len() >= limits.listeners {
+                    coverage.omitted_listener_rows += 1;
+                    coverage.listeners_truncated = true;
+                    coverage.truncated = true;
+                } else {
+                    coverage.listener_rows_retained += 1;
+                    listeners.push(connection);
+                }
+            }
         } else if connections.len() >= limits.connections {
             coverage.omitted_remote_rows += 1;
             coverage.truncated = true;
@@ -216,10 +248,15 @@ fn attribution_error(coverage: &mut Attribution, error: &io::Error) {
 fn attribute(
     root: &Path,
     connections: &[Connection],
+    listeners: &[Connection],
     limits: Limits,
 ) -> (Attribution, BTreeMap<u64, BTreeSet<&'static str>>) {
-    let mut owners: BTreeMap<_, BTreeSet<_>> =
-        connections.iter().filter(|row| row.inode != 0).map(|row| (row.inode, BTreeSet::new())).collect();
+    let mut owners: BTreeMap<_, BTreeSet<_>> = connections
+        .iter()
+        .chain(listeners)
+        .filter(|row| row.inode != 0)
+        .map(|row| (row.inode, BTreeSet::new()))
+        .collect();
     let mut coverage = Attribution { status: "not_needed", ..Default::default() };
     if owners.is_empty() {
         return (coverage, owners);
@@ -299,7 +336,7 @@ fn attribute(
         }
     }
     coverage.rows_attributed =
-        connections.iter().filter(|row| owners.get(&row.inode).is_some_and(|s| !s.is_empty())).count();
+        connections.iter().chain(listeners).filter(|row| owners.get(&row.inode).is_some_and(|s| !s.is_empty())).count();
     if coverage.truncated || coverage.unreadable_entries > 0 {
         coverage.status = "partial";
     }
@@ -355,19 +392,24 @@ fn state(protocol: &str, code: u8) -> &'static str {
 
 fn collect_from(root: &Path, limits: Limits) -> Value {
     let mut connections = Vec::new();
+    let mut listeners = Vec::new();
     let mut tables = BTreeMap::new();
     for (name, protocol, ipv6) in
         [("tcp", "tcp", false), ("tcp6", "tcp", true), ("udp", "udp", false), ("udp6", "udp", true)]
     {
-        tables.insert(name, table(&root.join("net").join(name), protocol, ipv6, &mut connections, limits));
+        tables.insert(
+            name,
+            table(&root.join("net").join(name), protocol, ipv6, &mut connections, &mut listeners, limits),
+        );
     }
-    let (attribution, owners) = attribute(root, &connections, limits);
+    let (attribution, owners) = attribute(root, &connections, &listeners, limits);
     let unavailable = tables.values().all(|table| table.status == "unavailable");
     let partial = tables.values().any(|table| table.status != "observed_snapshot")
         || matches!(attribution.status, "partial" | "unavailable");
     let rows: Vec<_> = connections.iter().map(|row| {
         let mut value = json!({
             "protocol":row.protocol,"family":row.family,"destination_ip":row.destination.to_string(),
+            "local_address":row.local_address.to_string(),"local_port":row.local_port,
             "destination_port":row.port,"state":state(row.protocol,row.state),"state_code":format!("{:02X}",row.state),
             "destination_scope":destination_scope(row.destination)
         });
@@ -376,11 +418,25 @@ fn collect_from(root: &Path, limits: Limits) -> Value {
         }
         value
     }).collect();
+    let listener_rows: Vec<_> = listeners
+        .iter()
+        .map(|row| {
+            let mut value = json!({
+                "protocol":row.protocol,"family":row.family,"local_address":row.local_address.to_string(),
+                "local_port":row.local_port,"state":"listen","state_code":"0A"
+            });
+            if let Some(labels) = owners.get(&row.inode).filter(|labels| !labels.is_empty()) {
+                value["process_labels"] = json!(labels);
+            }
+            value
+        })
+        .collect();
     json!({
         "status":if unavailable {"unavailable"} else if partial {"partial"} else {"observed_snapshot"},
         "source":"linux_proc_net",
         "coverage":{
             "network_namespace":"current","tables":tables,"connection_limit":limits.connections,
+            "listener_limit":limits.listeners,
             "table_byte_limit":limits.table_bytes,"table_row_scan_limit":limits.table_rows,
             "truncated":tables.values().any(|table|table.truncated)||attribution.truncated,
             "process_attribution":{
@@ -394,11 +450,13 @@ fn collect_from(root: &Path, limits: Limits) -> Value {
             }
         },
         "connections":rows,
+        "listeners":listener_rows,
         "limitations":[
             "remote_peer_not_proof_of_outbound_initiation","socket_snapshot_not_packet_or_traffic_measurement",
             "no_traffic_bytes_or_packet_counts","no_firewall_allowed_or_denied_verdicts",
             "no_historical_or_absence_guarantee","does_not_establish_destination_ownership_or_google_contact",
-            "unconnected_udp_and_wildcard_listeners_not_included","process_attribution_best_effort_non_atomic","process_labels_are_unverified_comm_allowlist_matches",
+            "unconnected_udp_not_included","listener_not_proof_of_external_reachability",
+            "process_attribution_best_effort_non_atomic","process_labels_are_unverified_comm_allowlist_matches",
             "tables_sampled_sequentially_non_atomic",
             "current_network_namespace_only"
         ]

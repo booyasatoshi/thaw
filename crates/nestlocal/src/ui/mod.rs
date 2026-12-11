@@ -2243,12 +2243,7 @@ impl Runtime {
         let count = self.machine.deck().len() as i64;
         // Where the cards can't zoom out (the gen 2), the dots say it's the
         // chooser: under the cards as they slide, the nearest one lit.
-        let cue = self.chooser_cue().then(|| (count as usize, at.round().clamp(0.0, count as f32 - 1.0) as usize));
-        if left < 0 || right >= count {
-            // Past an end: only the end card.
-            let frame = self.card_frame(at.round().clamp(0.0, count as f32 - 1.0) as i64);
-            return self.show_card(&frame, cue);
-        }
+        let cue = self.chooser_cue().then(|| (count as usize, (at.round() as i64).rem_euclid(count) as usize));
         self.prepare(left);
         if part < 0.001 {
             let frame = self.card_frame(left);
@@ -2305,7 +2300,7 @@ impl Runtime {
         let count = self.machine.deck().len() as i64;
         // Only the cards that show: the rest are drawn while nothing moves.
         let reach = zoom::reach(z);
-        for k in ((at - reach).ceil() as i64).max(0)..=((at + reach).floor() as i64).min(count - 1) {
+        for k in (at - reach).ceil() as i64..=(at + reach).floor() as i64 {
             self.prepare(k);
             let index = self.key(k);
             if shrunk && !self.shrunk.contains_key(&index) {
@@ -2318,10 +2313,7 @@ impl Runtime {
         let keys: Vec<usize> = (0..count).map(|k| self.key(k)).collect();
         let (cards, shrunk_cards, home) = (&self.cards, &self.shrunk, &self.home);
         let get = |k: i64| -> Option<&[u8]> {
-            if !(0..count).contains(&k) {
-                return None; // the cards stop at either end
-            }
-            let index = keys[k as usize];
+            let index = keys[k.rem_euclid(count) as usize];
             if shrunk {
                 shrunk_cards.get(&index).map(Vec::as_slice)
             } else if index == 0 {
@@ -2332,12 +2324,12 @@ impl Runtime {
         };
         let scale = if shrunk { zoom::zoomed() } else { 1.0 };
         prof::time(prof::Part::Compose, || zoom::compose(&mut self.scratch, at, z, scale, get));
-        let accent = self.accent(at.round().clamp(0.0, count as f32 - 1.0) as usize);
+        let nearest = (at.round() as i64).rem_euclid(count) as usize;
+        let accent = self.accent(nearest);
         prof::time(prof::Part::Overlay, || zoom::focus(&mut self.scratch, at, z, accent));
         // The chosen card's name above and the dots under, as they zoom
         // out; the name fades out and in between cards.
         let fade = ((1.0 - self.zoom) / (1.0 - zoom::zoomed())).clamp(0.0, 1.0);
-        let nearest = at.round().clamp(0.0, count as f32 - 1.0) as usize;
         let title = fade * (1.0 - 2.0 * (at - at.round()).abs()).clamp(0.0, 1.0);
         let name = self.name(nearest);
         prof::time(prof::Part::Title, || {
@@ -2507,11 +2499,13 @@ impl Runtime {
     /// out of date and the cards are at rest: while they move, the frame it
     /// has shows.
     fn prepare_key(&mut self, index: usize) {
-        if index != 0 {
-            self.recent.retain(|&key| key != index);
-            self.recent.push(index);
+        if index == 0 {
+            self.prepare_home();
+            return;
         }
-        if index == 0 || self.cards.contains_key(&index) && (!self.stale.contains(&index) || self.moving()) {
+        self.recent.retain(|&key| key != index);
+        self.recent.push(index);
+        if self.cards.contains_key(&index) && (!self.stale.contains(&index) || self.moving()) {
             return;
         }
         let Some(source) = self.source(index) else { return };
@@ -2655,14 +2649,10 @@ impl Runtime {
                 self.display.begin();
                 // The thermostat as a card, and zoomed out, before the first
                 // frame needs it: our own, or nlclient's as it showed.
-                if self.machine.own_thermostat() {
-                    self.draw_home();
-                } else if let Some(saved) = &self.saved {
-                    let mut home = saved.clone();
-                    zoom::round(&mut home);
-                    self.shrunk.insert(0, zoom::shrink(&home));
-                    self.home = Some(home);
-                }
+                self.home = None;
+                self.home_from = None;
+                self.shrunk.remove(&0);
+                self.prepare_home();
             }
             Effect::Own(false) => {
                 self.shrunk.remove(&0);
@@ -2681,6 +2671,7 @@ impl Runtime {
                 }
                 self.saved = None;
                 self.home = None;
+                self.home_from = None;
                 self.view = None;
                 let native = self.machine.mode == Mode::Native;
                 device::own(false);
@@ -2734,17 +2725,10 @@ impl Runtime {
                 }
                 logf!("ui: the thermostat shows {}", if on { "Nest's own dial" } else { "its card" });
                 self.home = None;
+                self.home_from = None;
                 self.shrunk.remove(&0);
                 if self.machine.owns() {
-                    if on {
-                        if let Some(saved) = &self.saved {
-                            let mut home = saved.clone();
-                            zoom::round(&mut home);
-                            self.home = Some(home);
-                        }
-                    } else {
-                        self.draw_home();
-                    }
+                    self.prepare_home();
                 }
             }
             Effect::TimeFormat(hours) => {
@@ -2882,6 +2866,32 @@ impl Runtime {
         }
     }
 
+    /// Restores the thermostat's frame after native Settings or display handover.
+    fn prepare_home(&mut self) {
+        if self.machine.own_thermostat() {
+            if self.home.is_none() || !self.moving() && self.home_from.as_ref() != self.machine.nest.as_ref() {
+                self.draw_home();
+            }
+        } else if self.home.is_none() {
+            // Settings hands the display back to nlclient. Reconstruct its
+            // card from a dial, never from the settings page being closed.
+            let source = self.saved.as_ref().filter(|frame| dial_page(frame)).or(self.dial.as_ref());
+            if let Some(source) = source {
+                let mut home = source.clone();
+                zoom::round(&mut home);
+                self.home = Some(home);
+                self.home_from = None;
+            } else {
+                self.draw_home();
+            }
+        }
+        if !self.shrunk.contains_key(&0) {
+            if let Some(home) = &self.home {
+                self.shrunk.insert(0, prof::time(prof::Part::Shrink, || zoom::shrink(home)));
+            }
+        }
+    }
+
     /// The thermostat's own card, as the first of the cards.
     fn draw_home(&mut self) {
         let Some(nest) = &self.machine.nest else { return };
@@ -2929,6 +2939,10 @@ impl Runtime {
             },
             Mode::OptionList { slot, selected } => match card(*slot)? {
                 Card::Options(card) => Screen::OptionList { card: Cow::Borrowed(card), selected: *selected },
+                _ => return None,
+            },
+            Mode::LockView { slot } => match card(*slot)? {
+                Card::Options(card) => Screen::OptionsCard { card },
                 _ => return None,
             },
             Mode::Sources { slot, selected } => match card(*slot)? {
@@ -3650,6 +3664,7 @@ fn depth(mode: &Mode, machine: &Machine) -> u8 {
         | Mode::Dial { .. }
         | Mode::Volume { .. }
         | Mode::Camera { .. }
+        | Mode::LockView { .. }
         | Mode::OptionList { .. }
         | Mode::CoverSet { .. }
         | Mode::FanSet { .. }

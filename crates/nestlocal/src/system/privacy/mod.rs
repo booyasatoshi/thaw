@@ -2,6 +2,7 @@
 //! neither is an attestation of network isolation or Google account ownership.
 
 mod configuration;
+mod enforcement;
 mod observation;
 
 use std::io::Read;
