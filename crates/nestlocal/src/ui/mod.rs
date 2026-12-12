@@ -21,7 +21,6 @@ mod artmotion;
 mod button;
 mod clockformat;
 mod device;
-mod device_use;
 #[cfg(test)]
 mod film;
 mod focus;
@@ -143,15 +142,12 @@ pub fn sensed(sensor: crate::ui::Sensor) {
 
 #[derive(Default)]
 pub struct Ui {
-    /// Only the specifically identified attach-base warning may yield to
-    /// configured controller cards when a real sensor sees someone.
+    /// Only a specifically identified standalone-base notice may yield.
+    /// Native safety alerts and explicit Settings retain priority.
     detached_base: std::sync::atomic::AtomicBool,
-    legacy_detached_base: std::sync::atomic::AtomicBool,
     /// Home Assistant's cards and a count of their changes.
     cards: Mutex<(u64, Cards)>,
     configured: std::sync::atomic::AtomicBool,
-    device_use: Mutex<device_use::State>,
-    attachment: Mutex<Option<bool>>,
     /// Each light's colour as last reported, for while it's off (Cards::keep_colours).
     colours: Mutex<HashMap<String, [u8; 3]>>,
     /// Media players' album art, by entity id.
@@ -192,7 +188,6 @@ impl Ui {
     /// Takes Home Assistant's cards (<base>/set/ui).
     pub fn configure(&self, payload: &[u8]) -> Result<(), String> {
         let mut cards = Cards::parse(payload)?;
-        self.device_use.lock().unwrap().configure(cards.device_use, cards.device_use_request_id.as_deref())?;
         cards.keep_colours(&mut self.colours.lock().unwrap());
         let mut held = self.cards.lock().unwrap();
         if !self.configured.swap(true, std::sync::atomic::Ordering::AcqRel) || held.1 != cards {
@@ -205,28 +200,6 @@ impl Ui {
     /// Presence defaults are active even without an explicit Home Assistant policy.
     pub fn has_presence(&self) -> bool {
         self.cards.lock().unwrap().1.has_presence()
-    }
-
-    pub fn off_base_suppressed(&self) -> bool {
-        let mode = self.device_use.lock().unwrap().mode;
-        let attached = *self.attachment.lock().unwrap();
-        let held = self.cards.lock().unwrap();
-        device_use::suppresses_warning(mode, attached, !held.1.cards.is_empty() && held.1.has_presence())
-    }
-
-    pub fn device_use_status(&self) -> Option<serde_json::Value> {
-        self.device_use.lock().unwrap().report()
-    }
-
-    pub fn set_legacy_detached_base(&self, detached: bool) {
-        self.legacy_detached_base.store(detached, std::sync::atomic::Ordering::Release);
-    }
-
-    fn eligible_detached_warning(&self) -> bool {
-        let warning = self.detached_base()
-            || self.device_use.lock().unwrap().mode == device_use::DeviceUse::Unassigned
-                && self.legacy_detached_base.load(std::sync::atomic::Ordering::Acquire);
-        warning && self.off_base_suppressed()
     }
 
     pub fn set_detached_base(&self, detached: bool) {
@@ -430,7 +403,6 @@ pub trait Sender: Send + Sync + 'static {
     fn focus_event(&self, _event: &str) {}
     /// Durable controller-pack inventory and actual active hash.
     fn visual_pack_changed(&self, _status: &serde_json::Value) {}
-    fn device_use_changed(&self, _status: &serde_json::Value) {}
 }
 
 const CLOCK_FORMAT: &str = "/media/data/thaw-clock-format";
@@ -538,11 +510,6 @@ struct Runtime {
     beeper: device::Beeper,
     machine: Machine,
     generation: u64,
-    device_use_generation: u64,
-    device_use_native_checked: bool,
-    device_use_request: Option<String>,
-    device_use_reported: Option<(device_use::DeviceUse, Option<bool>, bool)>,
-    device_use_published: Instant,
     /// nlclient's frame from before the UI owned the display, and it round
     /// (zoom::round) as a card among the others.
     saved: Option<device::Frame>,
@@ -883,11 +850,6 @@ impl Runtime {
             beeper: device::Beeper::open(),
             machine: Machine::new(now),
             generation: u64::MAX,
-            device_use_generation: 0,
-            device_use_native_checked: false,
-            device_use_request: None,
-            device_use_reported: None,
-            device_use_published: now - Duration::from_secs(30),
             saved: None,
             home: None,
             transition: Transition::Cut,
@@ -967,51 +929,6 @@ impl Runtime {
         }
     }
 
-    fn apply_device_use(&mut self, effects: &mut Vec<Effect>) -> bool {
-        let desired = self.ui.device_use.lock().unwrap();
-        if self.device_use_generation == desired.generation {
-            return false;
-        }
-        let (generation, mode, request) = (desired.generation, desired.mode, desired.request_id.clone());
-        drop(desired);
-        if self.machine.device_use != mode {
-            self.device_use_native_checked = false;
-        }
-        self.machine.set_device_use(mode, effects);
-        self.device_use_generation = generation;
-        self.device_use_request = request;
-        self.device_use_reported = None;
-        self.pressed.cancel();
-        self.unlight_press();
-        self.forget_all();
-        self.force_draw = true;
-        true
-    }
-
-    fn publish_device_use(&mut self, now: Instant) {
-        let mode = self.machine.device_use;
-        let attached = *self.ui.attachment.lock().unwrap();
-        let warning = self.ui.detached_base();
-        let key = (mode, attached, warning);
-        if self.device_use_reported == Some(key)
-            && now.duration_since(self.device_use_published) < Duration::from_secs(30)
-        {
-            return;
-        }
-        let policy = if !warning {
-            "none"
-        } else if device_use::suppresses_warning(mode, attached, !self.machine.cards.cards.is_empty()) {
-            "suppressed"
-        } else {
-            "native"
-        };
-        let status =
-            self.ui.device_use.lock().unwrap().applied(mode, self.device_use_request.clone(), attached, policy);
-        self.sender.device_use_changed(&status);
-        self.device_use_reported = Some(key);
-        self.device_use_published = now;
-    }
-
     fn run(mut self) {
         logf!("ui: ready for home screen cards");
         hold_state(false);
@@ -1028,7 +945,6 @@ impl Runtime {
         self.nlclient = !crate::pids("nlclient").is_empty();
         self.elsewhere = device::owned_elsewhere();
         let mut effects = Vec::new();
-        self.apply_device_use(&mut effects);
         self.machine.set_active(
             self.nlclient && !self.elsewhere && !device::doom_playing(),
             Instant::now(),
@@ -1079,10 +995,6 @@ impl Runtime {
             }
             self.prepare_update_feedback(&mut events, now);
             let mut effects = Vec::new();
-            *self.ui.attachment.lock().unwrap() = self.sender.power().backplate;
-            if self.apply_device_use(&mut effects) {
-                events.clear();
-            }
             // Not while the cards move: looking through /proc costs a frame.
             if now.duration_since(self.last_check) >= Duration::from_secs(2) && !self.moving() {
                 self.last_check = now;
@@ -1286,25 +1198,10 @@ impl Runtime {
                 self.nest_alerts = nest_alerts;
                 self.machine.nest_alert(now, &mut effects);
             }
-            let suppressed = self.ui.eligible_detached_warning();
             let native_settings = self.native_settings
                 || nlstate::read().is_some_and(|report| matches!(report.shows(), Shows::Settings | Shows::Menu));
-            self.machine.set_detached_base(suppressed && !native_settings);
-            // Check current native state once on entering controller use: old
-            // diagnostic alerts are not replayed, but a live startup prompt or
-            // Settings must retain priority. Later alerts use the live watcher.
-            if self.machine.device_use == device_use::DeviceUse::Controller && !self.device_use_native_checked {
-                if let Some(report) = nlstate::read() {
-                    self.device_use_native_checked = true;
-                    if !suppressed
-                        && report.shows() != Shows::Dial
-                        && matches!(self.machine.mode, Mode::Home | Mode::Chooser(_) | Mode::Glance)
-                    {
-                        self.machine.nest_alert(now, &mut effects);
-                    }
-                }
-            }
-            self.machine.reclaim_controller_warning(&mut effects);
+            self.machine.set_detached_base(self.ui.detached_base() && !native_settings, &mut effects);
+            self.machine.reclaim_base_warning(&mut effects);
             let seen = (
                 SEEN_FAR.load(std::sync::atomic::Ordering::Relaxed),
                 SEEN_NEAR.load(std::sync::atomic::Ordering::Relaxed),
@@ -1468,7 +1365,6 @@ impl Runtime {
             for effect in effects {
                 self.apply(effect);
             }
-            self.publish_device_use(now);
             self.update_battery_badge();
             if std::mem::take(&mut self.focus_dirty) {
                 self.machine.focus.save();

@@ -592,6 +592,12 @@ impl Bridge {
         self.announce(dev, sh);
         self.publish_hardware_sensors();
         let shown = self.shown(dev, sh);
+        // Preserve the existing legacy voltage entity topic and history.
+        self.publish(
+            &format!("{}/power", self.mqtt.base),
+            true,
+            serde_json::json!({"input":shown.get("backplate_input_voltage")}).to_string().as_bytes(),
+        );
         // Diagnostic wake counters are actual state changes too: report an
         // observed edge even when the thermostat temperature is unchanged.
         let compared = shown.clone();
@@ -702,7 +708,13 @@ impl Bridge {
         let (brightness, automatic) = crate::nlclient::brightness::reported(dev, self.brightness.shown());
         shown.insert("screen_brightness".into(), brightness.map_or(Value::Null, Value::from));
         shown.insert("screen_brightness_auto".into(), automatic.into());
-        shown.insert("external_power".into(), self.power.external().map_or(Value::Null, Value::from));
+        let power = self.power.reading();
+        shown.insert("external_power".into(), power.external.map_or(Value::Null, Value::from));
+        if let Some(millivolts) = power.battery_voltage_mv {
+            shown.insert("battery_level".into(), Value::from(f64::from(millivolts) / 1000.0));
+        }
+        shown.extend(crate::system::hardware::fields(dev, sh, power));
+        shown.insert("mac_address".into(), dev.get("mac_address").cloned().unwrap_or(Value::Null));
         if let Some(sensor) = self.sensor.get() {
             shown.insert("external_temperature".into(), sensor.reading().map_or(Value::Null, Value::from));
         }

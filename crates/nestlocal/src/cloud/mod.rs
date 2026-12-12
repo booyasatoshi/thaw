@@ -488,6 +488,9 @@ impl Cloud {
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect(),
             };
+            if key.starts_with("device.") {
+                crate::system::hardware::native_update(&fields);
+            }
             let (o, _) = self.store.merge(key, &fields, 0, 0, true);
             out.push((o, false));
         }

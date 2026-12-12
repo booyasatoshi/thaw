@@ -116,14 +116,19 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
     tokio::spawn(async move {
         let path = PathBuf::from("/media/log/nlclient");
         let mut position = None;
-        let mut detached = false;
-        let mut legacy_detached = false;
-        let mut alert_seen = false;
+        let mut notice = None;
+        let mut yielded = false;
         loop {
             tokio::time::sleep(Duration::from_millis(300)).await;
             telemetry.update();
-            ui.set_detached_base(detached);
-            ui.set_legacy_detached_base(legacy_detached);
+            let suppress = suppresses_notice(notice, crate::system::hardware::physical_wires());
+            ui.set_detached_base(suppress);
+            if yielded && !suppress {
+                // A formerly empty base now has wires, or its attachment
+                // changed: restore its equipment-power notice.
+                ui::nest_alert();
+            }
+            yielded = suppress;
             let Ok(metadata) = std::fs::metadata(&path) else { continue };
             let initial = position.is_none();
             let (inode, at) = match position {
@@ -152,17 +157,12 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
             position = Some((inode, offset + last as u64 + 1));
             let text = String::from_utf8_lossy(&bytes[..=last]);
             for line in text.lines().skip(usize::from(offset != at || (initial && offset != 0))) {
-                if !alert_seen && line.trim_end().ends_with("backplate: backplate not connected") {
-                    legacy_detached = true;
-                    ui.set_legacy_detached_base(true);
-                }
+                crate::system::hardware::line(line);
                 if line.contains("alert manager: showing alert:") {
-                    alert_seen = true;
-                    detached = detached_base_alert(line);
-                    legacy_detached = detached;
-                    ui.set_legacy_detached_base(legacy_detached);
-                    ui.set_detached_base(detached);
-                    if !initial && (!detached || !ui.off_base_suppressed()) {
+                    notice = standalone_notice(line);
+                    yielded = suppresses_notice(notice, crate::system::hardware::physical_wires());
+                    ui.set_detached_base(yielded);
+                    if !initial && !yielded {
                         ui::nest_alert();
                     }
                 }
@@ -194,11 +194,25 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
     });
 }
 
-/// A detached controller can keep its cards while native sensing runs. The
-/// shared BackplateConnectionsAlert class also shows power and wiring faults,
-/// so its class name alone must never suppress an alert.
-fn detached_base_alert(line: &str) -> bool {
-    let Some((_, alert)) = line.split_once("alert manager: showing alert:") else { return false };
+/// These display notices do not change native equipment checks or relay
+/// interlocks. The shared alert class also contains real wiring and thermal
+/// faults, so neither the class name nor an attached base establishes eligibility.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StandaloneNotice {
+    Attachment,
+    EquipmentPower,
+}
+
+fn suppresses_notice(notice: Option<StandaloneNotice>, physical_wires: Option<bool>) -> bool {
+    match notice {
+        Some(StandaloneNotice::Attachment) => true,
+        Some(StandaloneNotice::EquipmentPower) => physical_wires == Some(false),
+        None => false,
+    }
+}
+
+fn standalone_notice(line: &str) -> Option<StandaloneNotice> {
+    let (_, alert) = line.split_once("alert manager: showing alert:")?;
     let alert = alert.trim().trim_matches(['\'', '"']);
     if matches!(
         alert,
@@ -206,13 +220,18 @@ fn detached_base_alert(line: &str) -> bool {
             | "Please attach the display to its base"
             | "Please remove the thermostat from its base, then reattach it."
     ) {
-        return true;
+        return Some(StandaloneNotice::Attachment);
     }
-    alert.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.')).any(|identifier| {
-        matches!(
-            identifier,
-            "backplateconnectionsalert.pleaseattach.aw" | "backplateconnectionsalert.pleasereattach.aw"
-        )
+    if alert == "The power from your equipment to the thermostat may be off." {
+        return Some(StandaloneNotice::EquipmentPower);
+    }
+    alert.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.')).find_map(|identifier| match identifier
+    {
+        "backplateconnectionsalert.pleaseattach.aw" | "backplateconnectionsalert.pleasereattach.aw" => {
+            Some(StandaloneNotice::Attachment)
+        }
+        "backplateconnectionsalert.poweroff.aw" => Some(StandaloneNotice::EquipmentPower),
+        _ => None,
     })
 }
 
@@ -273,11 +292,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_exact_attach_warning_is_eligible_for_suppression() {
-        assert!(detached_base_alert("alert manager: showing alert: Please attach the display to its base"));
-        assert!(detached_base_alert("alert manager: showing alert: backplateconnectionsalert.pleaseattach.aw"));
-        for alert in ["BackplateConnectionsAlert", "Low battery", "Wiring fault", "backplate not connected"] {
-            assert!(!detached_base_alert(&format!("alert manager: showing alert: {alert}")));
+    fn standalone_notices_require_exact_identity_and_power_requires_empty_physical_wiring() {
+        for alert in [
+            "Please attach the display to its base",
+            "To use the thermostat, attach the display to its base.",
+            "Please remove the thermostat from its base, then reattach it.",
+            "backplateconnectionsalert.pleaseattach.aw",
+            "backplateconnectionsalert.pleasereattach.aw",
+        ] {
+            let notice = standalone_notice(&format!("alert manager: showing alert: {alert}"));
+            assert_eq!(notice, Some(StandaloneNotice::Attachment));
+            for wires in [None, Some(false), Some(true)] {
+                assert!(suppresses_notice(notice, wires));
+            }
+        }
+        for alert in
+            ["The power from your equipment to the thermostat may be off.", "backplateconnectionsalert.poweroff.aw"]
+        {
+            let notice = standalone_notice(&format!("alert manager: showing alert: {alert}"));
+            assert_eq!(notice, Some(StandaloneNotice::EquipmentPower));
+            assert!(suppresses_notice(notice, Some(false)));
+            assert!(!suppresses_notice(notice, Some(true)));
+            assert!(!suppresses_notice(notice, None));
+        }
+        for alert in [
+            "BackplateConnectionsAlert",
+            "Low battery",
+            "Wiring fault",
+            "backplate not connected",
+            "backplateconnectionsalert.poweroffduetotemp.aw",
+            "backplateconnectionsalert.wirechanged.aw",
+            "backplateconnectionsalert.unsupported.aw",
+        ] {
+            assert_eq!(standalone_notice(&format!("alert manager: showing alert: {alert}")), None);
         }
     }
 
