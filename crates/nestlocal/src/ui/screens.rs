@@ -450,7 +450,7 @@ fn still_part_key(screen: &Screen) -> Option<String> {
                     nest.card.current,
                     nest.eco,
                     nest.card.active_preset(),
-                    nest.hot_water_boost.unwrap_or(0),
+                    nest.active_hot_water_boost().unwrap_or(0),
                     (nest.time_to_target.unwrap_or(0.0) - unix_now()).max(0.0) as i64 / 60,
                     nest.next_change
                 ) + &format!(" {:?} {}", nest.card.fan_running, nest.card.emergency_heat)
@@ -1840,11 +1840,17 @@ const ON: [u8; 3] = [74, 144, 226];
 
 /// A temperature as the thermostat shows it: 20.5° (or 69°F's 69°).
 fn degrees(t: f64) -> String {
-    if t.fract().abs() < 0.05 {
-        format!("{t:.0}°")
-    } else {
-        format!("{t:.1}°")
+    format!("{}°", rounded_number(t, usize::from(t.fract().abs() >= 0.05)))
+}
+
+/// A rounded display value has no negative sign when all displayed digits are
+/// zero. Keep the measurement unchanged, including meaningful negative values.
+pub(super) fn rounded_number(value: f64, precision: usize) -> String {
+    let mut text = format!("{value:.precision$}");
+    if text.starts_with('-') && text.bytes().skip(1).all(|byte| matches!(byte, b'0' | b'.')) {
+        text.remove(0);
     }
+    text
 }
 
 /// What the thermostat is doing, above its number, as the Nest's dial says
@@ -1982,7 +1988,7 @@ fn nest_photo_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bo
         }
         let foot = if let Some(edge) = parked {
             edge.limit
-        } else if let Some(minutes) = nest.hot_water_boost {
+        } else if let Some(minutes) = nest.active_hot_water_boost() {
             tr!("nest.hot_water_boost_for", minutes = minutes)
         } else {
             room_reading(card).unwrap_or_default()
@@ -2022,7 +2028,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
         }
         let foot = if let Some(edge) = parked.as_ref() {
             edge.limit.clone()
-        } else if let Some(minutes) = nest.hot_water_boost {
+        } else if let Some(minutes) = nest.active_hot_water_boost() {
             tr!("nest.hot_water_boost_for", minutes = minutes)
         } else if let Some(reading) = room_reading(card) {
             reading
@@ -2052,7 +2058,7 @@ fn nest_still(fonts: &Fonts, nest: &Nest, target: Option<f64>, setting: bool, no
     if !parked.as_ref().is_some_and(|edge| parked_words(&mut p, fonts, edge, PARKED_WORDS, soft)) {
         // At the foot, in the ring's gap: a hot water boost running, else
         // which thermostat this is.
-        match nest.hot_water_boost {
+        match nest.active_hot_water_boost() {
             Some(minutes) => line(&mut p, fonts, foot, &tr!("nest.hot_water_boost_for", minutes = minutes), soft),
             None => line(&mut p, fonts, foot, &card.name, soft),
         }
@@ -2165,8 +2171,8 @@ fn nest_status(fonts: &Fonts, nest: &Nest) -> Canvas {
         heating,
     );
     if nest.hot_water {
-        let on = nest.hot_water_on || nest.hot_water_boost.is_some();
-        let why = match (nest.hot_water_boost, &nest.hot_water_next) {
+        let on = nest.hot_water_on || nest.active_hot_water_boost().is_some();
+        let why = match (nest.active_hot_water_boost(), &nest.hot_water_next) {
             (Some(_), _) => tr!("nest.hot_water_boosting").to_owned(),
             (None, _) if !nest.hot_water_schedule => tr!("nest.hot_water_schedule_off").to_owned(),
             (None, Some(at)) if on => tr!("nest.until", until = model::Clock::default().schedule_time(at)),
@@ -3163,8 +3169,9 @@ fn line_words(line: &Line, at: &GlanceIn) -> Option<Said> {
 
 /// The weather in words: "9° · Partly cloudy".
 fn weather_words(weather: &Weather) -> String {
-    let temperature =
-        weather.temperature.map(|t| format!("{t:.0}{}", if weather.unit.contains('F') { "°F" } else { "°" }));
+    let temperature = weather
+        .temperature
+        .map(|t| format!("{}{}", rounded_number(t, 0), if weather.unit.contains('F') { "°F" } else { "°" }));
     [temperature.unwrap_or_default(), condition_name(&weather.condition)]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -3414,7 +3421,7 @@ pub fn glance_still(fonts: &Fonts, at: &GlanceIn) -> Canvas {
                     0.0,
                     glance_quiet(),
                 );
-                let t = weather.temperature.map(|t| format!("{t:.0}°")).unwrap_or_else(|| "–".into());
+                let t = weather.temperature.map(|t| format!("{}°", rounded_number(t, 0))).unwrap_or_else(|| "–".into());
                 hero(
                     &mut p,
                     fonts,
@@ -4865,6 +4872,29 @@ fn alarm_open(fonts: &Fonts, card: &AlarmCard, arm: &AlarmMode, sensors: &[Strin
 mod tests {
     use super::super::model::{Cards, Event, Glance, Line, Nest};
     use super::{event_when, glance_date, line_said, GlanceIn, Said};
+
+    #[test]
+    fn negative_zero_is_unsigned_only_after_display_rounding() {
+        for value in [0.0, -0.0, -0.01, -0.49] {
+            assert_eq!(super::rounded_number(value, 0), "0");
+        }
+        assert_eq!(super::rounded_number(-0.51, 0), "-1");
+        assert_eq!(super::rounded_number(-1.0, 0), "-1");
+        assert_eq!(super::rounded_number(-0.04, 1), "0.0");
+        assert_eq!(super::rounded_number(-0.06, 1), "-0.1");
+        assert_eq!(super::degrees(-0.0), "0°");
+        assert_eq!(super::degrees(-0.01), "0°");
+    }
+
+    #[test]
+    fn negative_zero_weather_labels_keep_their_temperature_unit() {
+        for (unit, expected) in [("°C", "0°"), ("°F", "0°F")] {
+            let weather = super::Weather { temperature: Some(-0.2), unit: unit.into(), ..Default::default() };
+            assert_eq!(super::weather_words(&weather), expected);
+        }
+        let weather = super::Weather { temperature: Some(-1.2), unit: "°F".into(), ..Default::default() };
+        assert_eq!(super::weather_words(&weather), "-1°F");
+    }
 
     fn native_background_pack(image: bool) -> super::super::visual_pack::Pack {
         use base64::Engine;

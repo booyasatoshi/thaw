@@ -1643,11 +1643,15 @@ impl Nest {
             _ => None,
         };
 
-        let boost = s.get("hot_water_boost").and_then(|v| match v {
-            Value::String(m) => m.parse().ok(),
-            Value::Number(m) => m.as_u64().map(|m| m as u32),
-            _ => None,
-        });
+        let hot_water = on("has_hot_water_control");
+        let boost = s
+            .get("hot_water_boost")
+            .and_then(|v| match v {
+                Value::String(m) => m.parse().ok(),
+                Value::Number(m) => m.as_u64().and_then(|m| u32::try_from(m).ok()),
+                _ => None,
+            })
+            .filter(|minutes| hot_water && *minutes > 0);
         let time_to_target = s
             .get("time_to_target")
             .and_then(Value::as_str)
@@ -1661,7 +1665,7 @@ impl Nest {
             can_heat,
             can_cool,
             fahrenheit,
-            hot_water: on("has_hot_water_control"),
+            hot_water,
             hot_water_boost: boost,
             hot_water_schedule: on("hot_water_schedule"),
             fan_capabilities: text("fan_capabilities"),
@@ -1736,6 +1740,11 @@ impl Nest {
             hot_water_on: false,
             hot_water_next: None,
         }
+    }
+
+    /// Only supported, positive-duration boosts represent an active boost.
+    pub fn active_hot_water_boost(&self) -> Option<u32> {
+        self.hot_water_boost.filter(|minutes| self.hot_water && *minutes > 0)
     }
 
     /// Its ring between `limits`, in its own scale: an end left out, or
@@ -2281,6 +2290,31 @@ mod tests {
         let with = Nest::from_state(state(true).as_object().unwrap());
         assert_eq!(with.card.choices(ClimateChoice::Fan), (&["auto".to_owned(), "on".to_owned()][..], Some("auto")));
         assert_eq!(with.card.choices(ClimateChoice::Preset).0, ["none", "eco"]);
+    }
+
+    #[test]
+    fn hot_water_boost_requires_supported_positive_duration() {
+        for supported in [false, true] {
+            for reported in [Value::Null, Value::from(0), Value::from("0"), Value::from("off")] {
+                let state = serde_json::json!({"has_hot_water_control":supported,"hot_water_boost":reported});
+                let nest = Nest::from_state(state.as_object().unwrap());
+                assert_eq!(nest.active_hot_water_boost(), None);
+                assert_eq!(nest.hot_water_boost, None);
+            }
+            for reported in [Value::from(30), Value::from("60")] {
+                let state = serde_json::json!({"has_hot_water_control":supported,"hot_water_boost":reported});
+                let nest = Nest::from_state(state.as_object().unwrap());
+                assert_eq!(nest.active_hot_water_boost().is_some(), supported);
+            }
+        }
+        let mut nest = Nest::of_card(&ClimateCard::default());
+        nest.hot_water_boost = Some(60);
+        assert_eq!(nest.active_hot_water_boost(), None, "stale values cannot imply unsupported equipment");
+        nest.hot_water = true;
+        nest.hot_water_boost = Some(0);
+        assert_eq!(nest.active_hot_water_boost(), None);
+        nest.hot_water_boost = Some(60);
+        assert_eq!(nest.active_hot_water_boost(), Some(60));
     }
 
     #[test]

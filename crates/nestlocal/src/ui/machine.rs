@@ -858,6 +858,10 @@ pub struct Machine {
     /// A positively identified standalone-base notice may yield. Other
     /// native screens and alerts retain their normal priority.
     detached_base: bool,
+    /// Physical standalone use changes passive ownership, never native fault priority.
+    standalone_display: bool,
+    /// A current-session native fault/unknown alert keeps its screen through sleep.
+    native_alert_protected: bool,
     /// Whether the display was lit at the last tick: lighting by itself
     /// (someone coming near) wakes to the cards as a turn would.
     was_lit: Option<bool>,
@@ -973,6 +977,8 @@ impl Machine {
             pictured: None,
             settings_open: false,
             detached_base: false,
+            standalone_display: false,
+            native_alert_protected: false,
             nest: None,
             nest_dial: false,
             set_at: None,
@@ -1149,19 +1155,13 @@ impl Machine {
 
     /// Whether the thermostat is our own card, rather than Nest's dial.
     pub fn own_thermostat(&self) -> bool {
-        (!self.nest_dial || self.detached_base) && self.nest.is_some()
+        (!self.nest_dial || self.standalone_display || self.detached_base) && self.nest.is_some()
     }
 
     /// Whether the thermostat has a card: it acts as one, and Home
     /// Assistant hasn't hidden it.
     pub fn thermostat_card(&self) -> bool {
         self.cards.show_thermostat() && self.nest.as_ref().is_none_or(|n| n.acting)
-    }
-
-    /// Whether Nest's own dial stands in for the thermostat's card: only
-    /// while it has one.
-    fn nest_dial_shown(&self) -> bool {
-        self.nest_dial && !self.detached_base && self.thermostat_card()
     }
 
     /// The thermostat's state, as nestlocal has it now.
@@ -1455,11 +1455,33 @@ impl Machine {
         self.mode.owning() || (self.mode == Mode::Home && (self.turn != 0 || self.holds_screen()))
     }
 
-    /// Whether the UI keeps the display at rest (Home, black) rather than
-    /// handing it back to nlclient's dial: unless Nest's own dial is the
-    /// thermostat, and only with a screen patch that lets it go dark.
+    /// Keep ordinary passive screens on Thaw while nlclient's keeper dims
+    /// and sleeps normally. A native dial preference selects card appearance;
+    /// native Settings and faults explicitly hand the display over instead.
     pub fn holds_screen(&self) -> bool {
-        self.detached_base || self.deck().is_empty() || self.rests && !self.nest_dial_shown()
+        self.standalone_display || self.detached_base || self.deck().is_empty() || self.rests
+    }
+
+    /// Detached hardware or a positively reported empty attached base can
+    /// use Thaw's own thermostat card without an alert having been logged.
+    pub fn set_standalone_display(&mut self, standalone: bool, out: &mut Vec<Effect>) {
+        if self.standalone_display != standalone {
+            self.standalone_display = standalone;
+            self.dirty = true;
+            self.sync(out);
+        }
+    }
+
+    /// A protected native alert is distinct from ordinary passive ownership.
+    /// Initial observation yields quietly; a fresh alert separately wakes it.
+    pub fn set_native_alert_protected(&mut self, protected: bool, now: Instant, out: &mut Vec<Effect>) {
+        if self.native_alert_protected == protected {
+            return;
+        }
+        self.native_alert_protected = protected;
+        if protected {
+            self.begin_native_alert(now, false, out);
+        }
     }
 
     /// Whether nlclient's own timing puts the display out (the UI not
@@ -1481,7 +1503,13 @@ impl Machine {
                 Sensor::Motion => self.cards.far() != Far::Dark,
                 Sensor::Near => self.cards.near() != Near::None,
             };
-            if !self.detached_base || !shows || self.settings_open || self.alert.is_some() || self.alarm_urgent() {
+            if !self.detached_base
+                || self.native_alert_protected
+                || !shows
+                || self.settings_open
+                || self.alert.is_some()
+                || self.alarm_urgent()
+            {
                 return;
             }
             self.go(Mode::Home, out);
@@ -1543,6 +1571,7 @@ impl Machine {
     /// external cards, before Home Assistant connects and after a motion wake.
     pub fn reclaim_base_warning(&mut self, out: &mut Vec<Effect>) {
         if self.detached_base
+            && !self.native_alert_protected
             && self.mode == Mode::Native
             && !self.settings_open
             && self.alert.is_none()
@@ -1612,6 +1641,10 @@ impl Machine {
     /// The Nest shows one of its alerts (its log said so): its screen and
     /// ring until it's done, as Nest's own dial is.
     pub fn nest_alert(&mut self, now: Instant, out: &mut Vec<Effect>) {
+        self.begin_native_alert(now, true, out);
+    }
+
+    fn begin_native_alert(&mut self, now: Instant, wake: bool, out: &mut Vec<Effect>) {
         self.detached_base = false;
         self.clear_edit();
         self.native_access = true;
@@ -1627,7 +1660,9 @@ impl Machine {
         self.settings_open = false;
         self.last_input = now;
         self.go(Mode::Native, out);
-        out.push(Effect::WakeDisplay);
+        if wake {
+            out.push(Effect::WakeDisplay);
+        }
     }
 
     /// Where the cards are as the ring turns: the card's place in the deck,
@@ -1790,6 +1825,11 @@ impl Machine {
 
     /// Shared with the status overlay, including external visual packs.
     pub fn interaction_hint(&self) -> Option<&'static str> {
+        if matches!(self.mode, Mode::FaceView { slot }
+            if matches!(self.card(slot), Some(Card::Face(face)) if face.actions.is_empty()))
+        {
+            return None;
+        }
         if matches!(
             self.mode,
             Mode::Idle
@@ -4793,8 +4833,10 @@ impl Machine {
             Mode::Native => {
                 // Back to the thermostat's dial once nlclient is home; from
                 // Settings opened from the cards, the runtime brings the cards.
-                if dark || (!self.settings_open && (self.native_safety || idle >= NATIVE_IDLE) && home_dial()) {
+                let finished = !self.settings_open && idle >= NATIVE_IDLE && home_dial();
+                if finished || dark && !self.native_safety && !self.native_alert_protected {
                     self.settings_open = false;
+                    self.native_alert_protected = false;
                     self.go(Mode::Home, out);
                 }
                 return;
@@ -5648,6 +5690,30 @@ mod tests {
         assert_eq!(rig.machine.mode, Mode::FaceView { slot: 1 });
         assert!(Rig::sends(&rig.long()).is_empty());
         assert_eq!(rig.machine.mode, Mode::Chooser(2), "a face without actions returns through Back");
+    }
+
+    #[test]
+    fn read_only_weather_faces_have_no_edit_or_action_hint() {
+        let mut rig = Rig::with(
+            Cards::parse(
+                br#"{"cards":[
+            {"kind":"face","id":"weather","name":"Weather","glance":{"layout":"weather"}},
+            {"kind":"face","id":"clock","name":"Clock","glance":{"layout":"clock"},
+             "actions":[{"id":"scene.night","name":"Night","kind":"run"}]}]}"#,
+            )
+            .unwrap(),
+        );
+        rig.machine.mode = Mode::FaceView { slot: 0 };
+        assert_eq!(rig.machine.interaction_hint(), None);
+        rig.machine.editing = true;
+        assert_eq!(rig.machine.interaction_hint(), None, "stale edit permission cannot add a weather edit prompt");
+        rig.machine.editing = false;
+        rig.machine.mode = Mode::Glance;
+        assert_eq!(rig.machine.interaction_hint(), None);
+        rig.machine.mode = Mode::Chooser(1);
+        assert_eq!(rig.machine.interaction_hint(), None);
+        rig.machine.mode = Mode::FaceView { slot: 1 };
+        assert_eq!(rig.machine.interaction_hint(), Some("Press for actions"));
     }
 
     #[test]
