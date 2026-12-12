@@ -843,6 +843,7 @@ pub struct Machine {
     /// The notification showing, and until when.
     pub alert: Option<Alert>,
     alert_until: Option<Instant>,
+    greeting_last_input: Option<Instant>,
     /// A glance to try (the panel's, unsaved) and until when it shows.
     trial: Option<(Glance, Instant)>,
     /// A scene or script just run from its card, and when: its card says
@@ -964,6 +965,7 @@ impl Machine {
             was_lit: None,
             alert: None,
             alert_until: None,
+            greeting_last_input: None,
             trial: None,
             ran: None,
             pictured: None,
@@ -1598,6 +1600,7 @@ impl Machine {
         logf!("ui: the Nest shows an alert: its screen");
         self.alert = None;
         self.alert_until = None;
+        self.greeting_last_input = None;
         self.settings_open = false;
         self.last_input = now;
         self.go(Mode::Native, out);
@@ -1619,6 +1622,11 @@ impl Machine {
 
     /// Moves to `mode`.
     fn go(&mut self, mode: Mode, out: &mut Vec<Effect>) {
+        if self.greeting_showing() && !matches!(mode, Mode::Alert { .. }) {
+            self.alert = None;
+            self.alert_until = None;
+            self.greeting_last_input = None;
+        }
         // Leaving a context never commits a delayed value accidentally.
         self.pending = None;
         if self.editing && self.mode.card_slot() != mode.card_slot() {
@@ -2052,6 +2060,10 @@ impl Machine {
 
     pub fn input(&mut self, input: Input, now: Instant, lit: bool, out: &mut Vec<Effect>) {
         let pause = now.duration_since(self.last_input);
+        if self.greeting_showing() {
+            self.dismiss_greeting(now, true, out);
+            return;
+        }
         // Runtime delivers input before its timer tick. A waking or late
         // gesture must never use a permission whose screen already expired.
         if self.edit_expired(now, lit) {
@@ -2366,6 +2378,7 @@ impl Machine {
             }
             return;
         }
+        self.greeting_last_input = None;
         if !lit {
             out.push(Effect::WakeDisplay);
             self.lighting = Some(now + LIGHTING);
@@ -2385,6 +2398,63 @@ impl Machine {
         let id = alert.id.clone();
         self.alert = Some(alert);
         self.go(Mode::Alert { id, back }, out);
+    }
+
+    pub(super) fn greeting_showing(&self) -> bool {
+        matches!(self.mode, Mode::Alert { .. }) && self.alert.as_ref().is_some_and(|alert| alert.greeting)
+    }
+
+    /// A greeting can borrow a passive screen, never an interaction or alert.
+    pub(super) fn show_greeting(
+        &mut self,
+        greeting: super::greeting::Notice,
+        now: Instant,
+        lit: bool,
+        out: &mut Vec<Effect>,
+    ) -> bool {
+        if !matches!(self.mode, Mode::Home | Mode::Chooser(_) | Mode::Glance)
+            || self.editing
+            || self.pending.is_some()
+            || self.turn != 0
+            || self.waking_turn
+            || self.journey.is_some()
+            || self.settings_open
+            || self.alert.is_some()
+            || self.alarm_urgent()
+            || self.focus_keeps().is_some()
+            || self.trial.is_some()
+            || self.kept_dark
+            || !lit && self.cards.near() == Near::None
+            || now >= greeting.until
+        {
+            return false;
+        }
+        let back = Box::new(self.mode.clone());
+        self.greeting_last_input = Some(self.last_input);
+        self.alert_until = Some(greeting.until);
+        let id = format!("greeting:{}", greeting.id);
+        self.alert = Some(Alert {
+            id: id.clone(),
+            title: greeting.text,
+            greeting: true,
+            sound: Some(Sound::None),
+            ..Default::default()
+        });
+        if !lit {
+            out.push(Effect::WakeDisplay);
+            self.lighting = Some(now + LIGHTING);
+        }
+        self.go(Mode::Alert { id, back }, out);
+        true
+    }
+
+    pub(super) fn dismiss_greeting(&mut self, now: Instant, touched: bool, out: &mut Vec<Effect>) {
+        if self.greeting_showing() {
+            if touched {
+                self.greeting_last_input = Some(now);
+            }
+            self.end_alert(None, now, out);
+        }
     }
 
     /// The glance showing: one being tried, else Home Assistant's.
@@ -2428,7 +2498,7 @@ impl Machine {
         }
         self.alert = None;
         self.alert_until = None;
-        self.last_input = now;
+        self.last_input = self.greeting_last_input.take().unwrap_or(now);
         self.go(*back, out);
     }
 
@@ -4617,7 +4687,8 @@ impl Machine {
             let dark = !lit && self.lighting.is_none_or(|until| now >= until);
             if dark || self.alert_until.is_some_and(|until| now >= until) {
                 let id = id.clone();
-                self.end_alert(Some(Command::AlertDismissed(id)), now, out);
+                let said = (!self.greeting_showing()).then_some(Command::AlertDismissed(id));
+                self.end_alert(said, now, out);
             }
         }
         if let Some((_, until)) = &self.trial {
@@ -5227,6 +5298,59 @@ mod tests {
 
     fn alert(id: &str, timeout: f64) -> Alert {
         Alert { id: id.into(), title: "Front door".into(), timeout, ..Default::default() }
+    }
+
+    fn greeting(now: Instant) -> super::super::greeting::Notice {
+        super::super::greeting::Notice {
+            id: "arrival-1".into(),
+            text: "Good evening Virgil".into(),
+            until: now + super::super::greeting::DURATION,
+        }
+    }
+
+    #[test]
+    fn a_greeting_is_silent_expires_and_yields_to_input_and_alerts() {
+        let mut rig = Rig::woken();
+        let back = rig.machine.mode.clone();
+        let previous_input = rig.machine.last_input;
+        let mut out = vec![];
+        assert!(rig.machine.show_greeting(greeting(rig.now), rig.now, true, &mut out));
+        assert!(!out.iter().any(|effect| matches!(effect, Effect::Click | Effect::Chime | Effect::Send(_))));
+        assert!(Rig::sends(&rig.wait(super::super::greeting::DURATION)).is_empty());
+        assert_eq!(rig.machine.mode, back);
+        assert_eq!(rig.machine.last_input, previous_input, "a greeting does not restart inactivity");
+        assert!(rig.machine.show_greeting(greeting(rig.now), rig.now, true, &mut out));
+        assert!(rig.turn(CARD_STEP).is_empty(), "the dismissing turn cannot also operate a card");
+        assert_eq!(rig.machine.mode, back);
+        assert!(rig.machine.show_greeting(greeting(rig.now), rig.now, true, &mut out));
+        rig.machine.show_alert(alert("urgent", 30.0), rig.now, true, &mut out);
+        assert!(!rig.machine.greeting_showing());
+        assert!(!rig.machine.show_greeting(greeting(rig.now), rig.now, true, &mut out));
+        rig.machine.nest_alert(rig.now, &mut out);
+        assert_eq!(rig.machine.mode, Mode::Native);
+    }
+
+    #[test]
+    fn greetings_do_not_interrupt_an_edit_or_override_dark_screen_policy() {
+        let mut rig = Rig::woken();
+        rig.turn(CARD_STEP);
+        rig.press();
+        rig.edit_value();
+        let edit = rig.machine.mode.clone();
+        assert!(rig.machine.editing());
+        assert!(!rig.machine.show_greeting(greeting(rig.now), rig.now, true, &mut vec![]));
+        assert_eq!(rig.machine.mode, edit);
+        assert!(rig.machine.editing());
+        let mut quiet = Rig::with(Cards::parse(br#"{"cards":[],"presence":{"near":"none","far":"dark"}}"#).unwrap());
+        assert!(!quiet.machine.show_greeting(greeting(quiet.now), quiet.now, false, &mut vec![]));
+        let mut rig = Rig::new();
+        let mut out = vec![];
+        assert!(rig.machine.show_greeting(greeting(rig.now), rig.now, false, &mut out));
+        assert!(out.contains(&Effect::WakeDisplay), "normal close-approach policy may wake a passive screen");
+        assert!(
+            !Alert::parse(br#"{"id":"a","greeting":true}"#).unwrap().greeting,
+            "ordinary wire alerts cannot opt into greeting behavior"
+        );
     }
 
     #[test]

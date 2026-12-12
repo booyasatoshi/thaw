@@ -1098,6 +1098,9 @@ pub struct CameraCard {
 /// over whatever shows, until pressed, dismissed or `timeout` seconds pass.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Alert {
+    /// Internal, low-priority greeting path; wire notifications cannot set it.
+    #[serde(skip)]
+    pub greeting: bool,
     #[serde(flatten)]
     pub visual: Visual,
     /// Its tag, in what the thermostat says back of it.
