@@ -9,6 +9,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::device_use::DeviceUse;
 use super::focus::{Focus, Happened, Order, Phase, Plan};
 use super::model::{
     past, AlarmCard, AlarmResult, Alert, Card, Cards, ClimateCard, ClimateChoice, Code, Command, Far, FocusCard,
@@ -806,6 +807,7 @@ pub enum Effect {
 pub struct Machine {
     pub mode: Mode,
     pub cards: Cards,
+    settings_policy_known: bool,
     /// Set when a turn or press woke the display: what shows first appears
     /// at once, as the display lights.
     pub woke: bool,
@@ -864,6 +866,7 @@ pub struct Machine {
     /// card gives way to Nest's own dial (the thermostat as it was).
     pub nest: Option<Nest>,
     pub nest_dial: bool,
+    pub device_use: DeviceUse,
     /// When the thermostat's ring last turned: its dial says what it's set
     /// to for SET_SHOWN after.
     pub set_at: Option<Instant>,
@@ -943,6 +946,7 @@ impl Machine {
         Machine {
             mode: Mode::Idle,
             cards: Cards::default(),
+            settings_policy_known: false,
             woke: false,
             hint: false,
             dirty: false,
@@ -973,6 +977,7 @@ impl Machine {
             detached_base: false,
             nest: None,
             nest_dial: false,
+            device_use: DeviceUse::Unassigned,
             set_at: None,
             menu_stepped: None,
             dial_offset: 0.0,
@@ -1145,15 +1150,69 @@ impl Machine {
         }
     }
 
+    /// A display policy only: never changes native heating or saved dial preference.
+    pub fn set_device_use(&mut self, device_use: DeviceUse, out: &mut Vec<Effect>) {
+        if self.device_use == device_use {
+            return;
+        }
+        self.device_use = device_use;
+        if device_use != DeviceUse::Controller && self.detached_base {
+            // An already suppressed warning must regain native priority when
+            // the user explicitly clears the controller display override.
+            self.nest_alert(Instant::now(), out);
+            return;
+        }
+        self.clear_edit();
+        if device_use == DeviceUse::Controller {
+            if let Mode::Alert { back, .. } = &mut self.mode {
+                if back.card_slot() == Some(Slot::Thermostat) {
+                    *back = Box::new(Mode::Home);
+                }
+            }
+        }
+        // Remove obsolete heating editors, preserving native prompts, Settings
+        // PIN entry, alarms and unrelated external-card controls.
+        let obsolete = self.mode.card_slot() == Some(Slot::Thermostat)
+            || matches!(self.mode, Mode::SettingSet { setting, .. } if !self.settings().contains(&setting))
+            || matches!(self.mode, Mode::HeatPumpBalancePick { .. });
+        if device_use == DeviceUse::Controller && obsolete {
+            self.go(Mode::Home, out);
+        } else {
+            if matches!(self.mode, Mode::Settings { .. }) {
+                self.mode = Mode::Settings { selected: 0 };
+            } else if let Mode::Chooser(index) = self.mode {
+                self.mode =
+                    if self.deck().is_empty() { Mode::Home } else { Mode::Chooser(index.min(self.deck().len() - 1)) };
+            }
+            self.dirty = true;
+            self.sync(out);
+        }
+    }
+
+    /// Only the positively recognized, eligible off-base warning can yield.
+    pub fn reclaim_controller_warning(&mut self, out: &mut Vec<Effect>) {
+        if self.device_use == DeviceUse::Controller
+            && self.detached_base
+            && self.mode == Mode::Native
+            && !self.settings_open
+            && self.alert.is_none()
+            && !self.alarm_urgent()
+        {
+            self.go(Mode::Home, out);
+        }
+    }
+
     /// Whether the thermostat is our own card, rather than Nest's dial.
     pub fn own_thermostat(&self) -> bool {
-        !self.nest_dial && self.nest.is_some()
+        self.device_use != DeviceUse::Controller && !self.nest_dial && self.nest.is_some()
     }
 
     /// Whether the thermostat has a card: it acts as one, and Home
     /// Assistant hasn't hidden it.
     pub fn thermostat_card(&self) -> bool {
-        self.cards.show_thermostat() && self.nest.as_ref().is_none_or(|n| n.acting)
+        self.device_use != DeviceUse::Controller
+            && self.cards.show_thermostat()
+            && self.nest.as_ref().is_none_or(|n| n.acting)
     }
 
     /// Whether Nest's own dial stands in for the thermostat's card: only
@@ -1201,7 +1260,7 @@ impl Machine {
     /// The rows of Settings, for what this thermostat has.
     pub fn settings(&self) -> Vec<Setting> {
         let nest = self.nest.as_ref();
-        if nest.is_some_and(|n| !n.acting) {
+        if self.device_use == DeviceUse::Controller || nest.is_some_and(|n| !n.acting) {
             // A panel on the wall: nothing of heating.
             return vec![
                 Setting::Brightness,
@@ -1267,6 +1326,9 @@ impl Machine {
 
     /// Settings, on `setting`'s row.
     fn settings_at(&self, setting: Setting) -> Mode {
+        if self.controller_empty() {
+            return Mode::Home;
+        }
         Mode::Settings { selected: self.settings().iter().position(|s| *s == setting).unwrap_or(0) }
     }
 
@@ -1284,10 +1346,17 @@ impl Machine {
             deck.insert(self.cards.thermostat().min(count), Slot::Thermostat);
         }
         // Hidden from Home Assistant, unless there'd be nothing to show.
-        if self.cards.show_settings() || deck.is_empty() {
+        if (self.cards.show_settings() && (self.device_use != DeviceUse::Controller || self.settings_policy_known))
+            || (deck.is_empty() && self.device_use != DeviceUse::Controller)
+        {
             deck.push(Slot::Settings);
         }
         deck
+    }
+
+    fn controller_empty(&self) -> bool {
+        self.device_use == DeviceUse::Controller
+            && (!self.settings_policy_known || (self.cards.cards.is_empty() && !self.cards.show_settings()))
     }
 
     /// Where `slot` is in the deck.
@@ -1316,6 +1385,7 @@ impl Machine {
 
     /// New cards from Home Assistant: keeps the mode if what it shows exists.
     pub fn set_cards(&mut self, cards: Cards, out: &mut Vec<Effect>) {
+        self.settings_policy_known = true;
         if self.targets_changed(&cards) {
             self.clear_edit();
             if self.mode == Mode::Native && !self.settings_open && !self.native_safety {
@@ -1356,6 +1426,11 @@ impl Machine {
         let (deck, card) = (self.deck().len(), self.thermostat_card());
         let fine = |mode: &Mode, cards: &Cards| match mode {
             Mode::Chooser(index) => *index < deck,
+            Mode::Settings { .. }
+            | Mode::SettingsPad { .. }
+            | Mode::TimeFormatPick { .. }
+            | Mode::BrightnessPick { .. }
+            | Mode::BrightnessSet { .. } => deck != 0,
             Mode::Dial { of, .. } | Mode::DialList { of, .. } | Mode::Prompt { of, .. } => match of {
                 Dial::Nest => card,
                 Dial::Card(slot) => matches!(cards.cards.get(*slot), Some(Card::Climate(_))),
@@ -1422,7 +1497,16 @@ impl Machine {
             logf!("ui: {} home screen cards", self.cards.cards.len());
             // Protect the ring even before retained cards or native buckets arrive.
             // Native alerts still explicitly take priority through nest_alert.
-            self.go(if self.native_safety { Mode::Native } else { Mode::Home }, out);
+            self.go(
+                if self.native_safety {
+                    Mode::Native
+                } else if self.device_use == DeviceUse::Controller && !self.controller_empty() {
+                    Mode::Chooser(0)
+                } else {
+                    Mode::Home
+                },
+                out,
+            );
             self.last_input = now - NATIVE_IDLE;
         }
     }
@@ -1447,7 +1531,7 @@ impl Machine {
     /// handing it back to nlclient's dial: unless Nest's own dial is the
     /// thermostat, and only with a screen patch that lets it go dark.
     pub fn holds_screen(&self) -> bool {
-        self.rests && !self.nest_dial_shown()
+        self.device_use == DeviceUse::Controller || self.rests && !self.nest_dial_shown()
     }
 
     /// Whether nlclient's own timing puts the display out (the UI not
@@ -1471,7 +1555,7 @@ impl Machine {
             };
             if !self.detached_base
                 || !shows
-                || self.cards.cards.is_empty()
+                || (self.device_use != DeviceUse::Controller && self.cards.cards.is_empty())
                 || self.settings_open
                 || self.alert.is_some()
                 || self.alarm_urgent()
@@ -1611,6 +1695,9 @@ impl Machine {
     /// plus how far the turn has gone towards the next (-1..1). None off
     /// the cards.
     pub fn position(&self) -> Option<f32> {
+        if self.controller_empty() {
+            return None;
+        }
         let partial = self.turn as f32 / CARD_STEP as f32;
         match self.mode {
             Mode::Home if self.turn == 0 && self.holds_screen() => None,
@@ -2092,6 +2179,7 @@ impl Machine {
             self.go(Mode::Chooser(self.place(Slot::Thermostat)), out);
         }
         match (&self.mode, input) {
+            (Mode::Home, _) if self.controller_empty() => return,
             (Mode::Idle, _) => return,
             // A notification: a press answers it, a long press puts it away.
             (Mode::Alert { id, .. }, Input::Press) => {
@@ -2338,6 +2426,10 @@ impl Machine {
 
     /// What waking shows, from wherever the screen is.
     fn show_wake(&mut self, out: &mut Vec<Effect>) {
+        if self.controller_empty() {
+            self.go(Mode::Home, out);
+            return;
+        }
         match self.wake_to() {
             Wake::Chooser => {
                 self.hint = true;
@@ -2835,6 +2927,12 @@ impl Machine {
         self.turn = 0;
         match self.mode.clone() {
             // Lit by something else, the thermostat showing: open it.
+            Mode::Home if !self.thermostat_card() => {
+                self.open(0, out);
+                if self.mode.primary_control() {
+                    self.begin_primary_edit();
+                }
+            }
             Mode::Home => {
                 let mode = self.thermostat();
                 self.go(mode, out);
@@ -7490,6 +7588,72 @@ mod tests {
         rig.rows(5);
         assert_eq!(rig.press(), vec![Effect::Own(false), Effect::Hold(false)], "Nest's own dial");
         assert_eq!(rig.machine.mode, Mode::Native);
+    }
+
+    #[test]
+    fn explicit_controller_never_unhides_settings_or_bypasses_its_pin() {
+        let now = Instant::now();
+        let mut machine = Machine::new(now);
+        let mut effects = vec![];
+        machine.set_cards(Cards::parse(br#"{"cards":[],"show_settings":false}"#).unwrap(), &mut effects);
+        machine.set_device_use(DeviceUse::Controller, &mut effects);
+        machine.set_active(true, now, &mut effects);
+        assert!(machine.deck().is_empty());
+        for input in [Input::Press, Input::LongPress, Input::Turn(CARD_STEP)] {
+            machine.input(input, now, true, &mut effects);
+            assert_eq!(machine.mode, Mode::Home);
+            assert_eq!(machine.position(), None);
+        }
+        let mut rig = locked_deck("");
+        rig.machine.set_device_use(DeviceUse::Controller, &mut effects);
+        rig.machine.set_cards(Cards::parse(br#"{"cards":[],"settings_lock":{"salt":"00ff","hash":"60dfb59aeea14604cda73d3d6d1d95f4fbf93cb8dad2d5d4b4ae93ae28c4e330","length":4}}"#).unwrap(), &mut effects);
+        rig.machine.go(Mode::Home, &mut effects);
+        rig.press();
+        assert!(matches!(rig.machine.mode, Mode::SettingsPad { .. }));
+    }
+
+    #[test]
+    fn explicit_controller_survives_without_cards_or_native_buckets_and_preserves_real_alerts() {
+        let now = Instant::now();
+        let mut machine = Machine::new(now);
+        let mut effects = vec![];
+        machine.nest_dial = true;
+        machine.set_device_use(DeviceUse::Controller, &mut effects);
+        machine.set_active(true, now, &mut effects);
+        assert!(machine.deck().is_empty(), "offline boot cannot invent a missing Settings/PIN policy");
+        assert_eq!(machine.mode, Mode::Home);
+        machine.input(Input::Press, now, true, &mut effects);
+        assert_eq!(machine.mode, Mode::Home);
+        machine.set_cards(Cards::default(), &mut effects);
+        assert_eq!(machine.deck(), vec![Slot::Settings]);
+        assert!(machine.owns() && machine.holds_screen());
+        assert!(!machine.thermostat_card());
+        assert!(!machine.settings().contains(&Setting::EcoLow));
+        machine.input(Input::Press, now, true, &mut effects);
+        assert!(matches!(machine.mode, Mode::Settings { .. }));
+        machine.nest_alert(now, &mut effects);
+        machine.reclaim_controller_warning(&mut effects);
+        assert_eq!(machine.mode, Mode::Native, "an unrelated native alert retains ownership");
+        machine.set_detached_base(true);
+        machine.settings_open = true;
+        machine.reclaim_controller_warning(&mut effects);
+        assert_eq!(machine.mode, Mode::Native, "native Settings cannot be displaced");
+        machine.settings_open = false;
+        machine.reclaim_controller_warning(&mut effects);
+        assert_eq!(machine.mode, Mode::Home);
+        machine.input(Input::Press, now, true, &mut effects);
+        assert!(matches!(machine.mode, Mode::Settings { .. }), "home never opens an implicit thermostat");
+        assert!(machine.nest_dial, "the saved native-dial preference remains intact");
+        assert!(!effects.iter().any(|effect| matches!(effect, Effect::Send(_) | Effect::NestDial(_))));
+        machine.set_device_use(DeviceUse::Thermostat, &mut effects);
+        assert_eq!(machine.mode, Mode::Native, "restoring thermostat use restores an existing warning");
+        machine.set_device_use(DeviceUse::Unassigned, &mut effects);
+        assert!(machine.thermostat_card(), "clearing the override restores existing behavior");
+        machine.set_device_use(DeviceUse::Controller, &mut effects);
+        machine.go(Mode::Home, &mut effects);
+        machine.set_detached_base(true);
+        machine.set_device_use(DeviceUse::Unassigned, &mut effects);
+        assert_eq!(machine.mode, Mode::Native, "unassigned cannot inherit the controller warning suppression");
     }
 
     #[test]
