@@ -45,10 +45,6 @@ fn artwork_key(artwork: Option<&str>) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Cards {
     #[serde(default)]
-    pub device_use: Option<super::device_use::DeviceUse>,
-    #[serde(default)]
-    pub device_use_request_id: Option<String>,
-    #[serde(default)]
     pub thermostat_picture: Option<String>,
     #[serde(skip)]
     pub thermostat_art: Pic,
@@ -2018,6 +2014,8 @@ impl Art {
 impl Cards {
     /// Home Assistant's payload; an empty one (the retained cards cleared)
     /// is no cards, which leaves the thermostat as it is.
+    /// Retired device_use fields are ignored like other unknown fields; a
+    /// retained controller choice cannot hide thermostat or climate cards.
     pub fn parse(payload: &[u8]) -> Result<Cards, String> {
         if payload.iter().all(u8::is_ascii_whitespace) {
             return Ok(Cards::default());
@@ -2372,6 +2370,18 @@ mod tests {
         let mut nest = Nest::from_state(state("C").as_object().unwrap());
         nest.limit(theirs.thermostat_limits());
         assert_eq!((nest.card.min, nest.card.max), (15.5, 22.0));
+    }
+
+    #[test]
+    fn retired_display_roles_do_not_change_cards_or_saved_preferences() {
+        let original = br#"{"cards":[{"kind":"climate","id":"climate.bedroom"}],"show_thermostat":true,"show_settings":false,"wake":"thermostat","thermostat":1}"#;
+        let expected = Cards::parse(original).unwrap();
+        for role in ["controller", "thermostat", "unassigned"] {
+            let mut payload: Value = serde_json::from_slice(original).unwrap();
+            payload["device_use"] = role.into();
+            payload["device_use_request_id"] = "old-selection".into();
+            assert_eq!(Cards::parse(&serde_json::to_vec(&payload).unwrap()).unwrap(), expected);
+        }
     }
 
     #[test]

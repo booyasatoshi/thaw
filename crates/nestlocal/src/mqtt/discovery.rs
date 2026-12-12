@@ -173,12 +173,19 @@ impl Bridge {
                 c.insert("device_class".into(), class.into());
             }
             c.extend(extra);
+            if matches!(key, "battery" | "battery_level" | "backplate_temperature") {
+                c.insert("json_attributes_topic".into(), st.clone().into());
+                c.insert(
+                    "json_attributes_template".into(),
+                    format!("{{{{ value_json.hardware_evidence.{key} | tojson }}}}").into(),
+                );
+            }
             add("sensor", key, name, c);
         };
         let diag = || fields! {"entity_category" => "diagnostic"};
         sensor(&mut add, "current_temperature", "Temperature", "°C", "temperature", Fields::new());
         sensor(&mut add, "current_humidity", "Humidity", "%", "humidity", Fields::new());
-        sensor(&mut add, "backplate_temperature", "Backplate temperature", "°C", "temperature", diag());
+        sensor(&mut add, "backplate_temperature", "Built-in sensor temperature", "°C", "temperature", diag());
         if self.sensor.get().is_some() {
             sensor(&mut add, "external_temperature", "External temperature", "°C", "temperature", diag());
         }
@@ -191,7 +198,36 @@ impl Bridge {
             );
         }
         sensor(&mut add, "battery", "Battery", "%", "battery", diag());
-        sensor(&mut add, "battery_level", "Battery voltage", "V", "voltage", diag());
+        sensor(
+            &mut add,
+            "battery_level",
+            "Battery voltage",
+            "V",
+            "voltage",
+            fields! {"entity_category" => "diagnostic", "suggested_display_precision" => 3},
+        );
+        sensor(
+            &mut add,
+            "backplate_input_voltage",
+            "Backplate input voltage",
+            "V",
+            "voltage",
+            fields! {"entity_category" => "diagnostic", "suggested_display_precision" => 2,
+            "state_topic" => format!("{}/power", self.mqtt.base), "value_template" => "{{ value_json.input }}",
+            "json_attributes_topic" => st.clone(),
+            "json_attributes_template" => "{{ value_json.hardware_evidence.backplate_input_voltage | tojson }}"},
+        );
+        add(
+            "sensor",
+            "equipment_type",
+            "Reported equipment type",
+            fields! {
+                "entity_category" => "diagnostic", "icon" => "mdi:hvac",
+                "value_template" => "{{ value_json.equipment_type or 'Unknown' }}",
+                "json_attributes_topic" => st.clone(),
+                "json_attributes_template" => "{{ value_json.hardware_evidence.equipment_type | tojson }}"
+            },
+        );
         sensor(
             &mut add,
             "rssi",
@@ -264,7 +300,27 @@ impl Bridge {
         }
         binary("leaf", "Leaf", "", fields! {"icon" => "mdi:leaf"});
         binary("occupancy", "Occupancy", "occupancy", Fields::new());
-        binary("external_power", "External power", "plug", fields! {"entity_category" => "diagnostic"});
+        for (key, name, class) in [
+            ("external_power", "External supply detected", "power"),
+            ("usb_power", "USB supply detected", "power"),
+            ("backplate_attached", "Backplate attached", "connectivity"),
+            ("hvac_wiring_detected", "HVAC wiring detected", "connectivity"),
+        ] {
+            binary(
+                key,
+                name,
+                class,
+                fields! {
+                    "entity_category" => "diagnostic", "availability_topic" => Value::Null,
+                    "availability_mode" => "all", "availability" => serde_json::json!([
+                        {"topic":format!("{}/availability",self.mqtt.base)},
+                        {"topic":st.clone(),"value_template":format!("{{{{ 'online' if value_json.{key} is not none else 'offline' }}}}")}
+                    ]),
+                    "json_attributes_topic" => st.clone(),
+                    "json_attributes_template" => format!("{{{{ value_json.hardware_evidence.{key} | tojson }}}}")
+                },
+            );
+        }
         binary("preconditioning_active", "Early-On active", "", fields! {"icon" => "mdi:clock-fast"});
         binary("sunlight_correction_active", "Sunblock active", "", fields! {"icon" => "mdi:weather-sunny"});
         binary("hvac_safety_shutoff_active", "Safety shutoff", "problem", fields! {"entity_category" => "diagnostic"});

@@ -91,12 +91,11 @@ impl Panel {
             "glance_line_artwork": true,
             "direct_primary_controls": true,
             "photo_foreground_outline": true,
+            "hardware_evidence": {"schema":1,"state_topic":"state","independent_attachment":true,
+                "native_wiring":true,"usb_supply":true,"input_voltage":true},
             "privacy_report": crate::system::privacy::capability(),
             "ble_beacons": crate::beacons::capability(),
             "configuration_chime": self.enabled().then(|| json!({"schema":1,"command":"configuration_applied"})),
-            "device_use": self.enabled().then(|| json!({"schema":1,"field":"device_use",
-                "request_field":"device_use_request_id","state_topic":"ui/device_use",
-                "values":["unassigned","controller","thermostat"],"persistent":true,"controller_display":true})),
             "greeting": self.enabled().then(|| json!({"schema":1,"command":"greeting","max_text_chars":80,
                 "max_ttl_ms":10000,"duration_ms":4000})),
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
@@ -151,14 +150,14 @@ impl Bridge {
         }
         self.publish(&format!("{}/ui/protocol", self.mqtt.base), true, ui::PROTOCOL.to_string().as_bytes());
         self.publish(&format!("{}/ui/theme", self.mqtt.base), true, b"");
+        // Remove the retired exclusive display-role acknowledgement. Older
+        // retained set/ui role fields remain harmless compatibility input.
+        self.publish(&format!("{}/ui/device_use", self.mqtt.base), true, b"");
         self.publish(
             &format!("{}/ui/visual_pack", self.mqtt.base),
             true,
             self.panel.ui.visual_pack_status().to_string().as_bytes(),
         );
-        if let Some(status) = self.panel.ui.device_use_status() {
-            ui::Sender::device_use_changed(self, &status);
-        }
         self.publish(
             &format!("{}/ui/capabilities", self.mqtt.base),
             true,
@@ -168,10 +167,6 @@ impl Bridge {
 }
 
 impl ui::Sender for Bridge {
-    fn device_use_changed(&self, status: &Value) {
-        self.publish(&format!("{}/ui/device_use", self.mqtt.base), true, status.to_string().as_bytes());
-    }
-
     fn screen_woke(&self) {
         Bridge::screen_woke(self);
     }

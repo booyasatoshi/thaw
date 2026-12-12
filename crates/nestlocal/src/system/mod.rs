@@ -4,6 +4,7 @@ pub(crate) mod arp;
 pub(crate) mod clock;
 pub(crate) mod durable;
 pub(crate) mod entropy;
+pub(crate) mod hardware;
 pub(crate) mod logger;
 pub(crate) mod network;
 pub(crate) mod power;

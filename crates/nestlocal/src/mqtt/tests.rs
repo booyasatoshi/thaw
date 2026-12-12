@@ -444,6 +444,7 @@ fn the_state_shows_the_battery_percentage_and_outside_power() {
     };
     assert_eq!(shown(&b, &Fields::new()), (Value::Null, Value::Null), "nothing reported or read");
     let dev = obj(json!({"battery_level": 3.7}));
+    b.power.set_battery(crate::system::power::Battery { level: Some(50), last_estimate: true, ..Default::default() });
     b.power.set(Some(true));
     assert_eq!(shown(&b, &dev), (json!(50), json!(true)));
     b.power.set(Some(false));
@@ -455,7 +456,34 @@ fn the_state_shows_the_battery_percentage_and_outside_power() {
     assert_eq!((&battery["device_class"], &battery["unit_of_measurement"]), (&json!("battery"), &json!("%")));
     let plug: Value =
         serde_json::from_str(&configs["homeassistant/binary_sensor/nestlocal_s/external_power/config"]).unwrap();
-    assert_eq!(plug["device_class"], json!("plug"));
+    assert_eq!(plug["device_class"], json!("power"));
+    assert_eq!(plug["availability_mode"], json!("all"));
+}
+
+#[test]
+fn hardware_diagnostics_preserve_ids_and_distinguish_unreported_physical_facts() {
+    let b = test_bridge();
+    let dev = fields! {"mac_address" => "001122334455", "heater_source" => "gas"};
+    let shown = b.shown(&dev, &fields! {"can_heat" => true});
+    assert_eq!(shown["mac_address"], "001122334455");
+    assert_eq!(shown["equipment_type"], "gas heating");
+    assert_eq!(shown["backplate_attached"], Value::Null);
+    assert_eq!(shown["hvac_wiring_detected"], Value::Null, "configured heat does not establish wiring");
+    assert_eq!(shown["usb_power"], Value::Null);
+    assert!(shown["hardware_evidence"]["equipment_type"]["reason"].as_str().unwrap().contains("does not prove"));
+    b.announce(&dev, &Fields::new());
+    let configs = b.mqtt.announced.lock().unwrap().clone().unwrap();
+    let voltage: Value =
+        serde_json::from_str(&configs["homeassistant/sensor/nestlocal_s/backplate_input_voltage/config"]).unwrap();
+    assert_eq!(voltage["unique_id"], "nestlocal_s_backplate_input_voltage");
+    assert_eq!(voltage["state_topic"], "nestlocal/S/power");
+    let battery: Value =
+        serde_json::from_str(&configs["homeassistant/sensor/nestlocal_s/battery_level/config"]).unwrap();
+    assert_eq!(battery["suggested_display_precision"], 3);
+    let wiring: Value =
+        serde_json::from_str(&configs["homeassistant/binary_sensor/nestlocal_s/hvac_wiring_detected/config"]).unwrap();
+    assert_eq!(wiring["availability_mode"], "all", "null must not become OFF");
+    assert!(wiring.get("availability_topic").is_none());
 }
 
 #[test]

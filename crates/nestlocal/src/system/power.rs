@@ -1,7 +1,6 @@
-//! The unit's power: whether it has outside power, from its backplate or
-//! USB, or runs on its battery alone, read where Nest's shutdown daemon
-//! (nlshutdownd) reads it (device::Power). Prefer hardware capacity/status
-//! when available; otherwise expose a settled voltage estimate.
+//! Independent attachment and USB power observations. Physical attachment
+//! alone never proves a backplate power supply. Prefer hardware battery
+//! capacity/status when available; otherwise expose a settled voltage estimate.
 
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -125,9 +124,12 @@ type Watcher = Box<dyn Fn() + Send + Sync>;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Reading {
     pub external: Option<bool>,
+    /// Physical base attachment, independent of electrical supply.
     pub backplate: Option<bool>,
     pub usb: Option<bool>,
     pub usb_connections: u64,
+    pub battery_voltage_mv: Option<u16>,
+    pub hardware_revision: u64,
     pub battery: Battery,
 }
 
@@ -299,11 +301,13 @@ impl Samples {
         let usb = self.usb.sample(usb);
         let connected = self.reading.usb == Some(false) && usb == Some(true);
         self.reading = Reading {
-            external: outside(&[backplate, usb]),
+            external: outside(&[backplate.filter(|attached| !attached), usb]),
             backplate,
             usb,
             usb_connections: self.reading.usb_connections.saturating_add(u64::from(connected)),
             battery: self.reading.battery,
+            battery_voltage_mv: self.reading.battery_voltage_mv,
+            hardware_revision: self.reading.hardware_revision,
         };
         self.reading
     }
@@ -382,13 +386,17 @@ pub fn watch(watch: Arc<Watch>) {
             let hardware = battery.as_ref().map(BatterySupply::read).unwrap_or_default();
             let after = [read(power.backplate), read(power.usb)];
             let mut reading = samples.sample(after[0], after[1]);
+            super::hardware::attachment(reading.backplate);
+            reading.external = outside(&[super::hardware::backplate_supply(reading.backplate), reading.usb]);
+            reading.battery_voltage_mv = hardware.voltage.map(|volts| (volts * 1000.0).round() as u16);
+            reading.hardware_revision = super::hardware::revision();
             // Any raw external/unknown sample blocks voltage estimation at
             // once, even before debouncing notices a connection. Rechecking
             // after the ADC read also rejects a connection during that read.
-            let on_battery =
-                outside(&before) == Some(false) && outside(&after) == Some(false) && reading.external == Some(false);
-            let external =
-                outside(&before) == Some(true) && outside(&after) == Some(true) && reading.external == Some(true);
+            let on_battery = outside(&[super::hardware::backplate_supply(before[0]), before[1]]) == Some(false)
+                && outside(&[super::hardware::backplate_supply(after[0]), after[1]]) == Some(false)
+                && reading.external == Some(false);
+            let external = before[1] == Some(true) && after[1] == Some(true) && reading.external == Some(true);
             let now = elapsed_time();
             reading.battery = estimate.sample(on_battery, external, hardware, now);
             if let Some(saved) = estimate.settled {
@@ -586,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn usb_changes_are_reported_even_while_the_backplate_supplies_power() {
+    fn usb_changes_are_reported_independently_of_backplate_attachment() {
         let watch = Watch::default();
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = calls.clone();
@@ -601,6 +609,18 @@ mod tests {
         assert_eq!(watch.reading().usb, Some(true));
         assert_eq!(watch.reading().usb_connections, 1);
         assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn attachment_never_claims_external_power_or_a_cable_connection() {
+        let mut samples = Samples::default();
+        samples.sample(Some(true), Some(false));
+        let attached = samples.sample(Some(true), Some(false));
+        assert_eq!(attached.backplate, Some(true));
+        assert_eq!(attached.usb, Some(false));
+        assert_eq!(attached.external, None, "attachment supplies no electrical evidence");
+        samples.sample(Some(false), Some(false));
+        assert_eq!(samples.sample(Some(false), Some(false)).external, Some(false));
     }
 
     #[test]

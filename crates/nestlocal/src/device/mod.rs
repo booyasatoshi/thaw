@@ -52,10 +52,10 @@ pub struct Radio {
     pub tx_power_mode: u16,
 }
 
-/// Where the unit says it has outside power, as Nest's shutdown daemon
-/// (nlshutdownd) reads it: sysfs files holding 1/0 or on/off.
+/// Independent physical attachment and USB supply reports: sysfs logical values.
 pub struct Power {
-    /// The backplate's detect line, active low, read as its GPIO's value.
+    /// Physical attachment. Sysfs already applies the GPIO active_low attribute;
+    /// this does not establish equipment wiring or power.
     pub backplate: &'static str,
     /// Power on the USB port.
     pub usb: &'static str,
