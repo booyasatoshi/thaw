@@ -125,6 +125,7 @@ type Watcher = Box<dyn Fn() + Send + Sync>;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Reading {
     pub external: Option<bool>,
+    pub backplate: Option<bool>,
     pub usb: Option<bool>,
     pub usb_connections: u64,
     pub battery: Battery,
@@ -299,6 +300,7 @@ impl Samples {
         let connected = self.reading.usb == Some(false) && usb == Some(true);
         self.reading = Reading {
             external: outside(&[backplate, usb]),
+            backplate,
             usb,
             usb_connections: self.reading.usb_connections.saturating_add(u64::from(connected)),
             battery: self.reading.battery,
@@ -542,7 +544,13 @@ mod tests {
         assert_eq!(samples.sample(Some(false), Some(true)), Reading::default());
         assert_eq!(
             samples.sample(Some(false), Some(true)),
-            Reading { external: Some(true), usb: Some(true), usb_connections: 0, ..Reading::default() }
+            Reading {
+                external: Some(true),
+                backplate: Some(false),
+                usb: Some(true),
+                usb_connections: 0,
+                ..Reading::default()
+            }
         );
         assert_eq!(samples.sample(Some(false), None).usb, None);
         assert_eq!(samples.sample(Some(false), Some(true)).usb, None);

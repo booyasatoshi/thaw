@@ -117,11 +117,13 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
         let path = PathBuf::from("/media/log/nlclient");
         let mut position = None;
         let mut detached = false;
+        let mut legacy_detached = false;
         let mut alert_seen = false;
         loop {
             tokio::time::sleep(Duration::from_millis(300)).await;
             telemetry.update();
-            ui.set_detached_base(detached && ui.has_active_cards() && ui.has_presence());
+            ui.set_detached_base(detached);
+            ui.set_legacy_detached_base(legacy_detached);
             let Ok(metadata) = std::fs::metadata(&path) else { continue };
             let initial = position.is_none();
             let (inode, at) = match position {
@@ -150,16 +152,17 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
             position = Some((inode, offset + last as u64 + 1));
             let text = String::from_utf8_lossy(&bytes[..=last]);
             for line in text.lines().skip(usize::from(offset != at || (initial && offset != 0))) {
-                let panel = ui.has_active_cards() && ui.has_presence();
                 if !alert_seen && line.trim_end().ends_with("backplate: backplate not connected") {
-                    detached = true;
-                    ui.set_detached_base(panel);
+                    legacy_detached = true;
+                    ui.set_legacy_detached_base(true);
                 }
                 if line.contains("alert manager: showing alert:") {
                     alert_seen = true;
                     detached = detached_base_alert(line);
-                    ui.set_detached_base(panel && detached);
-                    if !initial && (!panel || !detached) {
+                    legacy_detached = detached;
+                    ui.set_legacy_detached_base(legacy_detached);
+                    ui.set_detached_base(detached);
+                    if !initial && (!detached || !ui.off_base_suppressed()) {
                         ui::nest_alert();
                     }
                 }
@@ -268,6 +271,15 @@ fn sensed(line: &str) -> Option<Sensor> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_exact_attach_warning_is_eligible_for_suppression() {
+        assert!(detached_base_alert("alert manager: showing alert: Please attach the display to its base"));
+        assert!(detached_base_alert("alert manager: showing alert: backplateconnectionsalert.pleaseattach.aw"));
+        for alert in ["BackplateConnectionsAlert", "Low battery", "Wiring fault", "backplate not connected"] {
+            assert!(!detached_base_alert(&format!("alert manager: showing alert: {alert}")));
+        }
+    }
 
     #[test]
     fn only_live_motion_and_approach_messages_wake_the_panel() {

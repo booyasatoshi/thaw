@@ -45,6 +45,10 @@ fn artwork_key(artwork: Option<&str>) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Cards {
     #[serde(default)]
+    pub device_use: Option<super::device_use::DeviceUse>,
+    #[serde(default)]
+    pub device_use_request_id: Option<String>,
+    #[serde(default)]
     pub thermostat_picture: Option<String>,
     #[serde(skip)]
     pub thermostat_art: Pic,
