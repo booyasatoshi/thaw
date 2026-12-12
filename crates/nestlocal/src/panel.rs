@@ -55,6 +55,7 @@ impl Panel {
         Some(match name {
             "ui" => self.ui.configure(payload),
             "alert" => self.ui.set_alert(payload),
+            "greeting" => self.ui.set_greeting(payload),
             "alarm_result" => self.ui.set_alarm_result(payload),
             "glance_try" => self.ui.try_glance(payload),
             "focus" => self.ui.focus_order(payload),
@@ -93,6 +94,8 @@ impl Panel {
             "privacy_report": crate::system::privacy::capability(),
             "ble_beacons": crate::beacons::capability(),
             "configuration_chime": self.enabled().then(|| json!({"schema":1,"command":"configuration_applied"})),
+            "greeting": self.enabled().then(|| json!({"schema":1,"command":"greeting","max_text_chars":80,
+                "max_ttl_ms":10000,"duration_ms":4000})),
             "visual_pack_limits": {"max_bytes":1048576,"chunk_bytes":16384,"max_installed":4,"session_seconds":300},
         })
     }
@@ -102,7 +105,14 @@ impl Panel {
 pub fn transient_command(name: &str) -> bool {
     matches!(
         name,
-        "alert" | "alarm_result" | "focus" | "glance_try" | "screen_wake" | "visual_pack" | "configuration_applied"
+        "alert"
+            | "greeting"
+            | "alarm_result"
+            | "focus"
+            | "glance_try"
+            | "screen_wake"
+            | "visual_pack"
+            | "configuration_applied"
     )
 }
 
@@ -346,7 +356,7 @@ mod tests {
 
     #[test]
     fn transient_commands_exclude_saved_configuration_and_artwork() {
-        for name in ["alert", "alarm_result", "focus", "glance_try", "screen_wake"] {
+        for name in ["alert", "greeting", "alarm_result", "focus", "glance_try", "screen_wake"] {
             assert!(transient_command(name));
         }
         for name in ["ui", "ui_theme", "art/media_player.tv", "update", "paired_sensor"] {

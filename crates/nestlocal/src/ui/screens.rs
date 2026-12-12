@@ -263,6 +263,11 @@ fn pill_words_at(
 /// Draws `screen`; `sweep`, where it has a value on its ring, is how far the
 /// ring shows (0..1): the value itself, or on its way there.
 pub fn draw(fonts: &Fonts, screen: &Screen, sweep: Option<f32>) -> Canvas {
+    if let Screen::Alert { alert } = screen {
+        if alert.greeting {
+            return super::visual_pack::with_native_fallback(|| greeting_screen(fonts, &alert.title));
+        }
+    }
     super::visual_pack::render(fonts, screen, || {
         if let Screen::Glance { at } = screen {
             if at.glance.dim {
@@ -1664,6 +1669,16 @@ fn wrap(font: &ab_glyph::FontArc, size: f32, text: &str, width: f32, lines: usiz
 /// A notification: with a picture (a camera's), the picture and its title
 /// over it; else its icon, title and message on black. Press to answer it,
 /// hold to put it away.
+fn greeting_screen(fonts: &Fonts, text: &str) -> Canvas {
+    let mut p = paint::face(BLACK);
+    let lines = wrap(fonts.medium(), 32.0, text, 340.0, 4);
+    let first = HALF + 12.0 - (lines.len().saturating_sub(1) as f32 * 42.0 / 2.0);
+    for (index, text) in lines.iter().enumerate() {
+        paint::text(&mut p, fonts.medium(), 32.0, HALF, first + index as f32 * 42.0, text, 0.0, WHITE);
+    }
+    p
+}
+
 fn alert_screen(fonts: &Fonts, alert: &Alert) -> Canvas {
     let mut p = paint::face(BLACK);
     let hint = tr!("alert.hold_to_dismiss");

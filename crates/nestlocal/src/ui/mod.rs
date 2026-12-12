@@ -24,6 +24,7 @@ mod device;
 #[cfg(test)]
 mod film;
 mod focus;
+mod greeting;
 mod icons;
 mod illustrations;
 mod machine;
@@ -157,6 +158,7 @@ pub struct Ui {
     configuration_chime: std::sync::atomic::AtomicBool,
     /// Home Assistant's latest notification (<base>/set/alert), counted.
     alert: Mutex<(u64, Option<Alert>)>,
+    greetings: Mutex<greeting::Inbox>,
     /// Its latest answer to an alarm command (<base>/set/alarm_result), counted.
     alarm_result: Mutex<(u64, Option<AlarmResult>)>,
     /// A glance to try for a while (<base>/set/glance_try), counted; None
@@ -307,6 +309,14 @@ impl Ui {
         let mut held = self.alert.lock().unwrap();
         *held = (held.0 + 1, Some(alert));
         Ok(())
+    }
+
+    pub fn set_greeting(&self, payload: &[u8]) -> Result<(), String> {
+        let wall = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|duration| u64::try_from(duration.as_millis()).ok());
+        self.greetings.lock().unwrap().receive(payload, Instant::now(), wall)
     }
 
     /// Takes Home Assistant's answer to an alarm command
@@ -970,6 +980,7 @@ impl Runtime {
             };
             let mut events = self.input.wait(Duration::from_millis(wait));
             let now = Instant::now();
+            let greeting = self.ui.greetings.lock().unwrap().take(now);
             if self.ui.configuration_chime.swap(false, std::sync::atomic::Ordering::AcqRel) {
                 self.beeper.chime();
             }
@@ -1082,6 +1093,12 @@ impl Runtime {
             let lit = device::lit();
             let before = self.machine.mode.clone();
             let turned = !events.is_empty();
+            if turned && self.machine.greeting_showing() {
+                self.machine.dismiss_greeting(now, true, &mut effects);
+                self.pressed.cancel();
+                self.unlight_press();
+                events.clear();
+            }
             // The ring itself, not the button: a count gives way only to the hand.
             let rotated = events.iter().any(|e| e.kind == device::EV_REL);
             if turned && self.machine.mode == Mode::Native {
@@ -1274,6 +1291,21 @@ impl Runtime {
                 }
             }
             self.machine.cards_settled = !self.moving();
+            if let Some(greeting) = greeting {
+                if !turned
+                    && !self.pressed.pressed()
+                    && !self.moving()
+                    && !self.update_visible
+                    && self.nlclient
+                    && !self.elsewhere
+                    && !device::owned_elsewhere()
+                    && !device::doom_playing()
+                    && NEST_ALERTS.load(std::sync::atomic::Ordering::Relaxed) == self.nest_alerts
+                    && nlstate::read().is_none_or(|report| report.shows() == Shows::Dial)
+                {
+                    self.machine.show_greeting(greeting, now, lit, &mut effects);
+                }
+            }
             let display = &mut self.display;
             self.machine.tick(now, lit, &mut || home_dial(display), &mut effects);
             let off = self.machine.backlight_off();
@@ -2715,7 +2747,7 @@ impl Runtime {
                     self.beeper.chime();
                 }
             }
-            Effect::KeepAwake => self.sender.keep_awake(30),
+            Effect::KeepAwake => self.sender.keep_awake(if self.machine.greeting_showing() { 4 } else { 30 }),
             Effect::NestDial(on) => {
                 let path = crate::system::state::NEST_DIAL.path();
                 let kept = if on { std::fs::write(path, b"1") } else { std::fs::remove_file(path) };
