@@ -609,7 +609,7 @@ impl<'a> Context<'a> {
 fn number(value: Option<f64>) -> String {
     value
         .filter(|v| v.is_finite())
-        .map(|v| if v.fract().abs() < 0.001 { format!("{v:.0}") } else { format!("{v:.1}") })
+        .map(|v| super::screens::rounded_number(v, usize::from(v.fract().abs() >= 0.001)))
         .unwrap_or_default()
 }
 
@@ -933,4 +933,17 @@ pub fn render(fonts: &Fonts, screen: &Screen<'_>, native: impl FnOnce() -> Canva
         }
     }
     Some(canvas)
+}
+
+#[cfg(test)]
+mod number_tests {
+    #[test]
+    fn negative_zero_api1_bindings_follow_their_display_precision() {
+        assert_eq!(super::number(Some(-0.0)), "0");
+        assert_eq!(super::number(Some(-0.0001)), "0");
+        assert_eq!(super::number(Some(-0.04)), "0.0");
+        assert_eq!(super::number(Some(-0.06)), "-0.1");
+        assert_eq!(super::number(Some(-1.0)), "-1");
+        assert_eq!(super::number(None), "");
+    }
 }

@@ -80,6 +80,12 @@ pub fn own(yes: bool) {
     }
 }
 
+/// A framebuffer read while our lease remains active cannot establish that
+/// nlclient has returned to an unobscured dial after a protected native alert.
+pub fn owns_display() -> bool {
+    std::fs::read_to_string(OWNER).ok().and_then(|text| process_marker(&text)) == Some(std::process::id())
+}
+
 /// Whether the display is another process's: the owner file names a live
 /// process that isn't this one, and has no heartbeat, which only the UI
 /// writes (Doom's launcher, which may outlive a restart of nestlocal). A

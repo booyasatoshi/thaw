@@ -145,6 +145,7 @@ pub struct Ui {
     /// Only a specifically identified standalone-base notice may yield.
     /// Native safety alerts and explicit Settings retain priority.
     detached_base: std::sync::atomic::AtomicBool,
+    native_alert_protected: std::sync::atomic::AtomicBool,
     /// Home Assistant's cards and a count of their changes.
     cards: Mutex<(u64, Cards)>,
     configured: std::sync::atomic::AtomicBool,
@@ -208,6 +209,14 @@ impl Ui {
 
     pub fn detached_base(&self) -> bool {
         self.detached_base.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn set_native_alert_protected(&self, protected: bool) {
+        self.native_alert_protected.store(protected, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn native_alert_protected(&self) -> bool {
+        self.native_alert_protected.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Takes a media player's album art (<base>/set/art/<entity id>): a
@@ -945,6 +954,11 @@ impl Runtime {
         self.nlclient = !crate::pids("nlclient").is_empty();
         self.elsewhere = device::owned_elsewhere();
         let mut effects = Vec::new();
+        self.machine.set_rests(device::rests(), &mut effects);
+        self.machine.set_standalone_display(
+            standalone_display(self.sender.power().backplate, crate::system::hardware::physical_wires()),
+            &mut effects,
+        );
         self.machine.set_active(
             self.nlclient && !self.elsewhere && !device::doom_playing(),
             Instant::now(),
@@ -1198,9 +1212,17 @@ impl Runtime {
                 self.nest_alerts = nest_alerts;
                 self.machine.nest_alert(now, &mut effects);
             }
+            self.machine.set_standalone_display(
+                standalone_display(self.sender.power().backplate, crate::system::hardware::physical_wires()),
+                &mut effects,
+            );
+            self.machine.set_native_alert_protected(self.ui.native_alert_protected(), now, &mut effects);
             let native_settings = self.native_settings
                 || nlstate::read().is_some_and(|report| matches!(report.shows(), Shows::Settings | Shows::Menu));
-            self.machine.set_detached_base(self.ui.detached_base() && !native_settings, &mut effects);
+            self.machine.set_detached_base(
+                self.ui.detached_base() && !native_settings && !self.ui.native_alert_protected(),
+                &mut effects,
+            );
             self.machine.reclaim_base_warning(&mut effects);
             let seen = (
                 SEEN_FAR.load(std::sync::atomic::Ordering::Relaxed),
@@ -1310,6 +1332,9 @@ impl Runtime {
             }
             let display = &mut self.display;
             self.machine.tick(now, lit, &mut || home_dial(display), &mut effects);
+            if before == Mode::Native && self.machine.mode != Mode::Native {
+                self.ui.set_native_alert_protected(false);
+            }
             let off = self.machine.backlight_off();
             if off != self.backlight_off {
                 // Kept dark for someone across the room: off, not black.
@@ -2662,31 +2687,27 @@ impl Runtime {
     fn apply(&mut self, effect: Effect) {
         match effect {
             Effect::Own(true) => {
-                // nlclient's page. Just woken, its page is dark until
-                // nlclient draws its dial, and after its menu's Back it is
-                // the menu closing: wait for the dial (as the display lights,
-                // or the menu goes), else use the dial as it last showed.
-                let mut page = self.update_saved.take().unwrap_or_else(|| self.display.save());
-                let waiting = Instant::now();
-                while !dial_page(&page)
-                    && (blank(&page) || dial_coming())
-                    && waiting.elapsed() < Duration::from_millis(1200)
-                {
-                    std::thread::sleep(Duration::from_millis(40));
-                    page = self.display.save();
-                }
+                // Claim before reading or preparing frames. Native presentations
+                // must not remain visible while a Thaw passive view is prepared.
+                device::own(true);
+                let page = self.update_saved.take().unwrap_or_else(|| self.display.save());
                 self.saved = Some(match &self.dial {
                     Some(last) if !dial_page(&page) => last.clone(),
                     _ => page,
                 });
-                device::own(true);
                 self.display.begin();
-                // The thermostat as a card, and zoomed out, before the first
-                // frame needs it: our own, or nlclient's as it showed.
+                // Never leave a captured warning on screen while a slow native
+                // or thermostat frame is being reconstructed.
+                let black = vec![0; (paint::side() * paint::side() * 4) as usize];
+                self.display.show(&black);
                 self.home = None;
                 self.home_from = None;
                 self.shrunk.remove(&0);
-                self.prepare_home();
+                // Passive Home needs no thermostat thumbnail. Build it only
+                // when a visible card needs it, so startup takes the lease fast.
+                if self.machine.position().is_some() {
+                    self.prepare_home();
+                }
             }
             Effect::Own(false) => {
                 self.shrunk.remove(&0);
@@ -2694,9 +2715,10 @@ impl Runtime {
                 // turned, or fade to it when left alone; opened, it is already
                 // there. Then nlclient's frame back before nlclient may
                 // present again.
-                if let Some(saved) = self.saved.clone() {
+                if self.machine.mode == Mode::Native {
+                    self.display.yield_native();
+                } else if let Some(saved) = self.saved.clone() {
                     match (self.transition, self.view) {
-                        _ if self.machine.mode == Mode::Native => {}
                         (kind, _) if kind != Transition::Cut => self.transit(&saved, kind),
                         (_, Some(_)) => self.settle(),
                         _ => {}
@@ -4289,6 +4311,12 @@ fn focus_at(machine: &Machine) -> screens::FocusAt<'_> {
     }
 }
 
+/// Physical standalone evidence affects Thaw's passive display only. It does
+/// not classify a native alert or authorize reclaiming a genuine fault.
+fn standalone_display(attached: Option<bool>, wires: Option<bool>) -> bool {
+    attached == Some(false) || attached == Some(true) && wires == Some(false)
+}
+
 /// What Home Assistant last said of an alarm command, while it shows.
 fn alarm_note(machine: &Machine) -> Option<&str> {
     machine.alarm_note.as_ref().map(|(note, _)| note.as_str())
@@ -4306,13 +4334,14 @@ fn mode_state(mode: &Mode) {
     let _ = crate::nlclient::settings_ui::publish("ui.mode", name.as_bytes());
 }
 
-/// Whether nlclient shows its home dial: as nlclient tells it, or (a screen
-/// patch from before it told) as its pixels look.
+/// A native home dial must have verified dial pixels as well as any available
+/// native page report. An underlying thermostat layer can have an alert over it.
 fn home_dial(display: &mut device::Display) -> bool {
-    match nlstate::read() {
-        Some(report) => report.shows() == Shows::Dial,
-        None => dial(&display.save()),
-    }
+    !device::owns_display() && unobscured_home_dial(nlstate::read().as_ref(), &display.save())
+}
+
+fn unobscured_home_dial(report: Option<&nlstate::Report>, page: &[u8]) -> bool {
+    report.is_none_or(|report| report.shows() == Shows::Dial) && dial(page)
 }
 
 /// Whether a frame of nlclient's is its home dial, drawn: nlclient says it
@@ -4406,12 +4435,6 @@ fn dial_page(page: &[u8]) -> bool {
     dial(page) && nlstate::read().is_none_or(|report| report.shows() == Shows::Dial)
 }
 
-/// Whether nlclient is on its way to its dial (as it tells it): its frame
-/// may still be the menu closing.
-fn dial_coming() -> bool {
-    nlstate::read().is_some_and(|report| report.shows() == Shows::Dial)
-}
-
 /// Whether nlclient shows its menu: as it tells it, or by its pixels with
 /// Back chosen (the only menu the pixels know).
 fn menu_shows(display: &mut device::Display) -> bool {
@@ -4499,12 +4522,6 @@ fn settings_chosen(page: &[u8]) -> bool {
         }
     }
     white > 250
-}
-
-/// Whether a frame is (nearly) all black: nlclient's page, the display
-/// just woken, before nlclient draws.
-fn blank(page: &[u8]) -> bool {
-    page.as_chunks::<4>().0.iter().step_by(97).filter(|px| px[..3].iter().any(|&c| c > 24)).count() < 20
 }
 
 /// Whether a frame shows nlclient's home dial: its ring lit around the edge.
@@ -5836,5 +5853,108 @@ mod shots {
         let [r, g, b] = paint::HEAT;
         zoom::focus(&mut lit, 1.0, zoom::zoomed(), Some([b, g, r]));
         save(&paint::Canvas::from_frame(lit), &format!("{out}/z2-zoomed-on.png"));
+    }
+}
+
+#[cfg(test)]
+mod passive_ownership_tests {
+    use super::*;
+
+    fn replay_machine(attached: Option<bool>, wires: Option<bool>) -> (Machine, Instant, Vec<Effect>) {
+        let now = Instant::now();
+        let ui = Ui::default();
+        // No recognized alert event exists: the deployed failure must not be
+        // hidden by manually setting the notice flag before testing wake.
+        assert!(!ui.detached_base() && !ui.native_alert_protected());
+        let mut machine = Machine::new(now);
+        machine.nest_dial = true;
+        machine.set_nest(Nest::from_state(&crate::fields! {
+            "mode"=>"heat", "can_heat"=>true, "target"=>20.0,
+            "current_temperature"=>19.0, "temperature_scale"=>"C"
+        }));
+        let mut effects = Vec::new();
+        machine.set_cards(
+            Cards::parse(
+                br#"{
+            "wake":"chooser","far":"glance","near":"wake","card_idle":20,
+            "glance":{"layout":"weather"},
+            "cards":[{"id":"weather","kind":"face","name":"Weather","glance":{"layout":"weather"}}]
+        }"#,
+            )
+            .unwrap(),
+            &mut effects,
+        );
+        machine.set_rests(true, &mut effects);
+        machine.set_standalone_display(standalone_display(attached, wires), &mut effects);
+        machine.set_native_alert_protected(ui.native_alert_protected(), now, &mut effects);
+        machine.set_detached_base(ui.detached_base(), &mut effects);
+        machine.set_active(true, now, &mut effects);
+        (machine, now, effects)
+    }
+
+    #[test]
+    fn missing_notice_motion_near_timeout_and_sleep_keep_the_passive_lease() {
+        for (attached, wires) in [(Some(false), None), (Some(true), Some(false)), (Some(true), Some(true))] {
+            let (mut machine, now, mut effects) = replay_machine(attached, wires);
+            assert_eq!(machine.mode, Mode::Home);
+            assert!(machine.owns());
+            assert!(effects.contains(&Effect::Own(true)));
+            effects.clear();
+            machine.sensed(Sensor::Motion, now, false, &mut effects);
+            assert_eq!(machine.mode, Mode::Glance);
+            machine.sensed(Sensor::Near, now + Duration::from_secs(1), true, &mut effects);
+            assert!(matches!(machine.mode, Mode::Chooser(_)), "saved chooser wake is preserved");
+            machine.tick(now + Duration::from_secs(22), true, &mut || false, &mut effects);
+            assert_eq!(machine.mode, Mode::Glance, "timeout returns to Thaw Glance, never native");
+            machine.tick(now + Duration::from_secs(25), false, &mut || false, &mut effects);
+            assert_eq!(machine.mode, Mode::Home);
+            assert!(machine.owns() && machine.resting());
+            machine.tick(now + Duration::from_secs(40), true, &mut || false, &mut effects);
+            assert_eq!(machine.mode, Mode::Glance);
+            assert!(!effects.contains(&Effect::Own(false)), "no saved native warning can be restored");
+            assert!(!effects.iter().any(|e| matches!(e, Effect::Send(_) | Effect::NestDial(_))));
+            assert!(machine.nest_dial, "the stored preference is unchanged");
+        }
+    }
+
+    #[test]
+    fn hardware_standalone_policy_does_not_reclaim_a_native_fault_or_settings() {
+        let (mut machine, now, _) = replay_machine(Some(false), None);
+        let mut effects = Vec::new();
+        machine.set_native_alert_protected(true, now, &mut effects);
+        assert_eq!(machine.mode, Mode::Native);
+        assert!(effects.contains(&Effect::Own(false)));
+        assert!(!effects.contains(&Effect::WakeDisplay), "initial observation yields quietly");
+        effects.clear();
+        machine.set_detached_base(true, &mut effects);
+        machine.reclaim_base_warning(&mut effects);
+        machine.sensed(Sensor::Motion, now, true, &mut effects);
+        machine.sensed(Sensor::Near, now, true, &mut effects);
+        machine.tick(now + Duration::from_secs(30), false, &mut || false, &mut effects);
+        machine.tick(now + Duration::from_secs(31), true, &mut || false, &mut effects);
+        assert_eq!(machine.mode, Mode::Native, "a real fault survives dark/wake and presence");
+        assert!(!effects.contains(&Effect::Own(true)));
+        machine.tick(now + Duration::from_secs(32), true, &mut || true, &mut effects);
+        assert_eq!(machine.mode, Mode::Home, "a verified unobscured dial ends the native fault");
+        assert!(machine.owns());
+        machine.nest_alert(now + Duration::from_secs(33), &mut effects);
+        machine.set_native_alert_protected(false, now + Duration::from_secs(33), &mut effects);
+        machine.settings_open = true;
+        machine.set_detached_base(true, &mut effects);
+        machine.reclaim_base_warning(&mut effects);
+        machine.sensed(Sensor::Motion, now + Duration::from_secs(34), true, &mut effects);
+        assert_eq!(machine.mode, Mode::Native, "explicit native Settings retain priority");
+    }
+
+    #[test]
+    fn underlying_native_dial_report_cannot_clear_a_warning_overlay() {
+        let report = nlstate::Report::parse("657 14\ncurrent screen\tlogo\ncurrent view\tthermostatview\nactive layer via SelectState (nlTempScreen)\ttemperaturesliderlayer\n").unwrap();
+        assert_eq!(report.shows(), Shows::Dial);
+        let warning_or_blank = vec![0; 480 * 480 * 4];
+        assert!(!unobscured_home_dial(Some(&report), &warning_or_blank));
+        assert!(!standalone_display(None, Some(false)), "unknown attachment cannot establish an empty attached base");
+        assert!(standalone_display(Some(false), None));
+        assert!(standalone_display(Some(true), Some(false)));
+        assert!(!standalone_display(Some(true), Some(true)));
     }
 }

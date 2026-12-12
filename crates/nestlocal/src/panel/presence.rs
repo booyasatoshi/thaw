@@ -4,7 +4,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::ui::{self, Sensor};
 
@@ -110,19 +110,40 @@ impl Telemetry {
     }
 }
 
-/// Follow new diagnostic lines. A bounded initial tail restores only the last
-/// alert's detached status; historical detections must not wake the panel.
+/// Follow new diagnostic lines. A bounded initial tail restores the current
+/// native process's last alert policy; historical detections never wake it.
 pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
     tokio::spawn(async move {
         let path = PathBuf::from("/media/log/nlclient");
         let mut position = None;
-        let mut notice = None;
+        let mut policy = AlertPolicy::default();
         let mut yielded = false;
+        let mut protected = false;
+        let mut native_pid = None;
+        let mut pid_checked = Instant::now() - Duration::from_secs(2);
         loop {
             tokio::time::sleep(Duration::from_millis(300)).await;
             telemetry.update();
-            let suppress = suppresses_notice(notice, crate::system::hardware::physical_wires());
+            if pid_checked.elapsed() >= Duration::from_secs(2) {
+                pid_checked = Instant::now();
+                let current = crate::pids("nlclient").into_iter().next().map(|pid| pid as u32);
+                if native_pid != current {
+                    native_pid = current;
+                    policy = AlertPolicy::default();
+                    position = None;
+                    yielded = false;
+                    protected = false;
+                    ui.set_detached_base(false);
+                    ui.set_native_alert_protected(false);
+                }
+            }
+            let suppress = policy.suppressed(crate::system::hardware::physical_wires());
             ui.set_detached_base(suppress);
+            let next_protected = policy.protected(crate::system::hardware::physical_wires());
+            if protected != next_protected {
+                protected = next_protected;
+                ui.set_native_alert_protected(protected);
+            }
             if yielded && !suppress {
                 // A formerly empty base now has wires, or its attachment
                 // changed: restore its equipment-power notice.
@@ -158,16 +179,20 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
             let text = String::from_utf8_lossy(&bytes[..=last]);
             for line in text.lines().skip(usize::from(offset != at || (initial && offset != 0))) {
                 crate::system::hardware::line(line);
-                if line.contains("alert manager: showing alert:") {
-                    notice = standalone_notice(line);
-                    yielded = suppresses_notice(notice, crate::system::hardware::physical_wires());
+                if policy.observe(line, native_pid) {
+                    let wires = crate::system::hardware::physical_wires();
+                    yielded = policy.suppressed(wires);
+                    protected = policy.protected(wires);
                     ui.set_detached_base(yielded);
-                    if !initial && !yielded {
+                    // A real new alert restores protection even if a previous
+                    // protected alert was acknowledged on its verified dial.
+                    ui.set_native_alert_protected(protected);
+                    if !initial && protected {
                         ui::nest_alert();
                     }
                 }
-                // Startup reads only the last alert's detached status. Old
-                // sensor detections and alerts must not wake or take the panel.
+                // Startup restores the current native process's last alert
+                // without replaying a wake. Old sensor detections stay silent.
                 if !initial {
                     if let Some(reading) = reading(line) {
                         let now = chrono::Utc::now().timestamp_millis();
@@ -194,9 +219,42 @@ pub fn start(ui: Arc<ui::Ui>, telemetry: Arc<Telemetry>) {
     });
 }
 
-/// These display notices do not change native equipment checks or relay
-/// interlocks. The shared alert class also contains real wiring and thermal
-/// faults, so neither the class name nor an attached base establishes eligibility.
+/// The last actual alert event is distinct from having observed no event.
+/// Protection is restored at startup without inventing an alert from missing
+/// logs, and is discarded when the reporting native process changes.
+#[derive(Default)]
+struct AlertPolicy {
+    observed: bool,
+    notice: Option<StandaloneNotice>,
+}
+
+impl AlertPolicy {
+    fn observe(&mut self, line: &str, native_pid: Option<u32>) -> bool {
+        if !line.contains("alert manager: showing alert:") || native_pid.is_none() || log_pid(line) != native_pid {
+            return false;
+        }
+        self.observed = true;
+        self.notice = standalone_notice(line);
+        true
+    }
+
+    fn suppressed(&self, wires: Option<bool>) -> bool {
+        self.observed && suppresses_notice(self.notice, wires)
+    }
+
+    fn protected(&self, wires: Option<bool>) -> bool {
+        self.observed && !self.suppressed(wires)
+    }
+}
+
+fn log_pid(line: &str) -> Option<u32> {
+    let (_, name) = line.split_once(" nlclient[")?;
+    let digits = name.split([':', ']']).next()?;
+    digits.parse().ok()
+}
+
+/// These notices never change native equipment checks or relay interlocks.
+/// Their shared native alert class also contains real wiring and thermal faults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StandaloneNotice {
     Attachment,
@@ -290,6 +348,37 @@ fn sensed(line: &str) -> Option<Sensor> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_logs_and_previous_process_alerts_do_not_invent_a_fault_or_a_notice() {
+        let mut policy = AlertPolicy::default();
+        assert!(!policy.suppressed(Some(false)));
+        assert!(!policy.protected(Some(false)));
+        assert!(!policy.observe(
+            "2026-12-12 06:00:00.000000 unit nlclient[12:alerts] alert manager: showing alert: thermal",
+            Some(13)
+        ));
+        assert!(!policy.protected(Some(false)));
+        assert!(!policy.observe("alert manager: showing alert: thermal", Some(13)));
+        assert!(!policy.observe("2026-12-12 06:00:00.000000 unit nlclient[13:alerts] ambient light 4", Some(13)));
+    }
+
+    #[test]
+    fn current_native_faults_stay_protected_until_a_real_replacement_notice() {
+        let mut policy = AlertPolicy::default();
+        let line = |alert: &str| {
+            format!("2026-12-12 06:00:00.000000 unit nlclient[13:alerts] alert manager: showing alert: {alert}")
+        };
+        assert!(policy.observe(&line("backplateconnectionsalert.pleaseattach.aw"), Some(13)));
+        assert!(policy.suppressed(None));
+        assert!(!policy.protected(None));
+        assert!(policy.observe(&line("backplateconnectionsalert.poweroffduetotemp.aw"), Some(13)));
+        assert!(!policy.suppressed(Some(false)), "empty wiring never reclassifies a thermal fault");
+        assert!(policy.protected(Some(false)));
+        assert!(policy.observe(&line("backplateconnectionsalert.poweroff.aw"), Some(13)));
+        assert!(policy.protected(None), "unknown equipment power keeps native priority");
+        assert!(policy.suppressed(Some(false)), "confirmed empty wiring permits the exact base power notice");
+    }
 
     #[test]
     fn standalone_notices_require_exact_identity_and_power_requires_empty_physical_wiring() {
