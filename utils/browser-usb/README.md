@@ -1,0 +1,72 @@
+# Thaw browser USB wizard
+
+This is the shared third-generation Nest installation wizard launched by
+[Plumage](https://github.com/booyasatoshi/plumage). It reuses Thaw's existing
+official signed-loader, RAM recovery and signed setup-engine path. USB transport
+runs in the browser using WebHID, WebUSB and Web Serial; no platform-specific
+desktop executable is required.
+
+## Plumage hosting
+
+Plumage authenticates the signed web-release catalog, archive and member hashes,
+then serves this unchanged wizard from the Home Assistant origin. `host.mjs`
+provides a source- and origin-checked message bridge to its authenticated parent.
+MQTT setup is supplied by an administrator-owned HA session when needed, never
+in a public archive or download URL. Open HA over trusted HTTPS; the localhost
+exception used during development does not apply to a plain HTTP LAN address.
+
+The wizard automatically follows USB mode changes and reuses granted connections.
+A contextual **Connect Nest** action opens a browser-owned chooser when a new
+permission needs user interaction. Raw transport steps stay in diagnostics.
+
+Factory reset is optional. `factory-reset.mjs` guides the Nest's native **Reset →
+All settings** confirmation and Wi-Fi setup. The user confirms those physical
+steps; the wizard does not claim independent proof of erasure or cloud-account
+removal. No device partitions, identity or calibration are erased by an invented
+reset routine.
+
+Recovery reports the selected unit's actual serial before persistent installation.
+A per-run token and that serial are passed into the RAM setup environment and
+checked again before provisioning or apply. This replaces development-only Linux
+physical-port supervision without pretending a browser exposes a USB socket path.
+Existing root credentials and setup/security choices are retained except for the
+explicitly provisioned MQTT, panel and installed release fields.
+
+The installed release/version and daemon digest are read back before handover.
+Plumage then waits for new, nonretained serial-scoped MQTT reports matching the
+captured kernel boot identity and installed version. It automatically creates or
+reuses the corresponding entry, retaining existing IDs and settings. Missing
+network contact waits for enrollment rather than replaying the installation.
+
+## Release package
+
+`package.py` creates a deterministic public ZIP and catalog from the pinned
+manufacturer loader, recorded recovery build and published signed firmware.
+The generic initramfs contains no private `/options.json` or credentials. Sign
+the exact catalog bytes separately with Thaw's release key; private keys never
+belong in this source tree.
+
+```sh
+python3 utils/browser-usb/package.py \
+  --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
+  --recovery-dir build --cache .work/browser-assets \
+  --output dist/browser --web-version 1.0.0
+```
+
+The web package has its own `web-v1.0.0` release. It carries the unchanged signed
+Thaw 1.13.0 thermostat bundle; publishing this wizard does not rebuild or update
+the running fleet's firmware. The manufacturer loader, each RAM upload and the
+firmware signature/file inventory remain checked.
+
+## Local development
+
+`prepare.py` and `serve.py` retain the local-loopback development harness. They
+serve assets and receipts and provide read-only Linux USB continuity checks; the
+server never performs the installer's USB writes. Keep prepared files and logs
+outside Git. The local harness is not a second product installer.
+
+Focused checks cover SDP framing/readback, recovery/session identity, factory-reset
+policy, wizard lifecycle and authenticated host messages. A complete browser
+installation has been observed on a stock Gen 3 running 6.2-27. That establishes
+one hardware path, not Windows/macOS certification or validation of every native
+firmware version. No additional device test is implied by a host-only check.

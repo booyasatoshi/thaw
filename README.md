@@ -237,6 +237,21 @@ These are not Windows/macOS/Linux application archives. The desktop/CLI source i
 
 ### First-time USB setup
 
+For a third-generation Nest, Plumage can launch the existing Thaw browser wizard
+from **Set up a Nest over USB**. Open Home Assistant over HTTPS in a desktop
+browser with WebHID, WebUSB and Web Serial support, and connect the USB data cable
+to that computer. Plumage serves the authenticated `web-v1.0.0` installer package;
+the thermostat payload remains the signed Thaw 1.13.0 release. No platform-specific
+desktop executable is required for this path.
+
+The optional factory-reset choice guides the native Nest reset confirmation and
+Wi-Fi setup before installation. The wizard checks device identity through the
+USB stages and verifies installed files. Plumage supplies the existing MQTT
+connection and automatically enrolls only after a fresh matching boot/version
+report. Its completion screen then opens the Nest's Plumage editor.
+
+The source-built tools remain available for other supported models and recovery:
+
 1. Read [BUILDING.md](BUILDING.md) and build the Thaw checkout, including its firmware assets.
 2. Use a USB **data** cable: Gen 1 uses mini-USB; Gen 2/3 use micro-USB. Recovery access varies by generation; Gen 1 requires opening the device.
 3. Make and verify a NAND backup before setup, then keep it somewhere independent of the device.
