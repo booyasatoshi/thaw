@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up your Nest · Thaw</title>
+<link rel="icon" href="data:,">
+<style>
+:root{font:17px/1.55 system-ui,sans-serif;color:#1b353c;background:#f5f7f5;color-scheme:light}*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:26px 24px 48px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dce5df;padding:0 0 20px}.brand{font-weight:780;font-size:25px;color:#126a76;letter-spacing:-.04em}.trial{font-size:12px;letter-spacing:.04em;color:#60756c;background:#eaf0e9;border-radius:20px;padding:5px 11px}.intro{margin:25px 0 19px}.intro p{font-size:15px;color:#687a74;margin:0}.device{font-size:14px;color:#526b62;margin:6px 0}.panel{background:#fff;border:1px solid #dbe5df;border-radius:20px;padding:30px 32px;box-shadow:0 6px 22px #203c2f04}.mode{display:inline-flex;gap:8px;align-items:center;color:#176b54;background:#edf6ee;font:650 13px system-ui;padding:7px 12px;border-radius:20px}.mode:before{content:"";width:7px;height:7px;border-radius:100%;background:currentColor}#stage{font-size:13px;color:#718278;margin:25px 0 6px}h1{font-size:clamp(28px,4vw,38px);letter-spacing:-.035em;line-height:1.17;margin:0 0 13px;max-width:700px}#status-detail{font-size:16px;color:#596e64;margin:0 0 18px;max-width:70ch}figure{margin:18px -8px 8px;border:1px solid #e7e8e0;border-radius:14px;overflow:hidden;background:#f8f1e9}#hold-guide{display:block;width:100%;height:auto}figcaption{font-size:14px;padding:12px 17px;color:#657065;background:#fbfcf9}.action-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:24px}button{font:650 16px system-ui;border:0;border-radius:10px;background:#096b78;color:#fff;padding:14px 23px;cursor:pointer;min-height:48px}button:hover{background:#075662}button:disabled{opacity:.48;cursor:default}button:focus-visible,summary:focus-visible{outline:3px solid #c88c27;outline-offset:4px}#permission-help{font-size:13px;color:#718278;max-width:43ch;margin:0}#progress{display:grid;grid-template-columns:repeat(4,1fr);list-style:none;padding:22px 0 0;margin:26px 0 0;border-top:1px solid #e4eae6;gap:14px;counter-reset:steps}#progress li{font-size:13px;color:#91a097;display:flex;gap:8px;align-items:center;counter-increment:steps}#progress li:before{content:counter(steps);display:grid;place-content:center;border:1px solid #dbe5de;border-radius:50%;width:24px;height:24px;font-size:11px;flex:none}#progress li.active,#progress li[data-status=active]{color:#176b54;font-weight:700}#progress li.done:before,#progress li[data-status=done]:before{content:"✓";background:#e9f3e9;color:#176b54;border-color:#e9f3e9}.note{font-size:13px;color:#748179;margin:17px 5px 24px;line-height:1.65}details{border-top:1px solid #dce5df;padding-top:18px;margin-top:27px;color:#62756a}summary{font-size:14px;cursor:pointer;width:fit-content}details h2{font-size:15px;margin:20px 0 8px}pre{font:12px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#eaf0eb;color:#496055;border-radius:10px;padding:16px;max-height:350px;overflow:auto}[hidden]{display:none!important}@media(max-width:600px){body{padding:20px 15px}.panel{padding:24px 19px}#progress{gap:7px}#progress li{font-size:11px;gap:5px}#progress li:before{width:20px;height:20px}figure{margin-left:-6px;margin-right:-6px}.action-row{gap:10px}#primary{width:100%}}
+</style>
+<style>
+#progress li[data-state=current]{color:#176b54;font-weight:700}#progress li[data-state=complete]:before{content:"✓";background:#e9f3e9;color:#176b54;border-color:#e9f3e9}
+#activity{margin:20px 0;padding:15px 17px;background:#f0f6f2;border-radius:10px;font-size:14px;color:#386759}.activity-line{display:flex;align-items:center;gap:10px}.spinner{display:inline-block;width:17px;height:17px;border:2px solid #bfd4c8;border-top-color:#126a76;border-radius:50%;animation:spin 1s linear infinite}progress{display:block;width:100%;height:9px;margin-top:13px;accent-color:#126a76}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;color:#1b353c}dialog::backdrop{background:#17352e80}dialog h2{margin-top:0}dialog p{color:#596e64}#connection-image{display:block;width:100%;border-radius:10px}#cancel-connect{background:#e8eeea;color:#31554b}#reset-choice{margin:20px 0;font-size:15px;color:#496458}#reset-choice label{display:flex;gap:10px;align-items:flex-start}#factory-reset{width:19px;height:19px;flex:none}#factory-guide{font-size:15px;color:#496458}
+</style>
+</head>
+<body>
+<header><span class="brand">Thaw</span><span class="trial">Nest USB setup</span></header>
+<div class="intro"><p>Set up your Nest over USB</p><p id="device" class="device">Looking for the connected thermostat…</p></div>
+<main class="panel">
+  <div id="mode-status" class="mode" role="status">Checking connection</div>
+  <p id="stage">Getting ready</p>
+  <h1 id="instruction">Preparing your installation</h1>
+  <p id="status-detail">Keep the thermostat connected. The installation files are being checked.</p>
+  <div id="reset-choice" hidden><label><input id="factory-reset" type="checkbox"> Reset this Nest’s saved settings before installation</label><p class="note">Optional for a used thermostat. The wizard will guide you through Nest’s own reset confirmation and Wi-Fi setup.</p></div>
+  <div id="factory-guide" hidden><ol id="factory-steps"></ol><p id="reset-note" class="note"></p></div>
+  <ol id="initial-restart" hidden aria-label="Prepare the thermostat for a new installation">
+    <li>Unplug the USB cable from the thermostat.</li>
+    <li>Press the centre of its display inward and hold until the screen turns off, about 10 seconds. Release it.</li>
+    <li>Press and release once to start it. Wait for the normal Nest screen.</li>
+    <li>Reconnect the USB cable to this computer. This page will detect the thermostat.</li>
+  </ol>
+  <div id="activity" hidden><div class="activity-line"><span class="spinner" aria-hidden="true"></span><span id="activity-text" role="status"></span></div><progress id="transfer-progress" aria-label="Current transfer progress"></progress></div>
+  <figure id="physical-guide" hidden>
+    <img id="hold-guide" src="./guide.png" width="1774" height="887" alt="Press the centre of the Nest display inward and hold for about 10 seconds. Release it when the screen goes dark.">
+    <figcaption>Keep the USB cable connected. The page will confirm when the thermostat is ready.</figcaption>
+  </figure>
+  <div class="action-row"><button type="button" id="primary" disabled>Getting ready…</button><button type="button" id="start-over" hidden>Start over</button><p id="permission-help">Your browser may ask you to allow a connection to the thermostat.</p></div>
+  <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="install">Install</li><li data-stage="finish">Finish</li></ol>
+</main>
+<dialog id="connection-prompt" aria-labelledby="connection-title"><h2 id="connection-title">Connect your Nest to continue</h2><p id="connection-message"></p><img id="connection-image" src="./guide.png" alt="Press the display centre inward, hold until the screen goes dark, then release." hidden><div class="action-row"><button type="button" id="connect-device">Connect Nest</button><button type="button" id="cancel-connect">Cancel setup</button></div></dialog>
+<p class="note">Leave your Nest plugged in until setup finishes. Saved settings are kept unless you choose and confirm Nest’s native reset.</p>
+<details id="advanced"><summary>Advanced diagnostics</summary><p class="note">Device identity, installation progress and verified release details are recorded below. Private connection settings are not included.</p><h2>Connection and installation log</h2><pre id="log"></pre><h2>Installation receipt</h2><pre id="receipt">No installation attempted.</pre></details>
+<script type="module" src="wizard.mjs"></script>
+</body>
+</html>

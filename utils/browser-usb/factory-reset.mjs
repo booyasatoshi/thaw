@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Gen 3 reset preparation uses Nest's supported, on-device confirmation flow.
+// It never deletes device files, erases partitions, or bypasses a lock/PIN.
+
+export const FACTORY_RESET_GUIDE = Object.freeze({
+  method: "native-settings-reset-all",
+  title: "Reset this Nest before installing",
+  detail:
+    "On the thermostat, use its built-in All Settings reset. This erases saved Wi-Fi, schedules, equipment setup and personal preferences. Confirm the reset on the Nest itself.",
+  resetSteps: Object.freeze([
+    "Press the thermostat ring to open its menu, then choose Settings.",
+    "Choose Reset, then All Settings. Review and confirm the reset on the thermostat.",
+    "Wait for the thermostat to restart and show its initial setup screen.",
+  ]),
+  wifiTitle: "Connect the Nest to your Wi-Fi",
+  wifiDetail:
+    "Complete the thermostat’s initial setup and join the Wi-Fi network that can reach Home Assistant’s MQTT broker. The installer uses that connection after it restarts.",
+  wifiSteps: Object.freeze([
+    "Follow the setup steps on the thermostat and join your Wi-Fi when prompted.",
+    "If the normal thermostat screen is already visible, open Settings, then Network, and choose your Wi-Fi network.",
+    "Enter the network password on the thermostat and wait for it to connect.",
+  ]),
+  lockNote: "If the thermostat requests a PIN, unlock it normally before continuing.",
+  accountNote:
+    "A local reset does not confirm removal from a Google or Nest account. Follow Google’s account-removal guidance if the thermostat is still linked.",
+  resetSource: "https://support.google.com/googlehome/answer/9247296?hl=en",
+  wifiSource: "https://support.google.com/googlehome/answer/9223192?hl=en",
+  accountSource: "https://support.google.com/googlehome/answer/9293132?hl=en",
+});
+
+/**
+ * Gates a new installation on the user's optional native-reset preparation.
+ * User acknowledgements are not represented as independent proof of erasure.
+ * The expected serial must be confirmed again after reset, from the temporary
+ * recovery environment or a newly selected application descriptor.
+ */
+export function factoryResetReadiness({
+  requested = false,
+  resetCompleted = false,
+  wifiConnected = false,
+  expectedSerial = null,
+  selectedSerial = null,
+  reselectedAfterReset = false,
+  identityConfirmedAfterReset = false,
+} = {}) {
+  if (requested !== true)
+    return {
+      requested: false,
+      stage: "not-requested",
+      complete: true,
+      evidence: { requested: false, resetDataErasureVerified: false },
+    };
+  if (resetCompleted !== true)
+    return {
+      requested: true,
+      stage: "reset",
+      complete: false,
+      title: FACTORY_RESET_GUIDE.title,
+      detail: FACTORY_RESET_GUIDE.detail,
+      steps: FACTORY_RESET_GUIDE.resetSteps,
+    };
+  if (wifiConnected !== true)
+    return {
+      requested: true,
+      stage: "wifi",
+      complete: false,
+      title: FACTORY_RESET_GUIDE.wifiTitle,
+      detail: FACTORY_RESET_GUIDE.wifiDetail,
+      steps: FACTORY_RESET_GUIDE.wifiSteps,
+    };
+  if (
+    (reselectedAfterReset !== true && identityConfirmedAfterReset !== true) ||
+    typeof expectedSerial !== "string" ||
+    !/^[A-Za-z0-9_-]{8,64}$/.test(expectedSerial) ||
+    selectedSerial !== expectedSerial
+  )
+    return {
+      requested: true,
+      stage: "identify",
+      complete: false,
+      title: "Confirm the connected Nest",
+      detail:
+        "Follow the USB connection prompts, then confirm the serial number read from this thermostat’s temporary setup environment. It must match the Nest selected for installation.",
+      steps: [],
+    };
+  return {
+    requested: true,
+    stage: "ready",
+    complete: true,
+    title: "Ready to install Thaw",
+    detail: "You confirmed the native reset and Wi-Fi setup, then confirmed the connected Nest’s serial number.",
+    steps: [],
+    evidence: {
+      requested: true,
+      method: FACTORY_RESET_GUIDE.method,
+      nativeResetUserConfirmed: true,
+      networkUserConfirmed: true,
+      sameSerialConfirmed: true,
+      serial: expectedSerial,
+      identitySource: identityConfirmedAfterReset === true ? "recovery-environment" : "application-descriptor",
+      resetDataErasureVerified: false,
+    },
+  };
+}
