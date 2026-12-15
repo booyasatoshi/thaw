@@ -2,6 +2,7 @@
 //! USB and serial stacks: every transport is a trait the front end provides.
 
 pub mod boot_branding;
+pub mod boot_logo;
 pub mod bulk;
 pub mod bundle;
 pub mod common;

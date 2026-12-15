@@ -1,0 +1,166 @@
+name: Thaw Gen3 firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ["v[0-9]*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable firmware version (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      publish:
+        description: Sign and publish this existing mainline tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thaw-firmware-${{ github.ref }}-${{ inputs.version || 'check' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release identity
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          PUBLISH: ${{ inputs.publish || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          baseline = json.load(open('utils/release/gen3-lock.json'))['baseline']['version']
+          parts = list(map(int, baseline[1:].split('.')))
+          parts[2] += 1
+          preview = 'v' + '.'.join(map(str, parts))
+          version = os.environ.get('REQUESTED_VERSION') or (os.environ['REF_NAME'] if os.environ['REF_TYPE'] == 'tag' else preview)
+          if not re.fullmatch(r'v\d+\.\d+\.\d+', version):
+              raise SystemExit('A stable vMAJOR.MINOR.PATCH version is required')
+          if os.environ['PUBLISH'] == 'true':
+              head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+              tagged = subprocess.check_output(['git', 'rev-parse', f'refs/tags/{version}^{{commit}}'], text=True).strip()
+              if tagged != head:
+                  raise SystemExit('The release tag must name the exact workflow source commit')
+              subprocess.run(['git', 'merge-base', '--is-ancestor', head, 'origin/main'], check=True)
+              if tuple(map(int, version[1:].split('.'))) <= tuple(map(int, baseline[1:].split('.'))):
+                  raise SystemExit('Release version must be newer than the pinned baseline')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print('version=' + version, file=output)
+          PY
+
+      - name: Install the pinned cross toolchain
+        run: |
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu_sources"
+          sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang-18 cmake ninja-build binutils
+          python3 -m venv .work/release-tools
+          .work/release-tools/bin/pip install cargo-zigbuild==0.23.4 ziglang==0.16.0
+          echo "$PWD/.work/release-tools/bin" >> "$GITHUB_PATH"
+          echo '/usr/lib/llvm-18/bin' >> "$GITHUB_PATH"
+          rustup show
+          rustup target add armv7-unknown-linux-gnueabihf armv7-unknown-linux-musleabihf
+
+      - name: Check release guards and native navigation
+        run: |
+          python3 -m unittest discover -s utils/release -p 'test_*.py'
+          for test in custom_flow rcs_screen opentherm_worker panel_owner panel_state; do
+            clang-18 -std=c11 -Wall -Wextra -Werror "platform/common/nlclient/tests/${test}_test.c" -o "/tmp/${test}_test"
+            "/tmp/${test}_test"
+          done
+          cargo test --locked -p unfr0zen-core --lib
+          cargo test --locked -p unfr0zen-apply --bin unfr0zen-apply boot_logo::tests
+          cargo test --locked -p nestlocal --bin nestlocal system::boot_splash
+          cargo test --locked -p nestlocal --bin nestlocal system::privacy::boot_artwork
+
+      - name: Build ARM firmware and the authenticated candidate
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: sh utils/release/build-gen3.sh "$RELEASE_VERSION"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-gen3
+          path: .work/release-gen3/unsigned/*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  sign:
+    needs: build
+    if: >-
+      github.repository == 'booyasatoshi/thaw' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: firmware-release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: unsigned-gen3
+          path: .work/unsigned-gen3
+
+      - name: Sign the manifest and build provenance
+        env:
+          UNFR0ZEN_BUNDLE_KEY: ${{ secrets.THAW_BUNDLE_SIGNING_KEY }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          test -n "$UNFR0ZEN_BUNDLE_KEY" || { echo 'The firmware-release signing secret is not configured' >&2; exit 1; }
+          python3 utils/release/gen3.py sign --version "$RELEASE_VERSION" --input .work/unsigned-gen3
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-gen3
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [build, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-gen3
+          path: dist/release
+
+      - name: Verify and publish immutable firmware assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python3 utils/release/gen3.py verify --version "$RELEASE_VERSION"
+          gh release create "$RELEASE_VERSION" dist/release/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes --title "Thaw ${RELEASE_VERSION#v}"

@@ -116,8 +116,8 @@ The version comes from `git describe --tag --always --dirty`.
 
   Its manifest lists every file's SHA-256, which unpacking checks. With
   `UNFR0ZEN_BUNDLE_KEY` set (a base64 Ed25519 seed) it is signed too; a release
-  always is, with the key in the CircleCI context `bundle-signing` (tag
-  pipelines only), whose public half is `utils/bundle/release.pub`. Units
+  always is. The Thaw production workflow isolates the key in its signing
+  job, as described below; its public half is `utils/bundle/release.pub`. Units
   install only updates signed by it, unless the developer option "allow
   unsigned updates" was on when they were set up. `unfr0zen-bundle keygen KEY` makes a key (and prints
   its public half), `unfr0zen-bundle verify BUNDLE PUBLIC-KEY` checks a
@@ -128,3 +128,72 @@ The version comes from `git describe --tag --always --dirty`.
   each `unfr0zen-ota-<device>-<tag>.tgz` in `unfr0zen-<device>-<tag>.ota`
   and writes Zigbee2MQTT's index of them, `unfr0zen-zigbee-ota.json`; the
   packages carry their own URL, the release's asset, or under `--base`.
+
+## Production Gen 3 firmware releases
+
+[Thaw Gen3 firmware](.github/workflows/firmware.yml) builds the supported
+`diamond3` update on GitHub Actions. Pull requests and mainline pushes run the
+same build without signing credentials. A workflow dispatch with `publish`
+disabled also provides downloadable unsigned build artifacts for a selected
+branch. Users install published firmware; they do not need to compile it.
+
+The build starts from the exact clean Git checkout and records its commit,
+Git tree, GitHub run URL, targets and tool versions in the public provenance.
+Rust is pinned by `rust-toolchain.toml`; Cargo uses `Cargo.lock` with
+`--locked`; Zig and cargo-zigbuild versions are pinned in the workflow. The
+runner OS is Ubuntu 24.04. Its packaged system tools can receive updates, so
+this is a repeatable source build rather than a claim that every future run
+will produce identical executable bytes.
+
+`utils/release/build-gen3.sh` builds the ARM daemon, static setup engine,
+Thread wrapper, both native screen objects and native preload libraries from
+that checkout. Setup scripts and boot artwork are taken from the same Git
+tree. The setup engine also embeds current startup and boot-screen code.
+No locally cached executable is uploaded as a substitute for these builds.
+The build neither compiles nor rewrites a stock kernel, signed boot image or
+bootloader, and it does not connect to a thermostat.
+
+Seven unchanged optional radio/OpenThread/Doom payloads come from the
+immutable signed baseline specified in
+[gen3-lock.json](utils/release/gen3-lock.json). Both the baseline bundle and
+its published provenance have committed SHA-256 pins. The build authenticates
+the Ed25519 manifest and every payload, verifies the provenance inventory,
+and refuses reuse if the relevant source directories differ from the pinned
+baseline revision. The same authenticated Gen 3 radio image is embedded in
+the new daemon. The public provenance explicitly identifies each retained
+payload. Gen 2 radio images and Zigbee wake modules remain outside this Gen 3
+release's build scope. Changes to retained optional components require
+rebuilding those components and reviewing the release lock; there is no
+silent fallback to stale binaries.
+
+For publication, create an exact `vMAJOR.MINOR.PATCH` tag on the reviewed
+mainline commit and push it. Alternatively, dispatch the workflow from that
+tag with its version and `publish` enabled. The workflow checks that the tag
+names its exact source commit and that the commit is on `main`. It builds
+again, passes only the authenticated candidate to a separate signing job,
+verifies the resulting release, then creates the public release. Existing
+release assets are not overwritten.
+
+The signing job uses the GitHub environment `firmware-release` and the secret
+`THAW_BUNDLE_SIGNING_KEY`, a base64 Ed25519 seed matching the existing
+`utils/bundle/release.pub`. Configure that secret through GitHub's protected
+settings; never put it in a repository file or a workflow input. The secret
+is available only to the signing step, which executes the reviewed packaging
+scripts and OpenSSL, without compiling or executing downloaded payloads.
+Build and publication jobs do not receive it. Environment protection rules
+should restrict signing to reviewed release tags.
+
+Published assets include the signed setup bundle, protocol `.ota` wrapper,
+Zigbee update index, public key, checksums, build provenance and a separate
+Ed25519 signature of that provenance. The GitHub release is the distribution
+source for existing Thaw devices' network updater and new Plumage USB
+sessions. Already installed Thaw devices use the existing Home Assistant
+firmware update entity; updating them does not require USB. New USB sessions
+select the latest stable signed Gen 3 release and preserve that selection
+through an attempt. Installer `web-v*` releases must remain separate and must
+not replace the firmware release as GitHub's latest release.
+
+Plumage is independently packaged by its own repository's GitHub Actions
+release workflow as `plumage.zip` for HACS. A Plumage update does not replace
+thermostat firmware; a Thaw firmware release does not replace the Home
+Assistant integration.

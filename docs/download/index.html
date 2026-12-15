@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Download · Thaw</title>
-    <meta name="description" content="Download signed Thaw Gen3 OTA firmware, inspect release provenance, or build the USB recovery tools from source.">
+    <meta name="description" content="Install Thaw through the Plumage browser wizard, or download signed Gen 3 OTA firmware and release provenance.">
     <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
     <link rel="icon" type="image/png" href="../assets/logo.png" sizes="256x256">
     <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
@@ -16,7 +16,7 @@
 <body>
 <header>
     <div class="wrap">
-        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
+        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Nest thermostat and Plumage feather" width="50" height="50"><span>Thaw</span></a>
         <nav>
             <a href="../install/">Install</a>
             <a href="../integrations/">Integrations</a>
@@ -31,7 +31,7 @@
     <section class="doc">
         <div class="wrap">
             <h1>Download Thaw</h1>
-            <p class="lede">Current Thaw releases provide signed OTA firmware for the third-generation Nest Learning Thermostat (<code>diamond3</code>). Windows, macOS and Linux desktop installers are not currently published.</p>
+            <p class="lede">Start a third-generation Nest with the <a href="../install/">Plumage browser wizard</a>. Already running Thaw? Install signed firmware through the Thaw update entity in Home Assistant, or use the packages below.</p>
             <h2>Signed Gen3 firmware</h2>
             <p class="version" id="version">Browse the latest published release</p>
             <p><a class="btn btn-primary" href="https://github.com/booyasatoshi/thaw/releases/latest">Latest release, checksums and provenance</a></p>
@@ -40,8 +40,8 @@
             <p>Use the package for your device on an existing installation with Thaw's release key enrolled. An OTA package does not perform initial USB setup, and a Gen3 package must not be used on another model. The thermostat verifies the signed bundle before installation. A unit enrolled with another project's key needs a verified transition before it can accept Thaw updates.</p>
             <p>MQTT users can update through Home Assistant's <b>Thaw</b> update entity. See <a href="../integrations/#mqtt">MQTT setup and updates</a> for local URL installation when the thermostat cannot reach GitHub.</p>
             <h2>Initial USB setup and recovery</h2>
-            <p>Build the USB tools and firmware assets using <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">BUILDING.md</a>. The executable remains named <code>unfr0zen</code>. The <a href="../install/">install reference</a> explains the physical USB and backup workflow; the <a href="https://github.com/booyasatoshi/thaw/blob/main/README.md#installation-and-recovery">repository guide</a> includes Linux USB permissions.</p>
-            <p>Upstream <a href="https://github.com/unfr0zen/unfr0zen/releases">unfr0zen desktop downloads</a> are upstream software, not Thaw installers. Their availability and signing setup do not establish compatibility with Thaw releases.</p>
+            <p>In Plumage, choose <b>Set up a Nest over USB</b> and follow the <a href="../install/">browser setup guide</a>. Plumage supplies the authenticated installer and signed firmware. No local compilation is required.</p>
+            <p>Source-based recovery tools remain available for advanced use and other model implementations. See <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">BUILDING.md</a> and the <a href="../install/#advanced">advanced recovery reference</a>. Prebuilt desktop installers are not currently published.</p>
             <h2>Home Assistant companion</h2>
             <p><a href="https://github.com/booyasatoshi/plumage">Plumage</a> is the separately released Home Assistant companion for controller cards and visual packs. Follow its installation guide for the current HACS package.</p>
         </div>
@@ -53,14 +53,14 @@
         <div class="footer-grid">
             <div>
                 <h2><a href="../">Thaw</a></h2>
-                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
+                <p>Local thermostat control and Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Open source</h3>
                 <p>Free and open source: no subscriptions or paid unlocks. The GPL-3.0 code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
                     <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
+                    <a href="https://github.com/booyasatoshi/thaw#credits-and-lineage" target="_blank" rel="noopener">Credits and lineage</a>
                 </div>
             </div>
         </div>

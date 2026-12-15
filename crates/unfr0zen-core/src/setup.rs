@@ -1235,6 +1235,8 @@ pub fn set_up_with_screen<V: Volume>(
     set_up_root_rw(&mut tree, true)?;
     set_up_wwn_boiler(&mut tree, options.wwn_boiler)?;
     (rootfs.set_up)(&mut tree, &mut options)?;
+    let early_boot_logo = early_boot_logo_requested(target, overlay.is_some(), options.boot_artwork.as_ref())?;
+    set_up_early_boot_logo(&mut tree, early_boot_logo)?;
     if let Some(key) = &public_key {
         set_up_authorized_key(&mut tree, key)?;
         directories.retain(|(name, _)| name != "root/.ssh");
@@ -1590,6 +1592,48 @@ fn patch_connmand(
 /// Files a release's optional boot-artwork overlay may replace.
 pub const BOOT_ARTWORK_FILES: [&str; 2] =
     ["nestlabs/share/images/G_splash_88px.png", "nestlabs/share/images/G_animation_168frames_94px.png"];
+
+/// The same gate is used for the root hook and the subsequent environment
+/// migration, so other generations and older bundles keep their boot behavior.
+pub fn early_boot_logo_requested(target: Device, has_runtime: bool, artwork: Option<&Overlay>) -> Result<bool> {
+    Ok(target == Device::Diamond3 && has_runtime && crate::nlclient::boot_animation::requested(artwork)?)
+}
+
+const BOOT_LOGO_BEGIN: &str = "# thaw: early boot artwork\n";
+const BOOT_LOGO_END: &str = "# thaw: end early boot artwork\n";
+const BOOT_LOGO_BODY: &str = "if [ -x /media/scratch/.unfr0zen/bin/nestlocal ] && ! pidof nlclient >/dev/null 2>&1; then\n  /media/scratch/.unfr0zen/bin/nestlocal -boot-splash || echo 'Thaw startup artwork unavailable' >&2\nfi\n";
+
+/// Startup branding precedes the native client's optional animation. Drawing
+/// is synchronous and bounded by the runtime; a missing runtime never stops
+/// the thermostat's normal boot.
+fn set_up_early_boot_logo(tree: &mut Tree, enabled: bool) -> Result<()> {
+    let name = "etc/init.d/rcS";
+    let mut script = text(tree, name)?;
+    let starts = script.matches(BOOT_LOGO_BEGIN).count();
+    let ends = script.matches(BOOT_LOGO_END).count();
+    if starts != ends || starts > 1 {
+        return device("rcS has an incomplete or duplicate early boot artwork block");
+    }
+    if !enabled && starts == 0 {
+        return Ok(());
+    }
+    if let Some(start) = script.find(BOOT_LOGO_BEGIN) {
+        let end = script.find(BOOT_LOGO_END).unwrap();
+        if end < start {
+            return device("rcS has an invalid early boot artwork block");
+        }
+        script.replace_range(start..end + BOOT_LOGO_END.len(), "");
+    }
+    if enabled {
+        let anchor = "${INITDIR}/mountfs start\n";
+        if script.matches(anchor).count() != 1 {
+            return device("rcS needs exactly one mountfs start line for early boot artwork");
+        }
+        script = script.replacen(anchor, &format!("{anchor}{BOOT_LOGO_BEGIN}{BOOT_LOGO_BODY}{BOOT_LOGO_END}"), 1);
+    }
+    put(tree, name, script);
+    check_mode(tree, name, 0o750)
+}
 
 fn check_boot_artwork(artwork: &Overlay) -> Result<()> {
     if !artwork.directories.is_empty() {
@@ -3292,6 +3336,71 @@ esac
         }
         assert_eq!(volume.files[kernel].2, b"vendor-signed kernel");
         assert!(set_up(&mut volume, &restored.options(&bundle).unwrap(), false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn early_boot_artwork_stays_after_mounts_and_before_native_services() {
+        let mut tree = Tree::from([(
+            "etc/init.d/rcS".into(),
+            (
+                b"before\n${INITDIR}/mountfs start\n${MOUNT} -n -o remount,rw /\n${INITDIR}/nestlabs start\nafter\n"
+                    .to_vec(),
+                0o750,
+            ),
+        )]);
+        let original = tree.clone();
+        set_up_early_boot_logo(&mut tree, true).unwrap();
+        let installed = tree.clone();
+        let script = text(&tree, "etc/init.d/rcS").unwrap();
+        assert!(script.contains(&format!("${{INITDIR}}/mountfs start\n{BOOT_LOGO_BEGIN}")));
+        assert!(script.find("-boot-splash").unwrap() < script.find("${INITDIR}/nestlabs start").unwrap());
+        assert!(script.contains("! pidof nlclient >/dev/null 2>&1"));
+        set_up_early_boot_logo(&mut tree, true).unwrap();
+        assert_eq!(tree, installed);
+        set_up_early_boot_logo(&mut tree, false).unwrap();
+        assert_eq!(tree, original);
+    }
+
+    #[test]
+    fn early_boot_artwork_refuses_ambiguous_hooks_before_writes() {
+        for script in [
+            "${INITDIR}/nestlabs start\n".to_string(),
+            "${INITDIR}/mountfs start\n${INITDIR}/mountfs start\n".to_string(),
+            format!("${{INITDIR}}/mountfs start\n{BOOT_LOGO_BEGIN}partial\n"),
+            format!("{BOOT_LOGO_END}${{INITDIR}}/mountfs start\n{BOOT_LOGO_BEGIN}"),
+        ] {
+            let mut tree = Tree::from([("etc/init.d/rcS".into(), (script.into_bytes(), 0o750))]);
+            let original = tree.clone();
+            assert!(set_up_early_boot_logo(&mut tree, true).is_err());
+            assert_eq!(tree, original);
+        }
+    }
+
+    #[test]
+    fn early_boot_artwork_requires_gen3_runtime_and_the_selected_overlay() {
+        let png = |width: u32, height: u32| {
+            let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+            bytes.extend(width.to_be_bytes());
+            bytes.extend(height.to_be_bytes());
+            bytes.resize(33, 0);
+            bytes
+        };
+        let artwork = Overlay {
+            files: vec![
+                (BOOT_ARTWORK_FILES[0].into(), 0o644, png(188, 188)),
+                (BOOT_ARTWORK_FILES[1].into(), 0o644, png(658, 2256)),
+            ],
+            directories: Vec::new(),
+        };
+        assert!(early_boot_logo_requested(Device::Diamond3, true, Some(&artwork)).unwrap());
+        assert!(!early_boot_logo_requested(Device::Diamond3, false, Some(&artwork)).unwrap());
+        assert!(!early_boot_logo_requested(Device::Diamond3, true, None).unwrap());
+        for generation in [Device::Diamond, Device::J49, Device::Onyx] {
+            assert!(!early_boot_logo_requested(generation, true, Some(&artwork)).unwrap());
+        }
+        let mut older = artwork;
+        older.files[0].2 = png(88, 88);
+        assert!(!early_boot_logo_requested(Device::Diamond3, true, Some(&older)).unwrap());
     }
 
     #[test]

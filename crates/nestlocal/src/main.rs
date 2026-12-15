@@ -100,6 +100,17 @@ fn exit_on_panic() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "-boot-splash") {
+        if args.len() != 1 {
+            eprintln!("usage: nestlocal -boot-splash");
+            std::process::exit(2);
+        }
+        if let Err(error) = system::boot_splash::run() {
+            eprintln!("boot splash: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.first().is_some_and(|arg| arg == "--validate-visual-pack") {
         let result = if args.len() == 2 {
             ui::validate_visual_pack(std::path::Path::new(&args[1]))

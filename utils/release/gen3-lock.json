@@ -1,0 +1,28 @@
+{
+  "repository": "booyasatoshi/thaw",
+  "baseline": {
+    "version": "v1.13.3",
+    "revision": "565447ade9fc0b0dbca534a81fba0b5e42acccf5",
+    "bundle_sha256": "928268a718381daf45d710c52bcbd6e710e2a087569e8e37d44052c1d8791a30",
+    "provenance_sha256": "37daf66d4e898c025db8d4978343cf0f6ee4ead16643a137eb61166b2f13dd87"
+  },
+  "retained_groups": {
+    "radio_and_openthread": {
+      "source_paths": ["platform/common/radio"],
+      "payloads": [
+        "overlays/thread/nestlabs/sbin/ot-ctl",
+        "overlays/thread/nestlabs/sbin/ot-daemon",
+        "overlays/thread/usr/share/nestlocal/thread-rcp.bin",
+        "overlays/thread/usr/share/nestlocal/thread-rcp.identity"
+      ]
+    },
+    "doom": {
+      "source_paths": ["platform/common/doom", "crates/unfr0zen-host/build.rs"],
+      "payloads": [
+        "overlays/doom/nestlabs/sbin/doom",
+        "overlays/doom/nestlabs/share/images/G_unfr0zen_doom.png",
+        "overlays/doom/usr/share/doom/doom1.wad"
+      ]
+    }
+  }
+}

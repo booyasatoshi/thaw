@@ -78,6 +78,45 @@ readable stock time configuration. Package downloads use the explicitly
 requested release/package URL and can redirect; the report is not an exhaustive
 list of future download destinations or proprietary native behavior.
 
+### Boot artwork evidence
+
+`configuration.boot_artwork` is an optional schema 1 snapshot, collected once
+per daemon monitor and dated by its own `sampled_at`. It reads only the two
+approved splash/animation PNG paths, four allowlisted native configuration
+files and `/proc/cmdline`. It does not restart the native screen, change boot
+settings or read arbitrary files requested through MQTT.
+
+Each `artwork` item gives the fixed path, read `status`, `exists`, actual
+`sha256`, PNG-header `width`/`height`, release `expected_sha256` and dimensions,
+and `matches_release_artwork`. Missing, unreadable, oversized and malformed
+files remain distinct; unknown measurements are null. Images are limited to
+2 MiB each. Dimensions inspect the IHDR header only; matching files do not prove
+the screen displayed them.
+
+`kernel_logo.logo_nologo` reports only whether the exact `logo.nologo` token
+appears in the running kernel's command line. Other arguments are never
+published. Its read is limited to 16 KiB. The earlier kernel logo is separate
+from the later native splash and animation.
+
+`native_animation.files` checks `nestlabs.config`, `client.config`,
+`product.config` and `demo.config` under `/etc/nestlabs`, at most 64 KiB each.
+`skipbootanimation_configured` is true only for a single top-level native
+configuration setting whose value is exactly `1`; other values are false and
+absent or unmeasurable values are null. No other keys or raw values leave the
+reader. These file observations do not establish which configurations the
+running native process loaded or their override order, so `effective` remains
+`not_measured` with reason `running_native_config_not_observed`.
+`displayed_artwork` also remains `not_measured`.
+
+When present, `renderer` reads the bounded 4 KiB runtime receipt from the
+startup renderer. It retains only known outcome/reason enums, a validated image
+SHA-256 and bounded dimensions/duration. `scope: framebuffer_submission`
+describes a framebuffer write and unblank attempt; even a renderer outcome
+called `displayed` does not prove that someone physically saw the artwork.
+
+Consumers that predate this optional field may ignore it. Diagnose it from the
+retained `<base>/privacy` payload when the companion does not yet expose it.
+
 ## What the connections mean
 
 The default HTTPS listener `127.0.0.1:443` belongs to Thaw's `nestlocal`

@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Export Thaw artwork for desktop, website, native menus and boot images."""
+"""Export the approved shared Nest-and-feather artwork without changing boot assets."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 from pathlib import Path
 
-import cairosvg
-from PIL import Image, ImageChops, ImageDraw, ImageOps
-from prepare_boot_artwork import prepare as prepare_boot
+from PIL import Image, ImageChops, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
-MASTER = ROOT / "assets/brand/thaw-master.png"
-BACKGROUND = "black"
+MASTER = ROOT / "assets/boot/thaw-master.png"
+BACKGROUND = (0, 0, 0, 0)
 
 
 def png(image: Image.Image, path: Path) -> None:
@@ -24,15 +21,10 @@ def png(image: Image.Image, path: Path) -> None:
 
 
 def artwork(source: Path) -> Image.Image:
-    if source.suffix.lower() == ".svg":
-        rendered = cairosvg.svg2png(url=str(source), output_width=1254)
-        return Image.open(io.BytesIO(rendered)).convert("RGBA")
     with Image.open(source) as original:
         image = ImageOps.exif_transpose(original).convert("RGBA")
-    # Only crop empty black margin: preserve the lettering, frost and drops.
-    red, green, blue, alpha = image.split()
-    light = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-    bounds = ImageChops.multiply(light, alpha).point(lambda value: 255 if value > 12 else 0).getbbox()
+    # Crop only transparent margin; retain the selected design's pixels.
+    bounds = image.getchannel("A").getbbox()
     if bounds:
         pad = max(2, image.width // 50)
         left, top, right, bottom = bounds
@@ -52,9 +44,6 @@ def mark(source: Path, side: int) -> Image.Image:
 def mac_icon(source: Path) -> Image.Image:
     image = Image.new("RGBA", (1024, 1024), BACKGROUND)
     image.alpha_composite(mark(source, 820), (102, 102))
-    alpha = Image.new("L", image.size)
-    ImageDraw.Draw(alpha).rounded_rectangle((80, 80, 944, 944), radius=192, fill=255)
-    image.putalpha(alpha)
     return image
 
 
@@ -109,11 +98,21 @@ def terminal_logo(image: Image.Image, directory: Path) -> None:
 
 def export(source: Path, output: Path) -> dict:
     original = source.read_bytes()
+    source_hash = hashlib.sha256(original).hexdigest()
+    boot = ROOT / "assets/boot"
+    manifest = json.loads((boot / "manifest.json").read_text())
+    if source_hash != manifest["source_sha256"]:
+        raise ValueError("The master must match the approved boot-artwork manifest")
+    for name, record in manifest["images"].items():
+        if hashlib.sha256((boot / name).read_bytes()).hexdigest() != record["sha256"]:
+            raise ValueError("The approved boot artwork must verify before exporting branding")
     image = mark(source, 512)
     png(image, output / "assets/brand/thaw-mark.png")
+    (output / "assets/brand/thaw-master.png").write_bytes(original)
     wordmark = artwork(source)
     wordmark = ImageOps.contain(wordmark, (960, 960), Image.Resampling.LANCZOS)
     png(wordmark, output / "assets/brand/thaw-wordmark.png")
+    png(wordmark, output / "assets/brand/thaw-wordmark-transparent.png")
     png(wordmark, output / "docs/assets/thaw-wordmark.png")
     icon = image.resize((256, 256), Image.Resampling.LANCZOS)
     png(icon, output / "assets/icon/unfr0zen.png")
@@ -128,25 +127,39 @@ def export(source: Path, output: Path) -> dict:
     png(icon, output / "docs/assets/logo.png")
     touch = Image.new("RGBA", (180, 180), BACKGROUND)
     touch.alpha_composite(mark(source, 180))
-    png(touch.convert("RGB"), output / "docs/assets/apple-touch-icon.png")
+    png(touch, output / "docs/assets/apple-touch-icon.png")
     icon.save(output / "docs/favicon.ico", format="ICO", sizes=[(side, side) for side in (16, 32, 48)])
     png(image.resize((192, 192), Image.Resampling.LANCZOS), output / "platform/common/nlclient/assets/unfr0zen.png")
     png(glyph(image, 80, 190), output / "platform/common/nlclient/assets/unfr0zen-glyph.png")
     png(glyph(image, 52, 255), output / "platform/common/nlclient/assets/gen-e/unfr0zen-glyph.png")
-    boot = output / "assets/boot"
-    png(image, boot / "thaw-master.png")
-    prepare_boot(boot / "thaw-master.png", boot)
     prompt = {
         "file": "thaw-master.png",
-        "source": f"../brand/{source.name}",
-        "method": "Deterministic 512 px export of the selected Thaw artwork; see assets/brand for design provenance.",
+        "source": "../boot/thaw-master.png",
+        "master_sha256": source_hash,
+        "method": "Exact approved shared Nest-and-feather master; exports only crop transparent margins, resize and convert formats.",
+        "transparent_background": True,
     }
-    (boot / "prompt.json").write_text(json.dumps(prompt, indent=2) + "\n")
-    png(Image.open(boot / "recovery-logo.png"), output / "platform/common/uboot/boot-logo.png")
+    (output / "assets/brand/prompt.json").write_text(json.dumps(prompt, indent=2) + "\n")
+    transparent = {
+        "file": "thaw-wordmark-transparent.png",
+        "source": "thaw-master.png",
+        "source_sha256": source_hash,
+        "method": "Deterministic transparent PNG export of the same approved master; no separate design or background-removal edit.",
+        "sha256": hashlib.sha256((output / "assets/brand/thaw-wordmark-transparent.png").read_bytes()).hexdigest(),
+        "transparent_background": True,
+    }
+    (output / "assets/brand/transparent-prompt.json").write_text(json.dumps(transparent, indent=2) + "\n")
+    recovery = output / "platform/common/uboot/boot-logo.png"
+    recovery.parent.mkdir(parents=True, exist_ok=True)
+    recovery.write_bytes((boot / "recovery-logo.png").read_bytes())
     terminal_logo(image, output / "crates/unfr0zen-host/src")
     paths = [
+        "assets/brand/thaw-master.png",
         "assets/brand/thaw-mark.png",
         "assets/brand/thaw-wordmark.png",
+        "assets/brand/thaw-wordmark-transparent.png",
+        "assets/brand/prompt.json",
+        "assets/brand/transparent-prompt.json",
         "docs/assets/thaw-wordmark.png",
         "assets/icon/unfr0zen.png",
         "assets/icon/unfr0zen-macos.png",
@@ -155,11 +168,6 @@ def export(source: Path, output: Path) -> dict:
         "docs/assets/logo.png",
         "docs/assets/apple-touch-icon.png",
         "docs/favicon.ico",
-        "assets/boot/thaw-master.png",
-        "assets/boot/boot-splash.png",
-        "assets/boot/boot-animation.png",
-        "assets/boot/recovery-logo.png",
-        "assets/boot/boot-screen-preview.png",
         "platform/common/uboot/boot-logo.png",
         "platform/common/nlclient/assets/unfr0zen.png",
         "platform/common/nlclient/assets/unfr0zen-glyph.png",
@@ -168,11 +176,12 @@ def export(source: Path, output: Path) -> dict:
         "crates/unfr0zen-host/src/logo.rgb",
     ]
     record = {
-        "source": source.name,
-        "source_sha256": hashlib.sha256(original).hexdigest(),
+        "source": "assets/boot/thaw-master.png",
+        "source_sha256": source_hash,
         "exporter": "utils/prepare_thaw_branding.py",
         "pillow": Image.__version__,
-        "cairosvg": cairosvg.__version__,
+        "boot_manifest_sha256": hashlib.sha256((boot / "manifest.json").read_bytes()).hexdigest(),
+        "boot_assets_modified": False,
         "sha256": {path: hashlib.sha256((output / path).read_bytes()).hexdigest() for path in paths},
     }
     (output / "assets/brand/exports.json").write_text(json.dumps(record, indent=2) + "\n")

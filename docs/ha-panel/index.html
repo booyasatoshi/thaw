@@ -7,14 +7,16 @@
 </head>
 <body>
 <h1>Home Assistant control panel</h1>
-<p>Thaw provides Home Assistant controls with Nest, Porcelain, Aurora,
-Cobalt, Juniper and Ember appearances. The panel is optional and currently targets
-the second and third generation Nest Learning Thermostat.</p>
+<p>Thaw provides physical Home Assistant controls using appearance packs supplied
+by Plumage. Published firmware and the browser setup wizard target the
+third-generation Nest Learning Thermostat; additional model support remains in
+the source.</p>
 <h2>Enable the panel</h2>
-<p>The service takes <code>-panel</code> with its MQTT broker settings. A setup
-with this option must use a Thaw build containing the native display hooks.
-The existing thermostat, sensor and radio settings remain controlled by the
-unfr0zen setup engine.</p>
+<p>In Plumage, choose <b>Set up a Nest over USB</b> and follow the
+<a href="../install/">browser setup guide</a>. It installs signed Thaw firmware
+with the native display hooks and the existing Home Assistant MQTT connection.
+For advanced source-based setup, the service option is <code>-panel</code>.
+The setup engine preserves existing thermostat, sensor and radio settings.</p>
 <p>Install the current companion from the separate
 <a href="https://github.com/booyasatoshi/plumage">Plumage repository</a>, following
 its installation guide for HACS or manual installation. Restart Home Assistant,
@@ -99,10 +101,10 @@ installed without rebuilding Thaw. Input, device commands, sleep and safety
 remain in the native runtime; a missing scene uses the built-in renderer.
 See <a href="../controller-visual-packs.md">controller visual packs</a> for the
 capability negotiation, content limits and installation protocol.</p>
-<p>The dedicated Thaw mark is the source for future release boot artwork.
+<p>The shared Nest-and-Plumage-feather mark supplies release boot artwork.
 Generate the approved splash and animation assets with
 <code>python3 utils/prepare_boot_artwork.py assets/boot/thaw-master.png</code>.
-The pipeline places the mark in an 88-pixel square centered on black and
+The pipeline places the mark in a 188×188-pixel square centered on black and
 supplies all 168 startup frames. The signed bundle carries these assets
 separately from controller themes. Updating this source prepares future builds;
 existing installations receive it only through a subsequent firmware update.
