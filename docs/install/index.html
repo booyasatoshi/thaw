@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Install · Thaw</title>
-    <meta name="description" content="Thaw signed Gen3 firmware and source-built USB setup: installation, backups and recovery references.">
+    <meta name="description" content="Install signed Thaw Gen 3 firmware with the Plumage browser wizard, with separate advanced recovery references.">
     <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
     <link rel="icon" type="image/png" href="../assets/logo.png" sizes="256x256">
     <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
@@ -16,7 +16,7 @@
 <body>
 <header>
     <div class="wrap">
-        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
+        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Nest thermostat and Plumage feather" width="50" height="50"><span>Thaw</span></a>
         <nav>
             <a href="../install/" class="active" aria-current="page">Install</a>
             <a href="../integrations/">Integrations</a>
@@ -32,17 +32,29 @@
         <div class="wrap">
             <h1>Install</h1>
             <ul class="toc" aria-label="On this page">
-                <li><a href="#before">Before you start</a></li>
-                <li><a href="#app">Build the USB tools</a></li>
-                <li><a href="#gen23">2nd &amp; 3rd generation and Thermostat E</a></li>
-                <li><a href="#gen1">1st generation</a></li>
-                <li><a href="#after">After setting up</a></li>
-                <li><a href="#trouble">Troubleshooting</a></li>
+                <li><a href="#wizard">Set up with Plumage</a></li>
+                <li><a href="#restart">Restart after setup</a></li>
+                <li><a href="#advanced">Advanced recovery reference</a></li>
                 <li><a href="#credits">Credits</a></li>
             </ul>
-            <p class="lede">Thaw adds local controls while keeping Nest's own thermostat software. Third-generation units can use the same Thaw browser wizard launched from Plumage. The generation-specific source-built recovery steps below remain available for other models and recovery.</p>
-            <div class="note"><strong>Set up a Gen 3 from Plumage.</strong> Choose <strong>Set up a Nest over USB</strong>, open Home Assistant over trusted HTTPS, and connect the Nest to the computer running the browser. The optional reset step transfers and verifies Google's supported USB reset file before installation; grant access to the Nest drive, then safely eject it through your computer when prompted and complete the Nest's initial Wi-Fi setup. The wizard installs authenticated Thaw firmware and waits for a fresh device report before automatic Plumage enrollment. Browser connection requests appear only when a new permission is needed. <a href="https://github.com/booyasatoshi/plumage/blob/main/docs/PLUMAGE.md#usb-setup">USB setup guide</a>.</div>
+            <p class="lede">For a third-generation Nest, Plumage provides the complete browser setup wizard and signed firmware. You do not need to compile Thaw or download a desktop application. Existing Nest settings are preserved.</p>
+            <h2 id="wizard">Set up with Plumage</h2>
+            <ol>
+                <li>Install the <a href="https://github.com/booyasatoshi/plumage">Plumage integration</a> in Home Assistant and open it over trusted HTTPS in a desktop browser with WebHID, WebUSB and Web Serial support.</li>
+                <li>Choose <b>Set up a Nest over USB</b>. Connect the Nest display directly to that computer with a USB data cable.</li>
+                <li>Follow the illustrated display-hold instructions and allow new browser connections when requested. Existing browser grants are reused when available.</li>
+                <li>Choose the Wi-Fi network and Home Assistant room when asked, or explicitly keep saved Wi-Fi. The wizard supplies the existing Home Assistant MQTT connection.</li>
+                <li>Leave the connection in place while the wizard authenticates, installs and reads back the firmware. Completion requires fresh matching boot, version and online state reports; it then opens this Nest's Plumage editor.</li>
+            </ol>
+            <p>The wizard preserves saved Nest settings and handles Wi-Fi provisioning. See the <a href="https://github.com/booyasatoshi/plumage/blob/main/docs/PLUMAGE.md#usb-setup">complete USB setup guide</a> for browser requirements and enrollment recovery.</p>
+            <h2 id="restart">Restart after setup</h2>
+            <p>For a manual restart, unplug USB, hold the display for about ten seconds and release, then give the ring one short press and release. Wait for the normal screen before reconnecting USB. Holding the display with USB connected enters the download mode used by installation. <a href="https://support.google.com/googlehome/answer/9247296?hl=en">Google's manual restart instructions</a> describe the hold followed by the short press.</p>
+            <p>Once installed, Thaw runs on the Nest. Normal use and signed OTA updates do not require a USB connection to the setup computer.</p>
             <div class="note">Your heating doesn't run while the display is off its base. Pick a time when you can do without it for half an hour.</div>
+
+            <details id="advanced">
+                <summary>Advanced source-based recovery reference</summary>
+                <p>The following inherited model-specific procedures are for recovery and development. They do not replace the Gen 3 browser wizard above or establish release validation for other models. Follow <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">BUILDING.md</a> when working on the source tools.</p>
 
             <h2 id="before"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Before you start</h2>
             <div class="cards">
@@ -84,7 +96,6 @@
 
             <p>Thaw does not currently publish Windows, macOS or Linux desktop installers. Follow <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">BUILDING.md</a> for source, firmware assets, dependencies and the USB setup tool. The executable and compatible file paths retain their <code>unfr0zen</code> names.</p>
             <p>The <a href="../download/">download page</a> lists signed Gen3 OTA assets for an existing installation with Thaw's release key enrolled. A stock thermostat needs initial USB setup; an OTA package is not a desktop installer. A unit using a different signing key needs an explicitly verified transition, rather than assuming an upstream installer will accept Thaw releases.</p>
-            <p>Upstream <a href="https://github.com/unfr0zen/unfr0zen/releases">unfr0zen releases</a> and <a href="https://unfr0zen.com/install/">installation instructions</a> describe upstream software. They are useful reference material and are not Thaw desktop downloads.</p>
 
             <h2 id="gen23"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/></svg>2nd &amp; 3rd generation and Thermostat E</h2>
             <p>The app walks you through these steps. You don't need any tools. Allow about half an hour.</p>
@@ -133,6 +144,7 @@
             <p>Still <b>Looking for your thermostat…</b> after half a minute? Try another cable: many cables only charge, and can't carry data. Plug it straight into the computer, not into a hub or a screen.</p>
 
             <h3 class="stage"><span>3</span>Choose what to add</h3>
+            <p>The historical source-tool screenshots below illustrate this advanced reference. The current Gen 3 setup path is the Plumage browser wizard above.</p>
             <div class="figures">
                 <figure>
                     <img class="app" src="../assets/app1.png" width="1192" height="912" loading="lazy" alt="The Integrations step: MQTT on with its broker address, and Matter on with its pairing code.">
@@ -342,6 +354,8 @@
                 <li>what the thermostat's screen showed.</li>
             </ul>
 
+            </details>
+
             <h2 id="credits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>Credits</h2>
             <p>Setup and recovery tooling derive from <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>; its original notices and component credits are retained.</p>
             <ul>
@@ -357,14 +371,14 @@
         <div class="footer-grid">
             <div>
                 <h2><a href="../">Thaw</a></h2>
-                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
+                <p>Local thermostat control and Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Open source</h3>
                 <p>Free and open source: no subscriptions or paid unlocks. The GPL-3.0 code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
                     <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
+                    <a href="https://github.com/booyasatoshi/thaw#credits-and-lineage" target="_blank" rel="noopener">Credits and lineage</a>
                 </div>
             </div>
         </div>

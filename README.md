@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/brand/thaw-wordmark-transparent.png" alt="Thaw — colorful, ice-covered lettering" width="260">
+<img src="assets/brand/thaw-wordmark-transparent.png" alt="Thaw — Nest thermostat with the Plumage feather" width="260">
 
 # Thaw
 
@@ -14,9 +14,9 @@
 
 </div>
 
-Thaw is an independently maintained **derivative of [unfr0zen](https://github.com/unfr0zen/unfr0zen)**. It combines that project's local thermostat, recovery and protocol foundation with a Fledge-derived controller interface, the separate Plumage Home Assistant companion, and substantial Thaw-specific display, interaction, sensor, power and update work.
+Thaw is an independently maintained **fork of [unfr0zen](https://github.com/unfr0zen/unfr0zen)**, with a controller substantially derived from [Fledge](https://github.com/sysmoon14/fledge). Its local thermostat, recovery and protocol foundation comes from unfr0zen; [Plumage](https://github.com/booyasatoshi/plumage) is the separate Home Assistant companion. The original projects retain credit for their work; see [credits and lineage](#credits-and-lineage).
 
-This repository is the Thaw product and firmware source, with its own branding, release stream and signing key. It is not an upstream unfr0zen release, and upstream does not maintain or endorse Thaw. The Git history retains the fork's ancestry; “derivative” describes its independent product direction, not a removal of its upstream code, credits or license. There is no assumption that the entire controller architecture will be merged upstream. Individual fixes can still be considered separately.
+This repository contains Thaw's firmware source, branding, signed releases and changes to display, interaction, sensors, power and updates. Thaw's releases are maintained separately; upstream does not maintain or endorse them. The Git history, source notices and licenses preserve the fork's ancestry.
 
 > [!CAUTION]
 > Initial installation rewrites the flash of the thermostat that controls heating and cooling. Keep a verified NAND backup and an alternative way to control the equipment while testing. Thaw is experimental software provided without warranty. Read [installation and recovery](#installation-and-recovery) and [disclaimers](#disclaimers) before modifying a device.
@@ -24,11 +24,11 @@ This repository is the Thaw product and firmware source, with its own branding, 
 ## Start here
 
 - **Already running Thaw:** use a signed [Thaw release](https://github.com/booyasatoshi/thaw/releases). See [updates](#signed-updates-and-real-progress).
-- **Want Home Assistant controls on the ring:** install Thaw with `--panel` and MQTT, then install the separately released [Plumage integration](https://github.com/booyasatoshi/plumage). See [controller setup](#home-assistant-controller).
-- **Starting with a stock or upstream installation:** build the Thaw USB recovery/setup tools from source and follow the [installation guide](docs/install/index.html). Published OTA packages are not desktop installers or a substitute for first-time setup.
+- **Want Home Assistant controls on the ring:** install [Plumage](https://github.com/booyasatoshi/plumage) and use its **Set up a Nest over USB** wizard. It configures Thaw and MQTT for the controller. See [controller setup](#home-assistant-controller).
+- **Starting with a third-generation Nest:** open **Set up a Nest over USB** in Plumage and follow the [browser installation guide](docs/install/index.html). The wizard supplies the signed firmware; no local build is required.
 - **Working on the project:** read [BUILDING.md](BUILDING.md), [the repository map](#source-layout) and [the derivative history](#release-history).
 
-As of **Thaw 1.6.1**, published Thaw releases provide **signed third-generation (`diamond3`) OTA firmware**, its update containers, checksums and provenance. Prebuilt Thaw desktop applications and official Thaw Gen 1, Gen 2 or Thermostat E release packages are not currently published. The inherited source contains additional platform and protocol implementations; that is separate from the release and hardware-validation scope below.
+Published Thaw releases provide **signed third-generation (`diamond3`) OTA firmware**, update containers, checksums and provenance. Plumage supplies the authenticated browser wizard for first-time Gen 3 setup. Prebuilt Thaw desktop applications and official Thaw Gen 1, Gen 2 or Thermostat E release packages are not currently published. Additional platform implementations remain in the source; their release and hardware-validation scope is separate.
 
 ## Thaw and Plumage
 
@@ -246,15 +246,15 @@ These are not Windows/macOS/Linux application archives. The desktop/CLI source i
 For a third-generation Nest, Plumage can launch the existing Thaw browser wizard
 from **Set up a Nest over USB**. Open Home Assistant over HTTPS in a desktop
 browser with WebHID, WebUSB and Web Serial support, and connect the USB data cable
-to that computer. Plumage serves the authenticated `web-v1.4.3` installer package
+to that computer. Plumage serves the authenticated browser installer package
 and checks for the latest stable signed Gen 3 firmware at the start of each new
 setup session. No platform-specific desktop executable is required for this path.
 
 The wizard installs or reflashes Thaw, preserving saved Nest settings. Follow
-the illustrated USB setup instructions; after installation, the wizard guides
-Wi-Fi connection on the thermostat. An existing working connection continues
-automatically. The wizard checks device identity through the USB stages;
-Plumage supplies the existing MQTT connection and automatically enrolls only after
+the illustrated USB setup instructions, choose the Wi-Fi network and room when
+asked, and allow new browser connections when prompted. Keeping saved Wi-Fi is
+an explicit choice. The wizard checks device identity through the USB stages;
+Plumage supplies its MQTT connection and automatically enrolls only after
 verified installed files and fresh matching boot/version reports. Reinstalling
 Thaw reuses an existing serial-based Plumage entry and retains its settings.
 The completion screen opens that Nest's Plumage editor.
@@ -340,11 +340,11 @@ Read the [update-progress reference](docs/update-progress.md) for MQTT fields an
 
 ## Thaw branding
 
-The Thaw logo spells **Thaw** in colorful, chunky, ice-covered lettering with melting drops. It replaces the historical upstream snowflake and the earlier “Don't be evil” boot artwork as this derivative's product identity.
+Thaw uses the approved shared **Nest-and-Plumage-feather** artwork: a dimensional Nest thermostat with the large blue, teal and coral feather. The master has a transparent background. It replaces the previous ice-lettering design in the README, application/site icons, native account/menu graphics, terminal artwork and supported recovery assets.
 
 The selected master, exports and provenance are documented in [assets/brand/README.md](assets/brand/README.md). Application/site icons, native menu/account graphics, terminal artwork and supported splash/recovery assets are derived from that shared design. Legacy asset filenames and installed native image paths can remain for compatibility.
 
-Approved boot artwork is separate from Plumage controller appearances. The approved splash/animation overlays and recovery-source assets are updated for **future builds**; they do not replace every vendor-owned/procedural graphic in the boot chain. New logos reach a device only through a subsequently built and installed firmware package. Previously published immutable releases retain their original artwork.
+Thaw 1.13.4 adds an early startup draw of the approved Nest-and-feather image before the native application starts, with kernel Google G suppression on supported Gen 3 boot configurations. The vendor-signed kernel stays intact. A brief blank interval can precede the startup image while the userspace renderer becomes available. Boot artwork remains separate from Plumage controller appearances. Host checks verify image decoding, placement, framebuffer bounds and boot configuration; physical appearance is verified separately after installation. Existing units receive these changes through a signed firmware update, and immutable older releases retain their original contents.
 
 ## Release history
 

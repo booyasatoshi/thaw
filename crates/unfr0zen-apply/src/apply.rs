@@ -10,6 +10,8 @@ use unfr0zen_core::common::scratch;
 use unfr0zen_core::local::LocalVolume;
 use unfr0zen_core::{nestlocal, nlclient, setup, Device, Error, Result};
 
+use crate::boot_logo;
+
 struct Logger;
 
 impl log::Log for Logger {
@@ -495,6 +497,20 @@ fn run(
         None
     };
     let options = settings.take_options(&mut bundle)?;
+    let boot_logo_requested = setup::early_boot_logo_requested(
+        target,
+        settings.mqtt.is_some()
+            || settings.matter.is_some()
+            || settings.zigbee
+            || settings.doom
+            || settings.external_temperature
+            || root.join(nestlocal::OPTIONS).is_file(),
+        options.boot_artwork.as_ref(),
+    )?;
+    // Validate the native layout before installing any files. Temporary
+    // initramfs mounts are owned by this guard and released on every exit.
+    let mut boot_access = if boot_logo_requested { Some(boot_logo::Native::open(root, live)?) } else { None };
+    let boot_migration = boot_access.as_mut().map(unfr0zen_core::boot_logo::Migration::prepare).transpose()?;
     // Setup decides whether nestlocal is written: a run with no integration
     // still rewrites an installed one. Moved out of the bundle, it costs no
     // more memory than a run with an integration.
@@ -529,10 +545,33 @@ fn run(
             ),
         },
     )?;
+    let mut boot_environment_changed = false;
+    if !dry_run {
+        if let (Some(migration), Some(access)) = (&boot_migration, boot_access.as_mut()) {
+            // The new early hook and runtime have now passed the setup's
+            // normal flash readback. Only now may the kernel G be suppressed.
+            let rcs = fs::read_to_string(root.join("etc/init.d/rcS"))?;
+            if !rcs.contains("# thaw: early boot artwork\n")
+                || !root.join(scratch::name("nestlabs/sbin/nestlocal")).is_file()
+            {
+                return Err(failure("early boot artwork runtime did not verify; kernel logo was not changed"));
+            }
+            boot_environment_changed = migration.apply(access, dry_run)?;
+        }
+    }
+    if let Some(access) = boot_access {
+        access.finish()?;
+    }
     let result = json!({
         "changes": changes.iter().map(|c| json!({"name": c.name, "action": c.action, "old": c.old, "new": c.new}))
             .collect::<Vec<_>>(),
         "nlclient": manifest.into_inner(),
+        "bootLogo": {
+            "required": boot_logo_requested,
+            "dryRun": dry_run,
+            "kernelLogoSuppressed": boot_logo_requested && !dry_run,
+            "environmentChanged": boot_environment_changed,
+        },
     });
     fs::write(out.join("result.json"), format!("{result:#}\n"))?;
     log::info!(

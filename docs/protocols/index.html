@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Protocols · Thaw</title>
-    <meta name="description" content="nestlocal's MQTT topics and payloads, Zigbee endpoints and clusters, and Matter endpoints: everything needed to write your own integration for a Nest Learning Thermostat set up with unfr0zen.">
+    <meta name="description" content="nestlocal's MQTT topics and payloads, Zigbee endpoints and clusters, and Matter endpoints: everything needed to write your own integration for a Nest Learning Thermostat running Thaw.">
     <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
     <link rel="icon" type="image/png" href="../assets/logo.png" sizes="256x256">
     <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
@@ -16,7 +16,7 @@
 <body>
 <header>
     <div class="wrap">
-        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
+        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Nest thermostat and Plumage feather" width="50" height="50"><span>Thaw</span></a>
         <nav>
             <a href="../install/">Install</a>
             <a href="../integrations/">Integrations</a>
@@ -92,7 +92,7 @@
                         <tr><td data-label="Topic"><code>set/visual_pack</code></td><td data-label="Direction">in, QoS 1, not retained</td><td data-label="Payload">Controller renderer API 1: bounded JSON <code>begin</code>/<code>chunk</code>/<code>commit</code>, installed <code>activate</code>, <code>reset</code> and <code>status</code>. Same transfer job, SHA-256 and acknowledged offsets; see <a href="https://github.com/booyasatoshi/thaw/blob/main/docs/controller-visual-packs.md">controller visual packs</a>. Retained deployment commands are ignored.</td></tr>
                         <tr><td data-label="Topic"><code>ui/visual_pack</code></td><td data-label="Direction">out, QoS 1, retained</td><td data-label="Payload">Renderer <code>api</code>, command <code>job</code>, state/error, transfer offset/size/hash, installed pack descriptors and actual durable <code>active</code> descriptor/hash. A requested choice is not an active acknowledgement.</td></tr>
                         <tr><td data-label="Topic"><code>ui/capabilities</code></td><td data-label="Direction">out, retained</td><td data-label="Payload">The control-panel feature roster, including supplied artwork and area photos. Card protocol 23 and renderer API 1 are unchanged: <code>visual_packs</code>, <code>renderer_api: 1</code> and <code>visual_pack_limits</code> advertise 1 MiB JSON, 16 KiB binary chunks, four installed packs and 300-second sessions. Thaw 1.7.0 adds <code>native_background_image</code>, <code>glance_line_artwork</code>, <code>privacy_report</code> and <code>configuration_chime</code> capabilities. Negotiate these before using the features. Thaw 1.7.1 also advertises <code>direct_primary_controls</code> and <code>photo_foreground_outline</code>. Thaw 1.10.0 advertises the optional <code>greeting</code> capability described below. Legacy native preset names are no longer advertised.</td></tr>
-                        <tr><td data-label="Topic"><code>privacy</code></td><td data-label="Direction">out, retained</td><td data-label="Payload">Schema 1 read-only credential presence, configured routing/blocking/destinations, and separately bounded Linux socket snapshots. Peer <code>connections</code> include local and remote endpoints; the separate <code>listeners</code> array identifies TCP listening endpoints with the same fixed process labels. Includes sample age, source, coverage, unavailable states and limitations; never credential values or account IDs. Socket rows do not measure traffic, prove connection direction or listener reachability, or establish absence of Google contact. See the <a href="https://github.com/booyasatoshi/thaw/blob/main/docs/privacy-report.md">privacy report contract</a>.</td></tr>
+                        <tr><td data-label="Topic"><code>privacy</code></td><td data-label="Direction">out, retained</td><td data-label="Payload">Schema 1 read-only credential presence, configured routing/blocking/destinations, optional boot-artwork/renderer evidence, and separately bounded Linux socket snapshots. Peer <code>connections</code> include local and remote endpoints; the separate <code>listeners</code> array identifies TCP listening endpoints with the same fixed process labels. Includes sample age, source, coverage, unavailable states and limitations; never credential values or account IDs. Socket rows do not measure traffic, prove connection direction or listener reachability, or establish absence of Google contact. See the <a href="https://github.com/booyasatoshi/thaw/blob/main/docs/privacy-report.md">privacy report contract</a>.</td></tr>
                         <tr><td data-label="Topic"><code>set/configuration_applied</code></td><td data-label="Direction">in, not retained</td><td data-label="Payload">When advertised, <code>{"id":"unique-action-id"}</code> requests one confirmation chime after an intentional companion save/activation succeeds. Bounded, deduplicated and rate limited; retained replay is ignored. Asset chunks and routine state refreshes must stay quiet.</td></tr>
                         <tr><td data-label="Topic"><code>set/ui</code> compatibility</td><td data-label="Direction">in, retained</td><td data-label="Payload">The exclusive <code>device_use</code> mechanism from Thaw 1.11.0 is retired. <code>device_use</code> and <code>device_use_request_id</code> are ignored; an old retained controller choice or local role file cannot hide the thermostat card, heating settings or external climate cards. The <code>device_use</code> capability is no longer advertised and the retained <code>ui/device_use</code> acknowledgement is cleared. Existing explicit card visibility, order, wake, photo, source and limit fields retain their meanings. Card protocol 23 and renderer API 1 are unchanged.</td></tr>
                         <tr><td data-label="Topic"><code>set/greeting</code></td><td data-label="Direction">in, QoS 1, not retained</td><td data-label="Payload">Only when <code>ui/capabilities.greeting</code> advertises <code>{"schema":1,"command":"greeting","max_text_chars":80,"max_ttl_ms":10000,"duration_ms":4000}</code>. Send <code>{"schema":1,"id":"unique-arrival-id","text":"Good evening Virgil","issued_at_ms":1800000000000,"expires_at_ms":1800000005000}</code> with current Unix-millisecond timestamps. The ID is 1–64 ASCII letters, digits or <code>-_.:</code>; text is 1–80 printable Unicode characters. Payloads are bounded at 1 KiB. A valid device clock is required; expiry must follow issue time by at most 10 seconds, issue time may be at most 2 seconds ahead, and expired requests are refused. The last 64 IDs are deduplicated in memory; retained replay is ignored. Greetings are silent and last at most four seconds or their remaining expiry. Only passive home, carousel and Glance screens can show them; user interaction, native prompts, alerts, editing, previews, timers and other display owners take priority. Busy requests are dropped, never queued for later. Any ring or button input dismisses a greeting without operating a covered control. A dark screen may wake only when its configured close-approach policy allows it; normal power policy resumes afterward. Text, person association, local-time wording and proximity decisions belong to the companion; Thaw stores no person or beacon identity.</td></tr>
@@ -601,14 +601,14 @@ done</code></pre>
         <div class="footer-grid">
             <div>
                 <h2><a href="../">Thaw</a></h2>
-                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
+                <p>Local thermostat control and Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Open source</h3>
                 <p>Free and open source: no subscriptions or paid unlocks. The GPL-3.0 code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
                     <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
+                    <a href="https://github.com/booyasatoshi/thaw#credits-and-lineage" target="_blank" rel="noopener">Credits and lineage</a>
                 </div>
             </div>
         </div>

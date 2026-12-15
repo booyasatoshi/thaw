@@ -29,8 +29,8 @@ pub const LOGO: &str = include_str!("logo.txt");
 /// padded to the widest line in [`LOGO`].
 pub const LOGO_RGB: &[u8] = include_bytes!("logo.rgb");
 
-/// The colours down the diamond3 boot logo's UNFROZEN text, top to bottom,
-/// so the terminal and the window colour the logo the same.
+/// Fallback accent colours for terminal and window renderers without the
+/// per-cell RGB artwork.
 pub use unfr0zen_core::boot_branding::GRADIENT as LOGO_GRADIENT;
 
 /// The boot logo's colour at height `t` (0 at the top, 1 at the bottom).

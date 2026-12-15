@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Thaw</title>
-    <meta name="description" content="Thaw adds local Home Assistant controls to the Nest Learning Thermostat, built on unfr0zen with the Plumage companion.">
+    <meta name="description" content="Thaw firmware and the Plumage companion add local Home Assistant controls to the Nest Learning Thermostat.">
     <meta property="og:title" content="Thaw">
     <meta property="og:description" content="Local Nest thermostat control with Thaw and the Plumage Home Assistant companion.">
     <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">
@@ -14,12 +14,11 @@
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
     <link rel="preload" href="./assets/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="./style.css">
-    <script type="module" src="./carousel.js"></script>
 </head>
 <body>
 <header>
     <div class="wrap">
-        <a href="./" class="brand" aria-label="Thaw home"><img src="./assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
+        <a href="./" class="brand" aria-label="Thaw home"><img src="./assets/thaw-wordmark.png" alt="Nest thermostat and Plumage feather" width="50" height="50"><span>Thaw</span></a>
         <nav>
             <a href="./install/">Install</a>
             <a href="./integrations/">Integrations</a>
@@ -36,14 +35,14 @@
             <div class="hero-body">
                 <div>
                     <h1>Take back control of your Nest thermostat</h1>
-                    <p>Thaw builds on unfr0zen with local thermostat control, Home Assistant cards and controller visual packs from <a href="https://github.com/booyasatoshi/plumage">Plumage</a>. Current releases provide signed OTA firmware for the third-generation Nest Learning Thermostat.</p>
+                    <p>Thaw provides local thermostat control, Home Assistant cards and controller visual packs from <a href="https://github.com/booyasatoshi/plumage">Plumage</a>. Set up a third-generation Nest in the Plumage browser wizard, then use signed firmware updates over your network.</p>
                 </div>
                 <div class="hero-actions">
                     <div class="buttons">
-                        <a href="./download/" class="btn btn-primary">Download</a>
+                        <a href="./install/" class="btn btn-primary">Set up with Plumage</a>
                         <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark" target="_blank" rel="noopener">View on GitHub</a>
                     </div>
-                    <p class="action-detail">Free and open source. Gen3 signed OTA releases; USB tools build from source.</p>
+                    <p class="action-detail">Free and open source. Browser setup for Gen 3; signed updates after installation.</p>
                     <div class="quicklinks">
                         <a class="link" href="https://github.com/booyasatoshi/thaw/releases" target="_blank" rel="noopener">What's new</a>
                         <a class="link" href="./integrations/">Integrations</a>
@@ -59,13 +58,13 @@
             <h2>More from the thermostat you already own</h2>
             <p class="section-intro">Keep working hardware useful with local MQTT and Home Assistant. The inherited Matter and Zigbee implementations remain in the source; validation varies by device and protocol.</p>
             <div class="routes">
-                <svg class="dial" viewBox="0 0 240 240" role="img" aria-label="A thermostat running nestlocal, reading 20.5 degrees">
+                <svg class="dial" viewBox="0 0 240 240" role="img" aria-label="A thermostat running Thaw, reading 20.5 degrees">
                     <circle class="dial-body" cx="120" cy="120" r="119"/>
                     <circle class="dial-face" cx="120" cy="120" r="100"/>
                     <path class="dial-ticks" d="M60.6 179.4A84 84 0 1 1 178.08 180.69" pathLength="72.336"/>
                     <path class="dial-ticks dial-ticks-on" d="M47.25 78A84 84 0 0 1 120 36" pathLength="16"/>
                     <text class="dial-temp" x="120" y="138">20<tspan class="dial-half" dy="-21">5</tspan></text>
-                    <text class="dial-label" x="120" y="166">nestlocal</text>
+                    <text class="dial-label" x="120" y="166">Thaw</text>
                 </svg>
                 <div class="wires" aria-hidden="true">
                     <svg class="wire-lines" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -163,7 +162,7 @@
                   addEventListener("resize", update);
                   update();
                 }
-                dial.setAttribute("aria-label", "A thermostat running nestlocal");
+                dial.setAttribute("aria-label", "A thermostat running Thaw");
               }
             </script>
         </div>
@@ -171,20 +170,10 @@
 
     <section class="app">
         <div class="wrap">
-            <h2>USB recovery tools</h2>
-            <p class="section-intro">The inherited USB setup and recovery tools build from source for desktop systems. These screenshots show the unfr0zen tool; Thaw does not currently publish desktop installers. See the <a href="https://github.com/booyasatoshi/thaw/blob/main/BUILDING.md">build guide</a> before connecting a thermostat with a USB data cable.</p>
-            <div class="shots" role="group" aria-roledescription="carousel" aria-label="The inherited unfr0zen USB tool on macOS">
-                <div class="shot-tabs" hidden>
-                    <button class="shot-tab" type="button" aria-current="true">Integrations</button>
-                    <button class="shot-tab" type="button">Features</button>
-                    <button class="shot-tab" type="button">Backups</button>
-                </div>
-                <div class="shot-stack">
-                    <img class="screenshot is-shown" src="./assets/app1.png" width="1192" height="912" alt="The Set up page's Integrations step: MQTT with its broker, and Matter with its pairing code.">
-                    <img class="screenshot" src="./assets/app2.png" width="1192" height="912" aria-hidden="true" alt="The Set up page's Features step: Nest and Google servers blocked with a time server, SSH, the USB console and Doom.">
-                    <img class="screenshot" src="./assets/app3.png" width="1192" height="912" aria-hidden="true" alt="The Backups page: NAND backups of different thermostats, with a map of the selected backup's NAND.">
-                </div>
-            </div>
+            <h2>Set up in Plumage</h2>
+            <p class="section-intro">Install the Plumage integration in Home Assistant, open <b>Set up a Nest over USB</b>, and follow the illustrated browser wizard. Choose Wi-Fi and a room when asked. The wizard verifies the signed firmware, installs it, and enrolls the Nest after fresh online reports arrive. No local compilation or desktop installer is required.</p>
+            <p><a class="btn btn-primary" href="./install/">Browser setup guide</a> <a class="link" href="./download/">Signed firmware releases</a></p>
+            <p>Thaw is an independent fork of <a href="https://github.com/unfr0zen/unfr0zen">unfr0zen</a>, with controller work substantially derived from <a href="https://github.com/sysmoon14/fledge">Fledge</a>. Original authors retain credit for the recovery, thermostat and controller foundations. See <a href="https://github.com/booyasatoshi/thaw#credits-and-lineage">credits and lineage</a>.</p>
         </div>
     </section>
 
@@ -219,14 +208,14 @@
         <div class="footer-grid">
             <div>
                 <h2><a href="./">Thaw</a></h2>
-                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
+                <p>Local thermostat control and Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Free and open source</h3>
                 <p>No subscriptions or paid unlocks. The code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
                     <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
+                    <a href="https://github.com/booyasatoshi/thaw#credits-and-lineage" target="_blank" rel="noopener">Credits and lineage</a>
                 </div>
             </div>
         </div>

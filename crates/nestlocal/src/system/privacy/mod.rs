@@ -1,6 +1,7 @@
 //! Read-only privacy evidence. Configuration is separate from socket snapshots;
 //! neither is an attestation of network isolation or Google account ownership.
 
+mod boot_artwork;
 mod configuration;
 mod enforcement;
 mod observation;

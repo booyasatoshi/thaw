@@ -27,6 +27,8 @@
 
 #[cfg(unix)]
 mod apply;
+#[cfg(unix)]
+mod boot_logo;
 
 #[cfg(unix)]
 fn main() {

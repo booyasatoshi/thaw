@@ -16,7 +16,7 @@
 <body>
 <header>
     <div class="wrap">
-        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Thaw" width="110" height="50"></a>
+        <a href="../" class="brand" aria-label="Thaw home"><img src="../assets/thaw-wordmark.png" alt="Nest thermostat and Plumage feather" width="50" height="50"><span>Thaw</span></a>
         <nav>
             <a href="../install/">Install</a>
             <a href="../integrations/" class="active" aria-current="page">Integrations</a>
@@ -44,7 +44,7 @@
                 <li><a href="#themes">Controller appearance</a></li>
                 <li><a href="#doom">Doom</a></li>
             </ul>
-            <p class="lede">Integrations are chosen during source-built USB setup: tick them in the app, or pass them to the <code>unfr0zen</code> command-line tool. To change them, run setup again. Current published Thaw packages are signed Gen3 OTA; the reference below also describes inherited device and protocol implementations whose validation varies.</p>
+            <p class="lede">For a third-generation Nest, start with the <a href="../install/">Plumage browser wizard</a>. It configures Wi-Fi and the existing Home Assistant MQTT connection while installing signed Thaw firmware. After setup, Plumage supplies the controller editor, schedules and appearance packs. The reference below also documents advanced source-tool options and inherited protocols whose model validation varies.</p>
             <p>Initial installation on stock firmware requires a computer and a USB data connection. After setup, no always-connected setup host is needed: Thaw runs on the thermostat, and signed OTA updates can arrive over the configured network transport. Your Home Assistant, broker or coordinator still provides its usual integration services.</p>
             <p><b>Basic Home Assistant thermostat entities</b> come through the standard MQTT or Matter integration, or ZHA/Zigbee2MQTT. The following custom integrations are optional and serve different purposes:</p>
             <ul>
@@ -151,7 +151,7 @@
 <pre><code>action: mqtt.publish
 data:
   topic: nestlocal/&lt;serial&gt;/set/update
-  payload: http://nas.lan/unfr0zen-diamond3-v0.5.0.ota</code></pre>
+  payload: http://updates.example.test/unfr0zen-diamond3-vX.Y.Z.ota</code></pre>
             <h3>Weather and clock</h3>
             <p>Two Home Assistant blueprints replace what Google supplied. Both need MQTT; on Zigbee, see <a href="#zigbee">Zigbee</a>.</p>
             <div class="cards cards-wide">
@@ -335,8 +335,7 @@ data:
                 <li><b>Hot water:</b> its on periods, its boost and its on/off, where the unit has hot water control.</li>
                 <li><b>Over any of the thermostat's integrations:</b> MQTT, Zigbee2MQTT, ZHA or Matter. A thermostat on MQTT is discovered. On Zigbee2MQTT the calendar first appears once all seven days have answered. A heat-cool week with more than 56 distinct transitions can be edited over MQTT or Zigbee.</li>
             </ul>
-            <p>Home Assistant 2026.10 or later. Open the integration in Home Assistant's Marketplace (HACS on 2026.10), download it and restart Home Assistant, then add it:</p>
-            <p class="badge"><a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=unfr0zen&amp;repository=homeassistant-unfr0zen&amp;category=integration" target="_blank" rel="noopener"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open the unfr0zen integration in the Marketplace"></a> <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=unfr0zen" target="_blank" rel="noopener"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add the unfr0zen integration"></a></p>
+            <p>For Thaw, install <a href="https://github.com/booyasatoshi/plumage">Plumage</a> for its bundled schedule editor and dashboard card. The upstream calendar capabilities above are retained as a separate compatibility reference, not a required installation step.</p>
             <h3 id="schedule-holds">Pause the schedule or hold a temperature</h3>
             <p>These controls come from the native MQTT, Zigbee or Matter integration, not the calendar extension. Matter offers <b>Schedule enabled</b> and <b>Hold</b> switches and a <b>Hold duration</b> select with 1, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720 and 1440 minute presets. A non-preset duration set elsewhere shows <b>Custom duration</b>, never the nearest preset. This select cannot enter arbitrary minutes: the standard Thermostat duration attribute <code>0x0024</code> reads and accepts every whole minute from 1 to 1440. Selecting Custom duration preserves the current custom minutes and renews an active hold; it is refused when a preset is active. ZHA uses standard Binary Output switches and an Analog Output number with a 1-minute step. MQTT and Zigbee2MQTT offer a schedule switch, a hold switch and a hold duration number.</p>
             <p><b>Nest schedule</b> turns the current mode's schedule on or off without deleting it. Off saves the week on the thermostat and replaces its running week with an empty one; On restores the saved week and its target for the current time. Heating, cooling and heat-cool keep separate saved weeks. This does not change the HVAC mode, exit Eco or affect hot water.</p>
@@ -357,7 +356,7 @@ data:
                         <tr><td data-label="App">Your key, under SSH</td><td data-label="CLI"><code>--ssh-public-key FILE</code></td><td data-label="What it does">Requires <code>--ssh</code>. Adds one OpenSSH public key to root's authorized keys without replacing existing keys. For a 3rd-generation Nest, supply an RSA public key (such as <code>id_rsa.pub</code>). Its stock OpenSSH 6.0 predates Ed25519 support. With OpenSSH 8.8 or later on your computer, use <code>-o PubkeyAcceptedAlgorithms=+ssh-rsa</code> for that thermostat's RSA login. The 1st and 2nd generations support Ed25519 through Dropbear. Supply a public <code>.pub</code> file, never a private key.</td></tr>
                         <tr><td data-label="App">USB console</td><td data-label="CLI"><code>--usb-shell</code></td><td data-label="What it does">Root shell on the unit's USB serial port. On the 2nd generation it installs a kernel with a USB serial port, booted ahead of the stock one, which stays as the fallback.</td></tr>
                         <tr><td data-label="App">Allow password login, turned off</td><td data-label="CLI"><code>--ssh-key-only</code></td><td data-label="What it does">Requires <code>--ssh-public-key</code>. SSH takes the key only: root's password is refused over SSH.</td></tr>
-                        <tr><td data-label="App">Root password</td><td data-label="CLI"><code>--root-password PASSWORD</code></td><td data-label="What it does">For SSH and the USB shell (default <code>unfr0zen</code>).</td></tr>
+                        <tr><td data-label="App">Root password</td><td data-label="CLI"><code>--root-password PASSWORD</code></td><td data-label="What it does">For SSH and the USB shell; set an explicit password when enabling remote shells.</td></tr>
                         <tr><td data-label="App">Backplate simulator (1H1C)</td><td data-label="CLI"><code>--backplate-sim</code></td><td data-label="What it does">Legacy developer option. Thaw disables native simulation during setup and startup and uses real hardware sensors.</td></tr>
                         <tr><td data-label="App">Allow unsigned updates</td><td data-label="CLI"><code>--allow-unsigned-updates</code></td><td data-label="What it does">The unit installs updates that Thaw's enrolled release key does not sign, such as your own builds, and older versions than the one it runs. Off, it installs only official releases, never going back.</td></tr>
                         <tr><td data-label="App">Not available</td><td data-label="CLI"><code>--wait-usb SECONDS</code></td><td data-label="What it does">How long to wait for the unit in USB download mode after the prompt to put it there (default 120).</td></tr>
@@ -426,14 +425,14 @@ data:
         <div class="footer-grid">
             <div>
                 <h2><a href="../">Thaw</a></h2>
-                <p>Local thermostat control, built on unfr0zen, with Home Assistant cards from Plumage.</p>
+                <p>Local thermostat control and Home Assistant cards from Plumage.</p>
             </div>
             <div>
                 <h3>Open source</h3>
                 <p>Free and open source: no subscriptions or paid unlocks. The GPL-3.0 code is yours to study, modify and share. Contributions and support are welcome.</p>
                 <div class="footer-actions">
                     <a href="https://github.com/booyasatoshi/thaw" class="btn btn-dark btn-small" target="_blank" rel="noopener">View on GitHub</a>
-                    <a href="https://github.com/unfr0zen/unfr0zen" target="_blank" rel="noopener">Upstream unfr0zen</a>
+                    <a href="https://github.com/booyasatoshi/thaw#credits-and-lineage" target="_blank" rel="noopener">Credits and lineage</a>
                 </div>
             </div>
         </div>

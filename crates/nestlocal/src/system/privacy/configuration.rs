@@ -50,6 +50,7 @@ pub(super) struct Configuration {
     destinations: Value,
     connectivity: OnceLock<Value>,
     firewall: OnceLock<Value>,
+    boot_artwork: OnceLock<Value>,
 }
 
 impl Configuration {
@@ -96,6 +97,7 @@ impl Configuration {
             }),
             connectivity: OnceLock::new(),
             firewall: OnceLock::new(),
+            boot_artwork: OnceLock::new(),
         }
     }
 
@@ -126,6 +128,7 @@ impl Configuration {
                 "firewall":self.firewall.get_or_init(super::enforcement::collect),
             },
             "destinations":destinations,
+            "boot_artwork":self.boot_artwork.get_or_init(super::boot_artwork::collect),
         })
     }
 }
