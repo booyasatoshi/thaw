@@ -11,7 +11,7 @@ const IDS = Object.freeze({
   setup: { vendorId: INITRAMFS_USB.usbVendorId, productId: INITRAMFS_USB.usbProductId },
 });
 const serialIds = (ids) => ({ usbVendorId: ids.vendorId, usbProductId: ids.productId });
-const permissionLabel = (permission) => (permission.kind === "serial" ? "Allow serial access" : "Allow USB access");
+const PERMISSION_LABEL = "Allow connection";
 const DOWNLOAD_GUIDANCE =
   "Keep USB connected. Hold the display centre inward for about 10 seconds and release when it goes dark. Do not press it again. A dark screen is expected while waiting for USB setup.";
 const RETRY_PREPARATION_GUIDANCE =
@@ -67,6 +67,12 @@ export class WizardController {
     this.authorized = false;
     this.prepared = false;
     this.busy = false;
+    this.initializing = true;
+    this.guardChecking = false;
+    this.permissionRequestActive = false;
+    this.wifiInspecting = false;
+    this.wifiProbeCount = 0;
+    this.wifiNextProbeAt = null;
     this.polling = false;
     this.stopped = false;
     this.complete = false;
@@ -143,6 +149,34 @@ export class WizardController {
       !this.complete &&
       (this.enrollmentPending ||
         (this.authorized && !this.pendingPermission && ["waiting", "application"].includes(mode)));
+    const waitingForPermission = Boolean(
+      this.authorized && this.pendingPermission && !this.permissionRequestActive && !this.busy,
+    );
+    const wifiRetryPending = Boolean(
+      this.pendingWifiSetup && !this.wifiInfo?.supported && this.wifiInfo?.retryable && this.wifiProbeCount < 3,
+    );
+    const showActivity =
+      !this.stopped &&
+      !this.complete &&
+      (this.initializing ||
+        this.guardChecking ||
+        this.busy ||
+        this.permissionRequestActive ||
+        waitingForDevice ||
+        waitingForPermission ||
+        this.wifiInspecting ||
+        wifiRetryPending);
+    const activityText = this.initializing
+      ? "Checking the signed installation files…"
+      : this.permissionRequestActive
+        ? "Choose your thermostat in the browser’s connection window…"
+        : waitingForPermission
+          ? `Waiting for browser permission. Select ${PERMISSION_LABEL} to continue.`
+          : this.wifiInspecting || wifiRetryPending
+            ? "Checking the Nest’s Wi-Fi configuration. Keep USB connected…"
+            : this.guardChecking && !this.busy
+              ? "Checking the thermostat’s USB connection…"
+              : null;
     const awaitingApplication =
       this.manifest?.requiresApplicationStart === true &&
       !this.authorized &&
@@ -165,13 +199,23 @@ export class WizardController {
       instruction: this.instruction,
       mode,
       modeStatus,
-      busy: this.busy,
+      busy: this.busy || this.permissionRequestActive || this.wifiInspecting,
+      showActivity,
+      activityText,
+      waitingForPermission,
       waitingForDevice,
       enrollmentPending: this.enrollmentPending,
       reportedToHomeAssistant,
       showWifiStep: this.deps.portable === true,
       wifiBeforeInstall: this.usbWifi(),
-      showWifiForm: Boolean(this.pendingWifiSetup) && !this.stopped,
+      showWifiForm: Boolean(this.pendingWifiSetup && this.wifiInfo?.supported) && !this.stopped,
+      showWifiUnavailable: Boolean(this.pendingWifiSetup && !this.wifiInfo?.supported) && !this.stopped,
+      showWifiSkip:
+        Boolean(this.pendingWifiSetup && !this.wifiInfo?.supported) &&
+        !this.stopped &&
+        !this.busy &&
+        !this.wifiInspecting,
+      wifiReason: this.wifiInfo?.reason || "",
       wifiChoice: this.wifiChoice,
       wifiSavedSsid: this.wifiInfo?.savedSsid || null,
       wifiError: this.wifiError,
@@ -191,9 +235,11 @@ export class WizardController {
       primaryText: this.targetConfirmationPending
         ? "Use this Nest"
         : this.pendingWifiSetup
-          ? "Install Thaw"
+          ? this.wifiInfo?.supported
+            ? "Install Thaw"
+            : "Check Wi-Fi again"
           : this.pendingPermission && (this.authorized || this.newRunReset)
-            ? permissionLabel(this.pendingPermission)
+            ? PERMISSION_LABEL
             : this.complete
               ? "Installed"
               : this.authorized && mode === "application" && !this.steps.loadStarted
@@ -205,6 +251,8 @@ export class WizardController {
                     : "Install Thaw",
       primaryDisabled:
         this.busy ||
+        this.permissionRequestActive ||
+        this.wifiInspecting ||
         this.stopped ||
         this.complete ||
         !this.prepared ||
@@ -270,6 +318,8 @@ export class WizardController {
     this.manifest = manifest;
   }
   async initialize(manifest = null) {
+    this.initializing = true;
+    this.emit();
     try {
       this.acceptManifest(manifest || (await this.deps.getManifest()));
       requireCheck(
@@ -358,15 +408,28 @@ export class WizardController {
       await this.tick();
     } catch (error) {
       await this.stop(error, "Prepare installer");
+    } finally {
+      this.initializing = false;
+      this.emit();
     }
-    this.emit();
   }
   // Called directly by the one primary button. Do not add an await before a
   // browser request: Chromium requires the original user activation.
   primary(wifiSelection = null) {
-    if (this.busy || this.stopped || this.complete || !this.prepared) return Promise.resolve();
+    if (
+      this.busy ||
+      this.permissionRequestActive ||
+      this.wifiInspecting ||
+      this.stopped ||
+      this.complete ||
+      !this.prepared
+    )
+      return Promise.resolve();
     if (this.targetConfirmationPending) return this.confirmTarget();
-    if (this.pendingWifiSetup) return this.submitWifi(wifiSelection || { mode: this.wifiChoice });
+    if (this.pendingWifiSetup) {
+      if (!this.wifiInfo?.supported && wifiSelection?.mode !== "keep") return this.reprobeWifi();
+      return this.submitWifi(wifiSelection || { mode: this.wifiChoice });
+    }
     if (this.newRunReset) return this.pendingPermission ? this.requestPendingPermission() : Promise.resolve();
     const starting = !this.authorized;
     if (starting && this.manifest.requiresApplicationStart === true) {
@@ -384,21 +447,24 @@ export class WizardController {
     if (this.pendingPermission) return this.requestPendingPermission();
     return starting ? this.start() : Promise.resolve();
   }
-  requestPendingPermission() {
+  requestPendingPermission({ automatic = false } = {}) {
     const permission = this.pendingPermission;
+    if (!permission || this.permissionRequestActive) return Promise.resolve();
+    this.permissionRequestActive = true;
     this.instruction = "Allow your browser to connect";
     this.detail =
       this.deps.portable && permission.key === "download"
-        ? `${DOWNLOAD_GUIDANCE} Select the USB download device when it appears in the browser window and choose Connect.`
+        ? `${DOWNLOAD_GUIDANCE} Select the connected thermostat when it appears in the browser window and choose Connect.`
         : `In the browser window, select the connected thermostat and choose Connect.`;
     this.emit();
     let selected;
     try {
       selected = this.deps.requestPermission(permission.kind, permission.ids);
     } catch (error) {
-      return this.permissionFailure(error);
+      this.permissionRequestActive = false;
+      return this.permissionFailure(error, automatic);
     }
-    return this.acceptPermission(permission, selected);
+    return this.acceptPermission(permission, selected, automatic);
   }
   async startFromApplication() {
     this.busy = true;
@@ -605,8 +671,27 @@ export class WizardController {
     }
     if (!this.stopped) await this.tick();
   }
+  async readGuard() {
+    this.guardChecking = true;
+    this.emit();
+    try {
+      return await this.deps.getGuard();
+    } finally {
+      this.guardChecking = false;
+      this.emit();
+    }
+  }
+  transientActivation() {
+    try {
+      return this.deps.hasTransientActivation
+        ? this.deps.hasTransientActivation() === true
+        : typeof navigator !== "undefined" && navigator.userActivation?.isActive === true;
+    } catch {
+      return false;
+    }
+  }
   async checkedGuard(mode) {
-    const evidence = await this.deps.getGuard();
+    const evidence = await this.readGuard();
     requireCheck(
       detectedMode(evidence, this.receipt.expectedSerial) === mode,
       "The intended thermostat is no longer connected in the required installation state. No operation will be replayed.",
@@ -707,16 +792,17 @@ export class WizardController {
     } else this.detail = `${label}. Keep the USB cable connected.`;
     this.emit();
   }
-  async permissionFailure(error) {
+  async permissionFailure(error, automatic = false) {
     this.instruction = "Allow your browser to connect";
-    this.detail =
-      this.deps.portable && this.pendingPermission?.key === "download"
-        ? `No USB download connection was selected. ${DOWNLOAD_GUIDANCE} Select Allow USB access to try again, then choose the USB download device when it appears.`
-        : `No connection was selected. Select ${permissionLabel(this.pendingPermission)} to try again, then select the connected thermostat and choose Connect.`;
+    this.detail = ["SecurityError", "NotAllowedError"].includes(error.name)
+      ? `Your browser needs permission for this connection. Select ${PERMISSION_LABEL} to open its connection window.${automatic ? " A click is required by this browser." : " If it remains blocked, check this site’s connection permission."}`
+      : this.deps.portable && this.pendingPermission?.key === "download"
+        ? `No thermostat connection was selected. ${DOWNLOAD_GUIDANCE} Select ${PERMISSION_LABEL} to try again, then choose the connected thermostat when it appears.`
+        : `No connection was selected. Select ${PERMISSION_LABEL} to try again, then select the connected thermostat and choose Connect.`;
     this.log(`Browser connection was not selected: ${error.message || error}`);
     this.emit();
   }
-  async acceptPermission(permission, selected) {
+  async acceptPermission(permission, selected, automatic = false) {
     this.busy = true;
     this.emit();
     try {
@@ -737,8 +823,9 @@ export class WizardController {
       // No transfer has started here. Dismissed/denied selection alone is
       // retryable; actual transport and installation failures are not.
       if (!this.pendingPermission) await this.stop(error, "Record connection permission");
-      else await this.permissionFailure(error);
+      else await this.permissionFailure(error, automatic);
     } finally {
+      this.permissionRequestActive = false;
       this.busy = false;
       this.emit();
     }
@@ -754,9 +841,11 @@ export class WizardController {
     }
     if (handles.length === 1) {
       this.handles.set(key, handles[0]);
+      if (this.pendingPermission?.key === key) this.pendingPermission = null;
       return handles[0];
     }
-    this.pendingPermission = { key, kind, ids, mode };
+    const samePending = this.pendingPermission?.key === key && this.pendingPermission.mode === mode;
+    if (!samePending) this.pendingPermission = { key, kind, ids, mode, autoAttempted: false };
     if (this.authorized) {
       this.instruction = "Allow your browser to connect";
       const purpose =
@@ -766,11 +855,22 @@ export class WizardController {
           "recovery-serial": "control setup",
           "setup-serial": "run the installation",
         }[key] || "continue setup";
-      this.detail = `Your browser needs permission to ${purpose}. Select ${permissionLabel(this.pendingPermission)}, select the connected thermostat, then choose Connect.`;
+      this.detail = `Your browser needs permission to ${purpose}. Select ${PERMISSION_LABEL}, select the connected thermostat, then choose Connect.`;
       if (this.deps.portable && key === "download")
-        this.detail = `${DOWNLOAD_GUIDANCE} Then select Allow USB access and choose the USB download device in your browser.`;
+        this.detail = `${DOWNLOAD_GUIDANCE} Then select ${PERMISSION_LABEL} and choose the connected thermostat in your browser.`;
     }
     this.emit();
+    if (
+      this.authorized &&
+      !this.busy &&
+      !this.permissionRequestActive &&
+      !this.pendingPermission.autoAttempted &&
+      this.transientActivation()
+    ) {
+      this.pendingPermission.autoAttempted = true;
+      await this.requestPendingPermission({ automatic: true });
+      return this.handles.get(key) || null;
+    }
     return null;
   }
   async tick() {
@@ -785,7 +885,20 @@ export class WizardController {
         if (!this.busy) await this.checkEnrollment();
         return;
       }
-      this.evidence = await this.deps.getGuard();
+      if (this.pendingWifiSetup) {
+        if (
+          !this.busy &&
+          !this.wifiInspecting &&
+          !this.wifiInfo?.supported &&
+          this.wifiInfo?.retryable &&
+          this.wifiProbeCount < 3 &&
+          Date.now() >= this.wifiNextProbeAt
+        )
+          await this.reprobeWifi();
+        this.emit();
+        return;
+      }
+      this.evidence = await this.readGuard();
       if (!this.authorized && !this.newRunReset && this.mode() === "application") this.applicationStartVerified = true;
       this.emit();
       if (!this.busy && this.prepared) {
@@ -1027,27 +1140,59 @@ export class WizardController {
         try {
           if (this.usbWifi()) {
             await this.verifySetupIdentity(setup.shell);
-            const metadata = await (this.deps.inspectWifi || inspectWifi)(setup.shell);
-            this.wifiInfo = {
-              supported: metadata.supported === true,
-              savedSsid: typeof metadata.savedSsid === "string" ? metadata.savedSsid : null,
-              reason:
-                metadata.supported === true
-                  ? null
-                  : "Wi-Fi configuration is unavailable for this Nest. You can keep its saved network settings.",
-            };
             this.pendingWifiSetup = setup;
             retained = true;
             this.phase = "Step 3 · Wi-Fi";
-            this.instruction = "Choose your Nest’s Wi-Fi";
-            this.detail =
-              "Enter the Wi-Fi network for this Nest, or keep its saved settings. The password is sent directly over USB to the thermostat. Keep USB connected.";
+            this.instruction = "Checking Wi-Fi on your Nest";
+            this.detail = "Keep USB connected while the Nest’s Wi-Fi configuration is checked.";
+            this.wifiInspecting = true;
+            this.emit();
+            try {
+              this.acceptWifiInspection(await (this.deps.inspectWifi || inspectWifi)(setup.shell));
+            } finally {
+              this.wifiInspecting = false;
+            }
             this.emit();
           } else await this.installAndStart(setup);
         } finally {
           if (!retained) await setup.close().catch(() => {});
         }
       });
+    }
+  }
+  acceptWifiInspection(metadata) {
+    this.wifiProbeCount++;
+    this.wifiInfo = {
+      supported: metadata.supported === true,
+      savedSsid: typeof metadata.savedSsid === "string" ? metadata.savedSsid : null,
+      reason:
+        metadata.supported === true
+          ? null
+          : typeof metadata.reason === "string"
+            ? metadata.reason
+            : "The Nest’s Wi-Fi configuration could not be checked. Keep USB connected.",
+      retryable: metadata.supported !== true && metadata.retryable !== false,
+    };
+    this.wifiNextProbeAt = Date.now() + 2000;
+    this.phase = "Step 3 · Wi-Fi";
+    this.instruction = this.wifiInfo.supported ? "Choose your Nest’s Wi-Fi" : "Checking Wi-Fi on your Nest";
+    this.detail = this.wifiInfo.supported
+      ? "Enter the Wi-Fi network for this Nest, or keep its saved settings. The password is sent directly over USB to the thermostat. Keep USB connected."
+      : `${this.wifiInfo.reason} ${this.wifiInfo.retryable && this.wifiProbeCount < 3 ? "The wizard will check again automatically." : "Select Check Wi-Fi again to retry, or explicitly keep the saved settings."}`;
+  }
+  async reprobeWifi() {
+    if (!this.pendingWifiSetup || this.busy || this.wifiInspecting || this.stopped) return;
+    this.wifiInspecting = true;
+    this.emit();
+    try {
+      await this.checkedGuard("setup");
+      await this.verifySetupIdentity(this.pendingWifiSetup.shell);
+      this.acceptWifiInspection(await (this.deps.inspectWifi || inspectWifi)(this.pendingWifiSetup.shell));
+    } catch (error) {
+      await this.stop(error, "Check Wi-Fi configuration");
+    } finally {
+      this.wifiInspecting = false;
+      this.emit();
     }
   }
   setWifiChoice(mode) {
@@ -1336,25 +1481,25 @@ export function renderWizardView(view, page = document) {
   el("primary").disabled = view.primaryDisabled;
   el("primary").hidden =
     view.primaryDisabled ||
-    !["Install Thaw", "Start setup", "Allow USB access", "Allow serial access", "Use this Nest"].includes(
-      view.primaryText,
-    );
+    !["Install Thaw", "Start setup", PERMISSION_LABEL, "Use this Nest", "Check Wi-Fi again"].includes(view.primaryText);
   el("start-over").hidden = !view.canStartOver;
   el("start-over").disabled = !view.canStartOver;
   const permissionHelp = el("permission-help");
-  if (permissionHelp) permissionHelp.hidden = !["Allow USB access", "Allow serial access"].includes(view.primaryText);
+  if (permissionHelp) permissionHelp.hidden = view.primaryText !== PERMISSION_LABEL;
   el("stage").textContent = view.phase;
   el("instruction").textContent = view.instruction;
   el("mode-status").textContent = view.modeStatus;
   el("status-detail").textContent = view.statusDetail;
   const activity = el("activity");
   if (activity) {
-    activity.hidden = !(view.busy || view.waitingForDevice);
-    el("activity-text").textContent = view.enrollmentPending
-      ? view.reportedToHomeAssistant
-        ? "Your Nest has connected. Finishing verification automatically…"
-        : "Waiting for your Nest’s reports. The wizard will continue automatically…"
-      : `${view.transferProgress?.label || view.phase} · ${view.elapsedSeconds}s elapsed`;
+    activity.hidden = !view.showActivity;
+    el("activity-text").textContent =
+      view.activityText ||
+      (view.enrollmentPending
+        ? view.reportedToHomeAssistant
+          ? "Your Nest has connected. Finishing verification automatically…"
+          : "Waiting for your Nest’s reports. The wizard will continue automatically…"
+        : `${view.transferProgress?.label || view.phase} · ${view.elapsedSeconds}s elapsed`);
     const bar = el("transfer-progress");
     if (view.transferProgress?.total) {
       bar.max = view.transferProgress.total;
@@ -1382,6 +1527,10 @@ export function renderWizardView(view, page = document) {
   if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
   el("wifi-guide").hidden = !view.showWifiGuide;
   el("wifi-form").hidden = !view.showWifiForm;
+  el("wifi-unavailable").hidden = !view.showWifiUnavailable;
+  el("wifi-unavailable-reason").textContent = view.wifiReason;
+  el("wifi-keep-unavailable").hidden = !view.showWifiSkip;
+  el("wifi-keep-unavailable").disabled = view.busy;
   el("wifi-keep").checked = view.wifiChoice === "keep";
   el("wifi-configure").checked = view.wifiChoice === "configure";
   el("wifi-keep").disabled = view.busy;
@@ -1434,7 +1583,7 @@ if (typeof document !== "undefined") {
       : browserDependencies(render);
   const wizard = new WizardController(dependencies);
   const primary = () => {
-    if (!wizard.pendingWifiSetup) return wizard.primary();
+    if (!wizard.pendingWifiSetup || !wizard.wifiInfo?.supported) return wizard.primary();
     const selection = { mode: wizard.wifiChoice };
     if (selection.mode === "configure") {
       selection.ssid = el("wifi-ssid").value;
@@ -1460,6 +1609,7 @@ if (typeof document !== "undefined") {
     wizard.emit();
   };
   el("start-over").onclick = () => wizard.startOver();
+  el("wifi-keep-unavailable").onclick = () => wizard.primary({ mode: "keep" });
   window.addEventListener("beforeunload", (event) => {
     if (wizard.receipt.deviceWritesStarted && !wizard.complete) {
       event.preventDefault();

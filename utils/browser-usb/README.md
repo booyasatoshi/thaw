@@ -38,6 +38,12 @@ uses one inline **Allow USB access** or **Allow serial access** action; the wiza
 does not add a separate connection dialog. Browser-owned selection remains under
 the user's control. Raw transport steps stay in diagnostics.
 
+All background preparation and reconnect stages show waiting activity. A new
+chooser opens automatically only while actual browser activation is available;
+Chrome/Brave consume activation when displaying a chooser, so a later permission
+can require another page click. Existing grants remain automatic. See the
+[Web Serial activation requirement](https://developer.mozilla.org/en-US/docs/Web/API/Serial/requestPort#description).
+
 Recovery reports the selected unit's actual serial before persistent installation.
 A per-run token and that serial are passed into the RAM setup environment and
 checked again before provisioning or apply. This replaces development-only Linux
@@ -76,10 +82,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.5.0
+  --output dist/browser --web-version 1.5.1
 ```
 
-The web package has its own `web-v1.5.0` release. Its authenticated RAM template
+The web package has its own `web-v1.5.1` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded
@@ -105,3 +111,9 @@ The saved-profile format follows the manufacturer's
 The runtime storage mapping and Wi-Fi identity must verify before any network
 write. A saved profile or successful write alone is not connectivity evidence;
 the fresh Home Assistant report checks remain required.
+
+The temporary setup root stays read-only during Wi-Fi inspection. Native
+`fw_printenv` needs a writable `/var/lock/fw_printenv.lock`; the wizard mounts a
+small private RAM filesystem at that existing directory, preserving locking and
+avoiding persistent writes. Handover unmounts it with the other setup mounts.
+Readiness errors expose fixed stage codes and retry before requesting credentials.

@@ -6,6 +6,27 @@ const encoder = new TextEncoder();
 const STORAGE = "/mnt/media/user-config/connman";
 const PROFILE = /^wifi_([0-9a-f]{12})_([0-9a-f]{2,64})_managed_(psk|none)$/;
 const INSPECTION_ERROR = "The Nest’s Wi-Fi configuration could not be checked. Keep the USB cable connected.";
+const INSPECTION_FAILURES = {
+  "native-layout": { reason: "The Nest’s saved Wi-Fi layout could not be verified.", retryable: false },
+  "native-storage": {
+    reason: "The Nest’s saved Wi-Fi storage is not ready. Keep USB connected and retry.",
+    retryable: true,
+  },
+  "native-path": { reason: "The Nest’s saved Wi-Fi location could not be verified.", retryable: false },
+  "native-lock": {
+    reason: "The temporary Wi-Fi identity check is not ready. Keep USB connected and retry.",
+    retryable: true,
+  },
+  "native-mac": {
+    reason: "The Nest’s hardware Wi-Fi address could not be read. Keep USB connected and retry.",
+    retryable: true,
+  },
+  "native-profiles": {
+    reason: "The Nest’s saved networks could not be checked. Keep USB connected and retry.",
+    retryable: true,
+  },
+  connection: { reason: "The USB Wi-Fi check did not finish. Keep USB connected and retry.", retryable: true },
+};
 const WRITE_ERROR = "Wi-Fi settings could not be written and verified. Keep the USB cable connected.";
 const MANAGED_ERROR =
   "The saved network’s native configuration could not be matched safely. Keep the saved settings or choose another network.";
@@ -97,7 +118,7 @@ function keyFile(text) {
       group = { name: heading[1], start: index, end: lines.length, keys: new Map() };
       groups.push(group);
     } else if (!/^\s*(?:[#;]|$)/.test(line)) {
-      const pair = /^\s*([^=\[\]]+?)\s*=(.*)$/.exec(line);
+      const pair = /^\s*([^=[\]]+?)\s*=(.*)$/.exec(line);
       requireWifi(group && pair, MANAGED_ERROR);
       const key = pair[1].trim();
       const values = group.keys.get(key) || [];
@@ -247,25 +268,37 @@ export function enabledWifiSettings(text) {
 // ethaddr; no environment write, radio startup or native settings flag is used.
 // Children remain mounted until the existing handover unmounts them.
 const PREPARE = `
+wifi_step=native-layout
 [ -d /mnt/etc ] && [ -d /mnt/sbin ] && [ -f /mnt/etc/init.d/wlan ] && [ -f /mnt/etc/init.d/connman ]
 grep -q 'HW_MACADDR=.*BOOTGETENV.*ethaddr' /mnt/etc/init.d/wlan
 grep -q 'nest_etheraddr=.*HW_MACADDR' /mnt/etc/init.d/wlan
 grep -q 'CONNMANCONFDIR=.*media/user-config/connman' /mnt/etc/init.d/connman
 [ -x /mnt/sbin/fw_printenv ]
 for point in dev proc media media/user-config; do [ -d "/mnt/$point" ] && [ ! -L "/mnt/$point" ] || exit 1; done
+wifi_step=native-storage
 if ! awk '$2 == "/mnt/dev" { found=1 } END { exit !found }' /proc/mounts; then mount --bind /dev /mnt/dev; fi
 if ! awk '$2 == "/mnt/proc" { found=1 } END { exit !found }' /proc/mounts; then mount -t proc proc /mnt/proc; fi
 if ! awk '$2 == "/mnt/media/user-config" { found=1 } END { exit !found }' /proc/mounts; then mount -t ubifs -o ro ubi0:user-config /mnt/media/user-config; fi
 awk '$2 == "/mnt/media/user-config" { found=($1 == "ubi0:user-config" && $3 == "ubifs") } END { exit !found }' /proc/mounts
+wifi_step=native-path
 native_path=$(chroot /mnt /usr/bin/readlink -f /var/lib/connman)
 [ "$native_path" = /media/user-config/connman ]
+wifi_step=native-lock
+[ -d /mnt/var ] && [ ! -L /mnt/var ] && [ -d /mnt/var/lock ] && [ ! -L /mnt/var/lock ]
+if ! awk '$2 == "/mnt/var/lock" { found=1 } END { exit !found }' /proc/mounts; then mount -t tmpfs -o mode=1777,size=64k thaw-wifi-lock /mnt/var/lock; fi
+awk '$2 == "/mnt/var/lock" { found=($1 == "thaw-wifi-lock" && $3 == "tmpfs") } END { exit !found }' /proc/mounts
+wifi_step=native-mac
 raw_mac=$(chroot /mnt /sbin/fw_printenv -n ethaddr)
 mac=$(printf '%s' "$raw_mac" | tr 'A-F' 'a-f' | tr -d ':')
 `;
 
-const INSPECT = `(set -eu
+const INSPECT = `(set +e
+wifi_result=$( (set -eu
+wifi_step=native-layout
+trap 'wifi_status=$?; if [ "$wifi_status" -ne 0 ]; then printf "WIFI_CHECK_FAILED=%s\\n" "$wifi_step"; fi' EXIT
 ${PREPARE}
 printf 'MAC=%s\nPATH=%s\n' "$mac" "$native_path"
+wifi_step=native-profiles
 if [ -e ${STORAGE} ]; then
   [ -d ${STORAGE} ] && [ ! -L ${STORAGE} ]
   count=0
@@ -276,6 +309,8 @@ if [ -e ${STORAGE} ]; then
     printf 'PROFILE=%s\n' "\${profile##*/}"
   done
 fi
+) 2>/dev/null)
+printf '%s\\n' "$wifi_result"
 )`;
 
 export function parseWifiInspection(output) {
@@ -311,9 +346,19 @@ export function parseWifiInspection(output) {
 
 export async function inspectWifi(shell) {
   try {
-    return parseWifiInspection(await shell.run(INSPECT, 60000, { sensitive: true }));
+    const output = await shell.run(INSPECT, 60000, { sensitive: true });
+    const failures = output
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .filter((line) => line.startsWith("WIFI_CHECK_FAILED="));
+    if (failures.length) {
+      const code = failures.length === 1 ? failures[0].slice("WIFI_CHECK_FAILED=".length) : "connection";
+      const failure = Object.hasOwn(INSPECTION_FAILURES, code) ? code : "connection";
+      return { supported: false, code: failure, ...INSPECTION_FAILURES[failure] };
+    }
+    return parseWifiInspection(output);
   } catch {
-    return { supported: false, reason: INSPECTION_ERROR };
+    return { supported: false, code: "connection", ...INSPECTION_FAILURES.connection };
   }
 }
 
