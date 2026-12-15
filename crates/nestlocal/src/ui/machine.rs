@@ -1060,6 +1060,9 @@ impl Machine {
     /// by hand: Focus::leads), if it
     /// asks; else what Home Assistant chose.
     fn wake_to(&self) -> Wake {
+        if self.thermostat_only() {
+            return Wake::Thermostat;
+        }
         match self.focus_card() {
             Some((slot, card)) if card.wake_to && self.focus.leads() => Wake::Card(slot),
             _ => self.cards.wake(),
@@ -1294,6 +1297,12 @@ impl Machine {
             deck.push(Slot::Settings);
         }
         deck
+    }
+
+    /// With only the local thermostat available, browsing cannot reach
+    /// another card. Keep its controls full size instead of wrapping copies.
+    fn thermostat_only(&self) -> bool {
+        matches!(self.deck().as_slice(), [Slot::Thermostat])
     }
 
     /// Where `slot` is in the deck.
@@ -1683,6 +1692,12 @@ impl Machine {
 
     /// Moves to `mode`.
     fn go(&mut self, mode: Mode, out: &mut Vec<Effect>) {
+        let mode = if matches!(mode, Mode::Chooser(_)) && self.thermostat_only() {
+            self.clear_edit();
+            self.thermostat()
+        } else {
+            mode
+        };
         if self.greeting_showing() && !matches!(mode, Mode::Alert { .. }) {
             self.alert = None;
             self.alert_until = None;
@@ -2022,6 +2037,10 @@ impl Machine {
             Input::Turn(_)
                 if !self.editing && !self.mode.navigating() && !matches!(self.mode, Mode::Home | Mode::Chooser(_)) =>
             {
+                if self.thermostat_only() && matches!(self.mode, Mode::Dial { of: Dial::Nest, .. }) {
+                    self.turn = 0;
+                    return true;
+                }
                 let slot = self.mode.card_slot().unwrap_or(Slot::Settings);
                 self.go(Mode::Chooser(self.place(slot)), out);
                 false
@@ -2226,6 +2245,11 @@ impl Machine {
             Input::NativeBack | Input::SettingsDone => {}
             Input::Turn(0) => {}
             Input::Turn(value) => {
+                if self.thermostat_only() && matches!(self.mode, Mode::Home | Mode::Chooser(_)) {
+                    self.turn = 0;
+                    self.open(0, out);
+                    return;
+                }
                 if pause > GESTURE && self.movement != 0 {
                     logf!("ui: turned {} counts", self.movement);
                     self.movement = 0;

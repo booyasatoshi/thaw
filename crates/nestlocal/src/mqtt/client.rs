@@ -303,10 +303,22 @@ impl Connection {
     }
 
     /// Keeps a connection to the broker, for good.
-    pub async fn run(mut self, handler: Arc<impl Handler>) {
+    pub async fn run(self, handler: Arc<impl Handler>) {
+        self.run_when_ready(handler, crate::system::network::up).await;
+    }
+
+    async fn run_when_ready<F, Ready>(mut self, handler: Arc<impl Handler>, mut ready: F)
+    where
+        F: FnMut() -> Ready,
+        Ready: std::future::Future<Output = ()>,
+    {
         let mut last_error = String::new();
         let mut logged = Instant::now();
         loop {
+            // Wi-Fi may remain unavailable indefinitely. Let the unit sleep
+            // until it is ready; only the bounded dial needs an awake hold.
+            self.awake.store(false, Ordering::Relaxed);
+            ready().await;
             self.awake.store(true, Ordering::Relaxed);
             let result = self.session(&*handler).await;
             // A session that was up holds the unit awake through the retry
@@ -336,7 +348,6 @@ impl Connection {
     }
 
     async fn connect(&self) -> std::io::Result<Box<dyn Stream>> {
-        crate::system::network::up().await;
         if self.broker.tls && self.options.tls.is_none() {
             return Err(std::io::Error::other("TLS broker, but no TLS configuration"));
         }
@@ -359,7 +370,7 @@ impl Connection {
     async fn session(&mut self, handler: &impl Handler) -> std::io::Result<()> {
         let stream = self.connect().await?;
         let (mut rd, mut wr) = tokio::io::split(stream);
-        wr.write_all(&connect_packet(&self.options)).await?;
+        write_packet(&mut wr, &connect_packet(&self.options), CONNECT_TIMEOUT).await?;
         self.sent.store(unix_now(), Ordering::Relaxed);
         let mut buf = BytesMut::with_capacity(4096);
         let connack = tokio::time::timeout(CONNECT_TIMEOUT, next_packet(&mut rd, &mut buf))
@@ -394,7 +405,7 @@ impl Connection {
                         }
                         Request::Ping => {
                             self.awake.store(true, Ordering::Relaxed);
-                            wr.write_all(&[0xC0, 0]).await?;
+                            write_packet(&mut wr, &[0xC0, 0], PING_ANSWER).await?;
                             self.pinged.store(unix_now(), Ordering::Relaxed);
                             answer_due = Some(tokio::time::Instant::now() + PING_ANSWER);
                         }
@@ -418,7 +429,7 @@ impl Connection {
                             if let Request::Subscribe { filter } = &request {
                                 subscribing.push((next_id, filter.clone()));
                             }
-                            wr.write_all(&encode(request, next_id)).await?;
+                            write_packet(&mut wr, &encode(request, next_id), CONNECT_TIMEOUT).await?;
                         }
                     }
                     self.sent.store(unix_now(), Ordering::Relaxed);
@@ -436,7 +447,7 @@ impl Connection {
                         if header >> 4 == 3 {
                             let (topic, payload, id) = parse_publish(header, &body)?;
                             if let Some(id) = id {
-                                wr.write_all(&[0x40, 2, (id >> 8) as u8, id as u8]).await?;
+                                write_packet(&mut wr, &[0x40, 2, (id >> 8) as u8, id as u8], CONNECT_TIMEOUT).await?;
                                 self.sent.store(unix_now(), Ordering::Relaxed);
                             }
                             handler.message(&topic, &payload, header & 1 != 0);
@@ -478,13 +489,20 @@ impl Connection {
                     if awaiting_pong {
                         return Err(std::io::Error::other("no answer to ping"));
                     }
-                    wr.write_all(&[0xC0, 0]).await?;
+                    write_packet(&mut wr, &[0xC0, 0], CONNECT_TIMEOUT).await?;
                     self.sent.store(unix_now(), Ordering::Relaxed);
                     awaiting_pong = true;
                 }
             }
         }
     }
+}
+
+/// A blocked socket must not extend a dial or wake hold indefinitely.
+async fn write_packet(writer: &mut (impl AsyncWrite + Unpin), packet: &[u8], timeout: Duration) -> std::io::Result<()> {
+    tokio::time::timeout(timeout, writer.write_all(packet))
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "MQTT write timed out"))?
 }
 
 /// Returns false only if the request expired before any write was attempted.
@@ -1101,6 +1119,98 @@ pub mod tests {
         tokio::spawn(conn.run(Arc::new(Recorder::default())));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!client.is_connected() && !client.holds_awake());
+    }
+
+    #[tokio::test]
+    async fn unavailable_wifi_allows_sleep_then_recovers_after_startup_and_a_dropped_session() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (client, conn) = connection(listener.local_addr().unwrap().port());
+        let (network, readiness) = tokio::sync::watch::channel(false);
+        let (waiting, mut waits) = mpsc::unbounded_channel();
+        let task = tokio::spawn(conn.run_when_ready(Arc::new(Recorder::default()), move || {
+            let mut readiness = readiness.clone();
+            let waiting = waiting.clone();
+            async move {
+                waiting.send(()).unwrap();
+                let _ = readiness.wait_for(|up| *up).await;
+            }
+        }));
+
+        tokio::time::timeout(Duration::from_secs(2), waits.recv()).await.unwrap().unwrap();
+        assert!(!client.is_connected() && !client.holds_awake(), "offline startup may sleep");
+        client.woke();
+        assert!(tokio::time::timeout(Duration::from_millis(100), listener.accept()).await.is_err());
+        assert!(!client.holds_awake(), "waking without Wi-Fi must not acquire a hold");
+
+        network.send_replace(true);
+        let (mut broker, _) = tokio::time::timeout(Duration::from_secs(2), listener.accept()).await.unwrap().unwrap();
+        let mut buf = BytesMut::new();
+        assert_eq!(next_packet(&mut broker, &mut buf).await.unwrap().0, 0x10);
+        assert!(client.holds_awake(), "a ready network holds awake for the MQTT handshake");
+        broker.write_all(&[0x20, 2, 0, 0]).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), until_connected(&client)).await.unwrap();
+        assert!(!client.holds_awake(), "the completed handshake permits sleep");
+
+        // Drain the wake notification from the initial offline period before
+        // checking the ordinary after-drop retry hold.
+        conn_wake_drained(&client).await;
+        network.send_replace(false);
+        drop(broker);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while client.is_connected() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(client.holds_awake(), "a dropped session retains its bounded retry hold");
+        client.woke();
+        tokio::time::timeout(Duration::from_secs(2), waits.recv()).await.unwrap().unwrap();
+        assert!(!client.holds_awake(), "retrying must release the hold while Wi-Fi is down");
+        assert!(tokio::time::timeout(Duration::from_millis(100), listener.accept()).await.is_err());
+
+        network.send_replace(true);
+        let mut buf = BytesMut::new();
+        let _broker = accept(&listener, &mut buf).await;
+        tokio::time::timeout(Duration::from_secs(2), until_connected(&client)).await.unwrap();
+        assert!(!client.holds_awake());
+        task.abort();
+    }
+
+    async fn conn_wake_drained(client: &Client) {
+        let _ = tokio::time::timeout(Duration::from_millis(1), client.dial_now.notified()).await;
+    }
+
+    #[tokio::test]
+    async fn a_closed_readiness_observer_does_not_spin_or_hold_awake_after_a_failed_dial() {
+        let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        let (client, conn) = connection(port);
+        let (network, readiness) = tokio::sync::watch::channel(false);
+        drop(network);
+        let attempts = Arc::new(AtomicU64::new(0));
+        let counted = attempts.clone();
+        let task = tokio::spawn(conn.run_when_ready(Arc::new(Recorder::default()), move || {
+            let mut readiness = readiness.clone();
+            counted.fetch_add(1, Ordering::Relaxed);
+            async move {
+                assert!(readiness.wait_for(|up| *up).await.is_err());
+            }
+        }));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(attempts.load(Ordering::Relaxed), 1, "failed dials retain the ordinary retry delay");
+        assert!(!client.is_connected() && !client.holds_awake());
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_blocked_packet_write_has_a_deadline_even_after_a_partial_write() {
+        let (mut writer, mut reader) = tokio::io::duplex(4);
+        let error = write_packet(&mut writer, &[7; 16], Duration::from_millis(100)).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        drop(writer);
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await.unwrap();
+        assert_eq!(bytes, vec![7; 4]);
     }
 
     #[tokio::test]

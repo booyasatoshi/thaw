@@ -109,6 +109,10 @@ The local Focus/Pomodoro timer has saved state, audible completion and Home Assi
 
 Local settings include automatic/manual brightness, the current Wi-Fi IPv4 address and persistent 12/24-hour clock selection. Controller settings and supported thermostat controls are available without making the native Nest settings interface the normal control surface.
 
+The last validated screen configuration is saved locally, including screen order, wake behavior and Settings visibility/PIN policy, so an offline restart can restore it. Saved external card readings are last reported values; controlling Home Assistant devices still requires connectivity. When only this thermostat is available, it stays full size instead of scrolling through repeated copies. Waiting for Wi-Fi does not hold the processor awake indefinitely.
+
+To change Wi-Fi on the thermostat, choose **Settings → More Nest settings → Network**. If the Settings card is unavailable, open the thermostat's own control menu, choose **Nest's dial**, then press for the original **Settings → Network** menu. Wi-Fi IP only displays the current address. Changing the network does not require a factory reset.
+
 For setup and behavior, see the [controller guide](docs/ha-panel/index.html) and [Plumage documentation](https://github.com/booyasatoshi/plumage#readme).
 
 ### Navigation and explicit editing

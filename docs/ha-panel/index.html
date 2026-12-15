@@ -69,6 +69,17 @@ editing and the selected level is saved for the next startup. An installation
 with no saved Thaw brightness choice keeps the thermostat's existing brightness
 preference. The settings list also shows the
 Wi-Fi interface's current IPv4 address under <b>Wi-Fi IP</b>.</p>
+<h2>Offline operation and Wi-Fi recovery</h2>
+<p>The latest validated controller configuration is saved locally, preserving
+screen order, wake behavior and Settings visibility/PIN policy across an offline
+restart. External card values are last reported readings while offline; commands
+to Home Assistant devices require the connection. If only the local thermostat
+is available, it stays full size rather than wrapping through repeated copies.
+Waiting for Wi-Fi lets the processor sleep normally.</p>
+<p>To change networks, open <b>Settings → More Nest settings → Network</b>.
+If the Settings card is unavailable, open the thermostat's own control menu,
+choose <b>Nest's dial</b>, then press for the original <b>Settings → Network</b>
+menu. <b>Wi-Fi IP</b> is read-only. A factory reset is unnecessary.</p>
 <p>To render examples on a development computer without contacting Home
 Assistant or a Nest, run:</p>
 <pre><code>cargo run -p nestlocal -- --render-ui-preview .work/panel-preview</code></pre>
