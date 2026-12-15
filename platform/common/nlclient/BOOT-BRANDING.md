@@ -18,6 +18,15 @@ below, so restoration does not replace the selected design. No boot-artwork
 overlay may alter the vendor-signed kernel FIT. The procedural dot/arc colors
 in nlclient retain their stock behavior.
 
+A selected 188×188 third-generation splash requests the matching enlarged
+animation. The atlas retains its native 7×24 layout of 94×94 frames. Setup
+discovers the native `supergframes` resource loader and its drawing caller,
+verifies the complete supported instruction shape, then changes only the image
+scale from 1× to 2× and its centered position from −47 to −94. The atlas crop,
+frame order and all other native behavior stay unchanged. Unknown layouts stop
+before writes. These edits are included in the existing reversible native
+screen journal. Older artwork and bundles without the overlay keep stock sizing.
+
 A unit can still carry ice-palette artwork with its originals saved here:
 
 - `/etc/unfr0zen/boot/splash.original`

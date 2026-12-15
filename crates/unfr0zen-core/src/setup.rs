@@ -690,6 +690,21 @@ pub fn prepare_screen(
     temperature_screen: &[u8],
     build_screen: &dyn ScreenBuilder,
 ) -> Result<PreparedScreen> {
+    prepare_screen_for_artwork(volume, target, settings, _themes, temperature_screen, None, build_screen)
+}
+
+/// Prepare the same native screen with a release-selected boot-artwork size.
+/// The old entry point keeps stock sizing for callers without an artwork overlay.
+pub fn prepare_screen_for_artwork(
+    volume: &mut impl Volume,
+    target: Device,
+    settings: &crate::bundle::Settings,
+    _themes: bool,
+    temperature_screen: &[u8],
+    boot_artwork: Option<&Overlay>,
+    build_screen: &dyn ScreenBuilder,
+) -> Result<PreparedScreen> {
+    let boot_animation = target == Device::Diamond3 && crate::nlclient::boot_animation::requested(boot_artwork)?;
     let (mut tree, mut originals) = (Tree::new(), Originals::new());
     // nlclient's journal carries its internet check URL too, so undo and
     // upgrades take it back with the screen.
@@ -711,11 +726,14 @@ pub fn prepare_screen(
     let block_cloud = settings.block_cloud;
     let build_screen = &|source: &[u8]| -> Result<Vec<u8>> {
         let journal = build_screen(source, &sections(source))?;
-        if !block_cloud && !external_temperature && !dark_theme && !heat_link {
+        if !block_cloud && !external_temperature && !dark_theme && !heat_link && !boot_animation {
             return Ok(journal);
         }
         log::info!("Patching nlclient in memory");
         let mut output = crate::nlclient::Patch::parse(&journal)?.apply(source, false)?;
+        if boot_animation {
+            crate::nlclient::boot_animation::patch(source, &mut output)?;
+        }
         if external_temperature {
             crate::nlclient::external_temperature::patch(source, &mut output, temperature_screen)?;
         }
@@ -738,6 +756,9 @@ pub fn prepare_screen(
     }
     if dark_theme && screen.is_none() {
         return device("the dark theme requires nlclient");
+    }
+    if boot_animation && screen.is_none() {
+        return device("enlarged boot artwork requires a supported native display runtime");
     }
     // The stock nlclient's backup, and where an older setup left it: the gen
     // 3's moves from the root volume to scratch (migrate_backups).
@@ -802,6 +823,9 @@ pub fn prepare_screen(
         }
         if dark_theme && !source.starts_with(b"\x7fELF") {
             return device("the dark theme requires an ARM ELF nlclient");
+        }
+        if boot_animation && !source.starts_with(b"\x7fELF") {
+            return device("enlarged boot artwork requires an ARM ELF native display runtime");
         }
         if source.starts_with(b"\x7fELF") {
             // Preserve the stock executable once, including on devices set up
@@ -886,12 +910,13 @@ pub fn set_up_owned(
     build_screen: &dyn ScreenBuilder,
 ) -> Result<Vec<Change>> {
     set_up_with_screen(volume, target, options, nestlocal_binary, new_pki, dry_run, |volume, options| {
-        prepare_screen(
+        prepare_screen_for_artwork(
             volume,
             target,
             &crate::bundle::Settings::new(options, None),
             options.theme.is_some(),
             &options.external_temperature_screen,
+            options.boot_artwork.as_ref(),
             build_screen,
         )
     })

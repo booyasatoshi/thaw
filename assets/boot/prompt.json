@@ -1,5 +1,6 @@
 {
-  "file": "thaw-master.png",
-  "source": "../brand/thaw-master.png",
-  "method": "Deterministic 512 px export of the selected Thaw artwork; see assets/brand for design provenance."
+  "design": "Nest thermostat behind the larger blue, teal and coral Plumage feather",
+  "shared_master": "plumage-nest-update-v2.png",
+  "source_sha256": "c44e60a2f295b297d03f61914aaa31f01b205f24513a9cf2869429e2a1bf7735",
+  "background": "transparent"
 }

@@ -518,12 +518,13 @@ fn run(
         dry_run,
         |volume, options| match prepared {
             Some(screen) => Ok(screen),
-            None => setup::prepare_screen(
+            None => setup::prepare_screen_for_artwork(
                 volume,
                 target,
                 &settings,
                 options.theme.is_some(),
                 &options.external_temperature_screen,
+                options.boot_artwork.as_ref(),
                 &build_screen,
             ),
         },
