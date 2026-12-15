@@ -129,6 +129,8 @@ test("all device calls remain private and write only the verified mutable profil
   }
   const write = calls[2].command;
   assert.match(write, /fw_printenv -n ethaddr/);
+  assert.match(write, /mount -t tmpfs -o mode=1777,size=64k thaw-wifi-lock \/mnt\/var\/lock/);
+  assert.match(write, /found=\(\$1 == "thaw-wifi-lock" && \$3 == "tmpfs"\)/);
   assert.match(write, /ubi0:user-config/);
   assert.match(write, new RegExp(`dir=/mnt/media/user-config/connman/wifi_${MAC}_486f6d65_managed_psk`));
   assert.match(write, /chmod 600/);
@@ -148,11 +150,83 @@ test("unavailable native evidence keeps existing settings usable and blocks new 
   };
   const inspected = await inspectWifi(shell);
   assert.equal(inspected.supported, false);
+  assert.equal(inspected.code, "connection");
+  assert.equal(inspected.retryable, true);
   assert.doesNotMatch(inspected.reason, /private|secret/);
-  await assert.rejects(configureWifi(shell, { ssid: "Home", password: "password" }), /could not be checked/);
+  await assert.rejects(configureWifi(shell, { ssid: "Home", password: "password" }), /USB Wi-Fi check did not finish/);
   assert.equal(calls, 2);
   await assert.rejects(configureWifi(shell, { ssid: "Home", password: "short" }), /8 to 63/);
   assert.equal(calls, 2, "Invalid credentials must fail before a device call");
+});
+
+test("native inspection prepares a temporary lock directory before reading the hardware address", async () => {
+  let command;
+  await inspectWifi({
+    run: async (script) => {
+      command = script;
+      return inspect();
+    },
+  });
+  // Exercise the generated shell with ordinary commands stubbed at its boundary.
+  // The native read refuses to work until the RAM lock mount has been prepared.
+  const boundary = `
+wifi_lock_ready=false
+wifi_test() {
+  case "$2" in -ne|-le) command [ "$@";; *) return 0;; esac
+}
+alias [=wifi_test
+grep() { return 0; }
+awk() {
+  case "$1" in
+    *'/mnt/var/lock'*) "$wifi_lock_ready";;
+    *) return 0;;
+  esac
+}
+mount() {
+  if command [ "$*" = '-t tmpfs -o mode=1777,size=64k thaw-wifi-lock /mnt/var/lock' ]; then wifi_lock_ready=true; else return 1; fi
+}
+chroot() {
+  case "$*" in
+    '/mnt /usr/bin/readlink -f /var/lib/connman') printf '/media/user-config/connman\\n';;
+    '/mnt /sbin/fw_printenv -n ethaddr')
+      "$wifi_lock_ready" || return 1
+      if command [ "\${WIFI_FAIL_MAC:-false}" = true ]; then printf 'private native transcript' >&2; return 1; fi
+      printf '18:B4:30:12:34:56\\n';;
+    *) return 1;;
+  esac
+}
+`;
+  const run = (failMac = false) => {
+    const result = spawnSync("/bin/sh", ["-c", `${boundary}\n${command}`], {
+      encoding: "utf8",
+      env: { ...process.env, WIFI_FAIL_MAC: String(failMac) },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    return result.stdout;
+  };
+  assert.equal(parseWifiInspection(run()).mac, MAC);
+  const failure = await inspectWifi({ run: async () => run(true) });
+  assert.equal(failure.supported, false);
+  assert.equal(failure.code, "native-mac");
+  assert.equal(failure.retryable, true);
+  assert.doesNotMatch(JSON.stringify(failure), /private|transcript|18b430/);
+  const later = await inspectWifi({ run: async () => run() });
+  assert.equal(later.supported, true, "A prior failure must not cache unsupported readiness");
+});
+
+test("inspection failure codes are fixed and never expose remote output", async () => {
+  for (const code of ["native-layout", "native-storage", "native-path", "native-lock", "native-profiles"])
+    assert.equal((await inspectWifi({ run: async () => `WIFI_CHECK_FAILED=${code}\n` })).code, code);
+  for (const output of [
+    "WIFI_CHECK_FAILED=private password\n",
+    "WIFI_CHECK_FAILED=native-mac\nWIFI_CHECK_FAILED=native-lock\n",
+    "private shell transcript",
+  ]) {
+    const result = await inspectWifi({ run: async () => output });
+    assert.equal(result.code, "connection");
+    assert.doesNotMatch(JSON.stringify(result), /password|private|transcript/);
+  }
 });
 
 test("write failures and malformed acknowledgements never expose private transcripts", async () => {

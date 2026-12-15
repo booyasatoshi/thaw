@@ -41,6 +41,10 @@
     <li>Press and release once to start it. Wait for the normal Nest screen.</li>
     <li>Reconnect the USB cable to this computer. This page will detect the thermostat.</li>
   </ol>
+  <section id="wifi-unavailable" aria-label="Wi-Fi detection" hidden>
+    <p id="wifi-unavailable-reason" role="status"></p>
+    <button type="button" id="wifi-keep-unavailable" hidden>Keep saved Wi-Fi settings</button>
+  </section>
   <form id="wifi-form" autocomplete="off" hidden>
     <fieldset class="wifi-choice"><legend>Wi-Fi settings</legend>
       <label><input type="radio" id="wifi-configure" name="wifi-choice" value="configure" checked> Connect to a Wi-Fi network</label>

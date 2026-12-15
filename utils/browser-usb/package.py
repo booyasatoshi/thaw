@@ -125,7 +125,7 @@ def main():
     parser.add_argument("--recovery-dir", required=True, type=Path)
     parser.add_argument("--cache", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--web-version", default="1.5.0")
+    parser.add_argument("--web-version", default="1.5.1")
     args = parser.parse_args()
     prepare.require(
         __import__("re").fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.web_version), "Invalid web release version"

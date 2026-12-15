@@ -204,7 +204,7 @@ test("the initial Install click can request the missing connection directly with
   await starting;
   assert.equal(f.calls.includes("load official recovery"), true);
   await f.wizard.tick();
-  assert.equal(f.wizard.view().primaryText, "Allow USB access");
+  assert.equal(f.wizard.view().primaryText, "Allow connection");
   assert.equal(f.wizard.pendingPermission.kind, "usb");
   await f.wizard.primary();
   assert.equal(f.wizard.pendingPermission.kind, "serial");
@@ -226,7 +226,7 @@ test("dismissed permission is retryable while no transfer is automatically repea
   f.rejectNextPermission = true;
   await f.wizard.primary();
   assert.equal(f.wizard.stopped, false);
-  assert.equal(f.wizard.view().primaryText, "Allow USB access");
+  assert.equal(f.wizard.view().primaryText, "Allow connection");
   assert.equal(f.calls.includes("load official recovery"), false);
   await f.wizard.tick();
   await f.wizard.tick();
@@ -557,7 +557,7 @@ test("a new-run reset requests only its missing HID permission and accepts a cha
   const f = fixture({ mode: "download", previous, grants: false });
   await f.wizard.initialize();
   await f.wizard.startOver();
-  assert.equal(f.wizard.view().primaryText, "Allow USB access");
+  assert.equal(f.wizard.view().primaryText, "Allow connection");
   assert.equal(f.wizard.view().primaryDisabled, false);
   assert.equal(f.calls.includes("request normal restart"), false);
   await f.wizard.primary();
@@ -992,6 +992,113 @@ test("hosted Start setup opens its armed browser chooser synchronously without a
   assert.equal(f.wizard.view().primaryText, "Installing…");
 });
 
+test("an activated connection auto-prompts once and a browser block falls back to one explicit action", async () => {
+  const f = portableFixture();
+  f.grants.usb = [];
+  f.deps.hasTransientActivation = () => true;
+  const request = f.deps.requestPermission;
+  let automaticRequests = 0;
+  f.deps.requestPermission = (kind, requestIds) => {
+    if (kind === "usb" && ++automaticRequests === 1)
+      throw new DOMException("A new gesture is required", "SecurityError");
+    return request(kind, requestIds);
+  };
+  await f.wizard.initialize();
+  assert.equal(automaticRequests, 0, "Page initialization cannot prompt before consent");
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(automaticRequests, 1);
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.wizard.view().primaryText, "Allow connection");
+  assert.equal(f.wizard.view().showActivity, true);
+  assert.match(f.wizard.view().activityText, /Waiting for browser permission/);
+  await f.wizard.tick();
+  await f.wizard.tick();
+  assert.equal(automaticRequests, 1, "Polling must not repeatedly open a denied chooser");
+  await f.wizard.primary();
+  assert.equal(automaticRequests, 2);
+  assert.equal(f.wizard.view().primaryText, "Use this Nest");
+  assert.equal(f.calls.includes("apply once"), false, "Connection permission does not bypass target confirmation");
+});
+
+test("a newly available browser grant is reused without another permission click", async () => {
+  const f = portableFixture();
+  const grantedUsb = f.grants.usb[0];
+  f.grants.usb = [];
+  f.deps.hasTransientActivation = () => false;
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(f.wizard.view().primaryText, "Allow connection");
+  f.grants.usb.push(grantedUsb);
+  await f.wizard.tick();
+  assert.equal(f.wizard.pendingPermission, null);
+  assert.equal(f.wizard.view().primaryText, "Use this Nest");
+  assert.equal(f.permissionRequests.length, 0);
+});
+
+test("remaining browser permissions open automatically when activation is still available", async () => {
+  const f = usbWifiFixture();
+  f.grants = { hid: [], usb: [], serial: [] };
+  f.deps.hasTransientActivation = () => true;
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(f.wizard.view().primaryText, "Use this Nest");
+  assert.equal(f.calls.includes("boot bound RAM image"), false);
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.deepEqual(
+    f.permissionRequests.map((item) => item.kind),
+    ["hid", "usb", "serial", "serial"],
+  );
+  assert.equal(f.wizard.pendingPermission, null);
+  assert.equal(f.wizard.view().showWifiForm, true);
+  assert.equal(f.calls.includes("apply once"), false);
+});
+
+test("initial file checks, USB checks and setup connection all expose active waiting", async () => {
+  const f = usbWifiFixture();
+  let finishManifest;
+  f.deps.getManifest = () =>
+    new Promise((resolve) => {
+      finishManifest = resolve;
+    });
+  const initializing = f.wizard.initialize();
+  assert.equal(f.wizard.view().showActivity, true);
+  assert.match(f.wizard.view().activityText, /signed installation files/);
+  finishManifest(f.manifest);
+  await initializing;
+  const getGuard = f.deps.getGuard;
+  let finishGuard;
+  f.deps.getGuard = () =>
+    new Promise((resolve) => {
+      finishGuard = resolve;
+    });
+  const checking = f.wizard.tick();
+  assert.equal(f.wizard.view().showActivity, true);
+  assert.match(f.wizard.view().activityText, /USB connection/);
+  finishGuard(await getGuard());
+  await checking;
+  f.deps.getGuard = getGuard;
+  await f.wizard.primary();
+  await f.wizard.tick();
+  await f.wizard.primary();
+  let finishSetup;
+  f.deps.connectSetup = () =>
+    new Promise((resolve) => {
+      finishSetup = resolve;
+    });
+  const connecting = f.wizard.tick();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof finishSetup, "function");
+  assert.equal(f.wizard.view().showActivity, true);
+  assert.equal(f.wizard.view().busy, true);
+  finishSetup({ shell: f.shell, close: async () => {} });
+  await connecting;
+  assert.equal(f.wizard.view().showWifiForm, true);
+});
+
 test("rendered preparation and permission guidance contains one action and distinguishes retry restarts", async () => {
   const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /<dialog|connection-prompt|connect-device|Connect Nest/);
@@ -1026,13 +1133,26 @@ test("rendered preparation and permission guidance contains one action and disti
   f.rejectNextPermission = true;
   await f.wizard.primary();
   renderWizardView(f.wizard.view(), page);
-  assert.equal(elements.get("primary").textContent, "Allow USB access");
+  assert.equal(elements.get("primary").textContent, "Allow connection");
+  assert.equal(elements.get("activity").hidden, false);
+  assert.match(elements.get("activity-text").textContent, /Waiting for browser permission/);
   assert.match(elements.get("guide-caption").textContent, /Do not press it again/);
   f.wizard.enrollmentPending = true;
   f.wizard.enrollmentVerification = { freshBoot: true };
   f.wizard.pendingPermission = null;
   renderWizardView(f.wizard.view(), page);
   assert.match(elements.get("activity-text").textContent, /Finishing verification automatically/);
+  f.wizard.enrollmentPending = false;
+  f.wizard.pendingWifiSetup = {};
+  f.wizard.acceptWifiInspection({ supported: false, reason: "USB Wi-Fi check is still preparing.", retryable: true });
+  renderWizardView(f.wizard.view(), page);
+  assert.equal(elements.get("wifi-form").hidden, true);
+  assert.equal(elements.get("wifi-unavailable").hidden, false);
+  assert.equal(elements.get("wifi-unavailable-reason").textContent, "USB Wi-Fi check is still preparing.");
+  f.wizard.acceptWifiInspection({ supported: true });
+  renderWizardView(f.wizard.view(), page);
+  assert.equal(elements.get("wifi-form").hidden, false);
+  assert.equal(elements.get("wifi-unavailable").hidden, true);
 });
 
 function usbWifiFixture({ wrongRamSession = false } = {}) {
@@ -1066,6 +1186,42 @@ async function reachWifiForm(f) {
   await f.wizard.primary();
   await f.wizard.tick();
 }
+
+test("Wi-Fi readiness retries are bounded and a later successful check enables the retained form", async () => {
+  const f = usbWifiFixture();
+  let inspections = 0;
+  f.deps.inspectWifi = async () => {
+    inspections++;
+    return inspections < 4
+      ? {
+          supported: false,
+          code: "native-lock",
+          reason: "The Nest’s Wi-Fi configuration is still preparing.",
+          retryable: true,
+        }
+      : { supported: true, source: "native-factory-mac" };
+  };
+  await reachWifiForm(f);
+  assert.equal(f.wizard.view().showWifiForm, false);
+  assert.equal(f.wizard.view().showWifiUnavailable, true);
+  assert.equal(f.wizard.view().showActivity, true);
+  assert.match(f.wizard.view().wifiReason, /still preparing/);
+  for (let index = 0; index < 4; index++) {
+    f.wizard.wifiNextProbeAt = 0;
+    await f.wizard.tick();
+  }
+  assert.equal(inspections, 3, "Background readiness retries must stop after three checks");
+  assert.equal(f.wizard.view().showActivity, false);
+  assert.equal(f.wizard.view().primaryText, "Check Wi-Fi again");
+  assert.equal(f.wizard.receipt.deviceWritesStarted, false);
+  assert.equal(f.calls.includes("apply once"), false);
+  await f.wizard.primary();
+  assert.equal(inspections, 4);
+  assert.equal(f.wizard.view().showWifiForm, true);
+  assert.equal(f.wizard.view().showWifiUnavailable, false);
+  assert.equal(f.wizard.view().wifiReason, "");
+  assert.equal(f.calls.includes("apply once"), false, "Readiness does not consent to network or firmware writes");
+});
 
 test("USB Wi-Fi choice holds the bound setup shell before apply and keeps credentials out of receipts and HA", async () => {
   const f = usbWifiFixture();
