@@ -72,6 +72,7 @@ export class WizardController {
       byte.toString(16).padStart(2, "0"),
     ).join("");
     this.enrollmentPending = false;
+    this.enrollmentVerification = null;
     this.newRunReset = null;
     this.portableRetry = false;
     this.pendingPermission = null;
@@ -118,6 +119,9 @@ export class WizardController {
   }
   view() {
     const mode = this.mode();
+    const reportedToHomeAssistant = ["freshBoot", "freshVersion", "freshState"].some(
+      (field) => this.enrollmentVerification?.[field] === true,
+    );
     const waitingForDevice =
       !this.busy &&
       !this.stopped &&
@@ -138,6 +142,8 @@ export class WizardController {
     if (mode === "setup") modeStatus = "Ready to install";
     if (showPreparation) modeStatus = "Ready to start";
     if (this.newRunReset) modeStatus = "Restarting thermostat";
+    if (this.enrollmentPending)
+      modeStatus = reportedToHomeAssistant ? "Connected to Home Assistant" : "Waiting for Home Assistant";
     if (this.stopped) modeStatus = "Installation stopped";
     return {
       phase: this.phase,
@@ -146,6 +152,11 @@ export class WizardController {
       modeStatus,
       busy: this.busy,
       waitingForDevice,
+      enrollmentPending: this.enrollmentPending,
+      reportedToHomeAssistant,
+      showWifiStep: this.deps.portable === true,
+      showWifiGuide:
+        this.enrollmentPending && this.enrollmentVerification !== null && !reportedToHomeAssistant && !this.stopped,
       transferProgress: this.transferProgress,
       elapsedSeconds: this.operationStartedAt
         ? Math.max(0, Math.floor((Date.now() - this.operationStartedAt) / 1000))
@@ -195,11 +206,13 @@ export class WizardController {
         !this.stopped,
       progress: this.complete
         ? "finish"
-        : this.steps.applyStarted
-          ? "install"
-          : this.authorized || this.newRunReset
-            ? "connect"
-            : "prepare",
+        : this.enrollmentPending
+          ? "wifi"
+          : this.steps.applyStarted
+            ? "install"
+            : this.authorized || this.newRunReset
+              ? "connect"
+              : "prepare",
       stopped: this.stopped,
       complete: this.complete,
       receipt: this.receipt,
@@ -765,6 +778,11 @@ export class WizardController {
   }
   async checkEnrollment() {
     const status = await this.deps.enrollment();
+    this.enrollmentVerification = status.verification || {};
+    if (status.status === "error") {
+      await this.stop(new Error(status.error || "Plumage could not finish adding this Nest."), "Connect to Plumage");
+      return;
+    }
     if (status.status === "complete") {
       requireCheck(
         typeof status.entryId === "string" && status.entryId.length > 0,
@@ -775,10 +793,14 @@ export class WizardController {
       this.showEnrolled(status);
       await this.save();
     } else {
-      this.phase = "Connecting to Home Assistant";
-      this.instruction = "Waiting for your Nest to connect";
-      this.detail =
-        "Thaw’s installed files were verified. Waiting for a fresh report from this Nest before adding it to Plumage. Make sure it is connected to your Wi-Fi; installation will not be repeated.";
+      const reported = ["freshBoot", "freshVersion", "freshState"].some(
+        (field) => this.enrollmentVerification[field] === true,
+      );
+      this.phase = "Step 4 · Wi-Fi";
+      this.instruction = reported ? "Finishing your Plumage connection" : "Connect your Nest to Plumage";
+      this.detail = reported
+        ? "Your Nest has reported back to Home Assistant. We’re finishing verification before adding it to Plumage. Keep this page open; installation will not be repeated."
+        : "Thaw is installed and its files were verified. If your Nest needs Wi-Fi, follow the steps below on the thermostat. If it is already connected, leave it connected. We’re waiting for its fresh Home Assistant reports and will add it to Plumage automatically.";
       this.emit();
     }
   }
@@ -962,7 +984,7 @@ export class WizardController {
           this.steps.handoverComplete = true;
           if (this.deps.portable) {
             this.enrollmentPending = true;
-            this.instruction = "Waiting for your Nest to connect";
+            this.instruction = "Connecting your Nest to Plumage";
             this.detail =
               "Thaw’s installed files were verified. Waiting for this Nest to report back to Home Assistant before adding it to Plumage.";
           }
@@ -1220,9 +1242,12 @@ if (typeof document !== "undefined") {
       : "Do this now: keep USB connected, hold the display centre for about 10 seconds, then release when it goes dark.";
     const restartGuide = el("initial-restart");
     if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
-    const order = ["prepare", "connect", "install", "finish"];
+    el("wifi-guide").hidden = !view.showWifiGuide;
+    el("progress").dataset.wifi = String(view.showWifiStep);
+    const order = ["prepare", "connect", "install", ...(view.showWifiStep ? ["wifi"] : []), "finish"];
     for (const item of el("progress").querySelectorAll("li[data-stage]")) {
       const index = order.indexOf(item.dataset.stage);
+      item.hidden = index < 0;
       item.dataset.state =
         view.complete || index < order.indexOf(view.progress)
           ? "complete"

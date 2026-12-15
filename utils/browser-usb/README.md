@@ -42,10 +42,14 @@ Existing root credentials and setup/security choices are retained except for the
 explicitly provisioned MQTT, panel and installed release fields.
 
 The installed release/version and daemon digest are read back before handover.
-Plumage then waits for new, nonretained serial-scoped MQTT reports matching the
-captured kernel boot identity and installed version. It automatically creates or
-reuses the corresponding entry, retaining existing IDs and settings. Missing
-network contact waits for enrollment rather than replaying the installation.
+Wi-Fi setup is part of the wizard after installation: a **Wi-Fi** step explains
+how to connect on the thermostat and shows connection progress. Existing working
+connections are reused automatically. The wizard advances when Home Assistant
+receives the required new, nonretained serial-scoped MQTT reports matching the
+captured kernel boot identity and installed version. It then creates or reuses
+the corresponding Plumage entry, retaining IDs and settings. A missing report
+keeps the guided connection screen open without replaying installation; it does
+not prove that Wi-Fi itself is disconnected.
 
 ## Release package
 
@@ -59,10 +63,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.4.0
+  --output dist/browser --web-version 1.4.1
 ```
 
-The web package has its own `web-v1.4.0` release. Its authenticated RAM template
+The web package has its own `web-v1.4.1` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded

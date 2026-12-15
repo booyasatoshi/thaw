@@ -709,11 +709,66 @@ test("portable install confirms the recovery serial, binds RAM identity and wait
   assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
   assert.equal(f.wizard.complete, false, "USB application return alone is not enrollment");
   assert.equal(f.calls.includes("arm fresh enrollment"), true);
+  assert.equal(f.wizard.view().progress, "wifi");
+  assert.equal(f.wizard.view().showWifiGuide, true);
+  assert.equal(f.wizard.view().waitingForDevice, true);
+  assert.equal(f.wizard.view().primaryDisabled, true, "No manual Wi-Fi confirmation is required");
+  assert.match(f.wizard.view().statusDetail, /If your Nest needs Wi-Fi/);
+  assert.doesNotMatch(f.wizard.view().statusDetail, /offline|disconnected|failed/i);
+  f.enrollmentStatus = { status: "waiting", verification: { freshBoot: true, freshVersion: false, freshState: false } };
+  await f.wizard.tick();
+  assert.equal(f.wizard.view().showWifiGuide, false);
+  assert.equal(f.wizard.view().reportedToHomeAssistant, true);
+  assert.equal(f.wizard.view().instruction, "Finishing your Plumage connection");
+  assert.equal(f.wizard.complete, false, "Partial reports cannot complete enrollment");
   f.enrollmentStatus = { status: "complete", entryId: "confirmed-entry", panelUrl: "/plumage?entry=confirmed-entry" };
   await f.wizard.tick();
   assert.equal(f.wizard.complete, true);
   assert.equal(f.wizard.receipt.enrollment.entryId, "confirmed-entry");
   assert.doesNotMatch(JSON.stringify([f.receipts, f.wizard.logs]), /PRIVATE-MQTT-PASSWORD|\$6\$fixture/);
+});
+
+test("an already connected Nest skips Wi-Fi guidance and completes without another user action", async () => {
+  const f = portableFixture();
+  f.enrollmentStatus = {
+    status: "complete",
+    entryId: "connected-entry",
+    verification: { freshBoot: true, freshVersion: true, freshState: true },
+  };
+  const views = [];
+  f.deps.render = (view) => views.push(view);
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  await f.wizard.tick();
+  assert.equal(f.wizard.complete, true);
+  assert.equal(f.wizard.view().progress, "finish");
+  assert.equal(f.wizard.receipt.enrollment.entryId, "connected-entry");
+  assert.equal(
+    views.some((view) => view.showWifiGuide),
+    false,
+  );
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+});
+
+test("an enrollment error shows its real reason without Wi-Fi guidance or reinstalling", async () => {
+  const f = portableFixture();
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  f.enrollmentStatus = { status: "error", error: "The Nest reported an unexpected installed version." };
+  await f.wizard.tick();
+  assert.equal(f.wizard.stopped, true);
+  assert.match(f.wizard.view().statusDetail, /unexpected installed version/);
+  assert.equal(f.wizard.view().showWifiGuide, false);
+  assert.equal(f.wizard.view().canStartOver, false);
+  await f.wizard.tick();
+  await f.wizard.primary();
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
 });
 
 test("a different RAM setup session cannot read private configuration or apply", async () => {
