@@ -22,7 +22,7 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <p id="stage">Getting ready</p>
   <h1 id="instruction">Preparing your installation</h1>
   <p id="status-detail">Keep the thermostat connected. The installation files are being checked.</p>
-  <div id="reset-choice" hidden><label><input id="factory-reset" type="checkbox"> Reset this Nest’s saved settings before installation</label><p class="note">Optional for a used thermostat. The wizard will guide you through Nest’s own reset confirmation and Wi-Fi setup.</p></div>
+  <div id="reset-choice" hidden><label><input id="factory-reset" type="checkbox"> Reset this Nest’s saved settings before installation</label><p id="reset-choice-note" class="note">Optional for a used thermostat. The wizard sends Google’s USB reset file after you confirm the Nest. You will need to safely eject its drive and reconnect it to Wi-Fi.</p></div>
   <div id="factory-guide" hidden><ol id="factory-steps"></ol><p id="reset-note" class="note"></p></div>
   <ol id="initial-restart" hidden aria-label="Prepare the thermostat for a new installation">
     <li>Unplug the USB cable from the thermostat.</li>
@@ -39,7 +39,7 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="install">Install</li><li data-stage="finish">Finish</li></ol>
 </main>
 <dialog id="connection-prompt" aria-labelledby="connection-title"><h2 id="connection-title">Connect your Nest to continue</h2><p id="connection-message"></p><img id="connection-image" src="./guide.png" alt="Press the display centre inward, hold until the screen goes dark, then release." hidden><div class="action-row"><button type="button" id="connect-device">Connect Nest</button><button type="button" id="cancel-connect">Cancel setup</button></div></dialog>
-<p class="note">Leave your Nest plugged in until setup finishes. Saved settings are kept unless you choose and confirm Nest’s native reset.</p>
+<p class="note">Keep USB connected during transfers and installation. When you select a reset, follow the safe-eject step before continuing. Saved settings are otherwise kept.</p>
 <details id="advanced"><summary>Advanced diagnostics</summary><p class="note">Device identity, installation progress and verified release details are recorded below. Private connection settings are not included.</p><h2>Connection and installation log</h2><pre id="log"></pre><h2>Installation receipt</h2><pre id="receipt">No installation attempted.</pre></details>
 <script type="module" src="wizard.mjs"></script>
 </body>

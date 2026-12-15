@@ -60,3 +60,26 @@ test("completion describes user confirmation without inventing proof of erasure"
   assert.equal(recovery.complete, true);
   assert.equal(recovery.evidence.identitySource, "recovery-environment");
 });
+
+test("Google USB reset separates verified file transfer, safe eject and post-reset identity", () => {
+  const reset = { requested: true, method: "google-usb-file", expectedSerial: serial, selectedSerial: serial };
+  assert.equal(factoryResetReadiness(reset).stage, "select-drive");
+  reset.directorySelected = true;
+  assert.equal(factoryResetReadiness(reset).stage, "confirm-reset");
+  reset.requestFileVerified = true;
+  assert.equal(factoryResetReadiness(reset).stage, "eject");
+  assert.equal(factoryResetReadiness(reset).complete, false);
+  reset.safeEjectUserConfirmed = true;
+  assert.equal(factoryResetReadiness(reset).stage, "eject", "Ejection alone does not confirm native setup");
+  reset.initialSetupUserConfirmed = true;
+  assert.equal(factoryResetReadiness(reset).stage, "wifi");
+  reset.wifiConnected = true;
+  assert.equal(factoryResetReadiness(reset).stage, "identify");
+  reset.identityConfirmedAfterReset = true;
+  const result = factoryResetReadiness(reset);
+  assert.equal(result.complete, true);
+  assert.equal(result.evidence.method, "google-usb-file");
+  assert.equal(result.evidence.resetDataErasureVerified, false);
+  assert.equal(result.evidence.networkUserConfirmed, true);
+  assert.equal(factoryResetReadiness({ ...reset, selectedSerial: "OTHER-NEST" }).complete, false);
+});

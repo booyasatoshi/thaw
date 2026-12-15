@@ -8,6 +8,7 @@ No thermostat, Home Assistant connection or private deployment settings are read
 import argparse
 import importlib.util
 import json
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -21,10 +22,34 @@ WEB_FILES = (
     "host.mjs",
     "portable-identity.mjs",
     "factory-reset.mjs",
+    "google-reset.mjs",
     "sdp.mjs",
     "recovery.mjs",
     "verify.mjs",
 )
+GOOGLE_RESET_URL = "https://storage.googleapis.com/support-kms-prod/77Zyjs0AWrsUcUW8IH7jOLtsUOZh36VOjNJN"
+GOOGLE_RESET_NAME = "ResetToDefaults.dropbox"
+GOOGLE_RESET_SIZE = 312
+GOOGLE_RESET_SHA256 = "12c0634b0c08e6f4a6ee4d7d19d8144f2c5f968ab1e076e322025e6dc6e6136e"
+
+
+def google_reset_file(cache):
+    """Fetch the exact manufacturer-supported USB reset file, without executing it."""
+    path = cache / GOOGLE_RESET_NAME
+    if path.exists():
+        prepare.require(path.stat().st_size == GOOGLE_RESET_SIZE, "Cached Google USB reset file size differs")
+        data = path.read_bytes()
+    else:
+        request = urllib.request.Request(GOOGLE_RESET_URL, headers={"User-Agent": "Thaw-browser-installer"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = response.read(GOOGLE_RESET_SIZE + 1)
+    prepare.require(
+        len(data) == GOOGLE_RESET_SIZE and prepare.digest(data) == GOOGLE_RESET_SHA256,
+        "Google USB reset file differs from the pinned supported artifact",
+    )
+    if not path.exists():
+        prepare.private_file(path, data)
+    return data
 
 
 def package(output, bundle_path, recovery_dir, cache, web_version):
@@ -38,6 +63,7 @@ def package(output, bundle_path, recovery_dir, cache, web_version):
     prepare.require(record["image_sha256"] == prepare.digest(recovery), "Recovery build record differs")
     prepare.require(b"usb_recovery_acm_fastboot" in recovery, "Recovery has no matching USB transport")
     cache.mkdir(parents=True, exist_ok=True)
+    reset_file = google_reset_file(cache)
     # Private options are supplied by authenticated Plumage only after the
     # exact unit and RAM session have been checked. This archive has none.
     ramdisk = prepare.initramfs(
@@ -52,15 +78,21 @@ def package(output, bundle_path, recovery_dir, cache, web_version):
     files["LICENSE"] = (prepare.ROOT / "LICENSE").read_bytes()
     files["NOTICE.txt"] = (
         f"Thaw USB web installer {web_version}\n"
-        "Distributed under the GNU General Public License; see LICENSE.\n"
+        "Thaw browser source is distributed under the GNU General Public License; see LICENSE.\n"
+        "Manufacturer assets retain their original ownership and licensing.\n"
         f"Web source: https://github.com/booyasatoshi/thaw/tree/web-v{web_version}/utils/browser-usb\n"
         f"Firmware source: https://github.com/booyasatoshi/thaw/tree/{prepare.VERSION}\n"
+        f"Google USB reset file: {GOOGLE_RESET_NAME}\n"
+        f"Original download: {GOOGLE_RESET_URL}\n"
+        "Manufacturer instructions: https://support.google.com/googlehome/answer/9247319?hl=en\n"
+        f"Reset file SHA-256: {GOOGLE_RESET_SHA256}\n"
     ).encode()
     payloads = {
         "official": ("official.hab", official),
         "recovery": ("recovery.bin", recovery),
         "initramfs": ("initramfs.cpio.gz", ramdisk),
         "bundle": ("bundle.tgz", bundle),
+        "factoryReset": (GOOGLE_RESET_NAME, reset_file),
     }
     assets = {}
     for key, (name, data) in payloads.items():
@@ -78,7 +110,7 @@ def package(output, bundle_path, recovery_dir, cache, web_version):
             entry.external_attr = 0o100644 << 16
             package_file.writestr(entry, data)
     archive_bytes = archive.read_bytes()
-    capabilities = {"factoryReset": True, "factoryResetMethod": "native-guided", "wifiProvisioning": "native-guided"}
+    capabilities = {"factoryReset": True, "factoryResetMethod": "google-usb-file", "wifiProvisioning": "native-guided"}
     manifest = {
         "format": 1,
         "device": "diamond3",
@@ -123,7 +155,7 @@ def main():
     parser.add_argument("--recovery-dir", required=True, type=Path)
     parser.add_argument("--cache", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--web-version", default="1.0.0")
+    parser.add_argument("--web-version", default="1.1.0")
     args = parser.parse_args()
     prepare.require(
         __import__("re").fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.web_version), "Invalid web release version"

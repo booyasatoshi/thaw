@@ -35,6 +35,7 @@ export const FACTORY_RESET_GUIDE = Object.freeze({
  * recovery environment or a newly selected application descriptor.
  */
 export function factoryResetReadiness({
+  method = "native-settings-reset-all",
   requested = false,
   resetCompleted = false,
   wifiConnected = false,
@@ -42,7 +43,80 @@ export function factoryResetReadiness({
   selectedSerial = null,
   reselectedAfterReset = false,
   identityConfirmedAfterReset = false,
+  directorySelected = false,
+  requestFileVerified = false,
+  safeEjectUserConfirmed = false,
+  initialSetupUserConfirmed = false,
 } = {}) {
+  if (method === "google-usb-file" && requested === true) {
+    const common = { requested: true, complete: false };
+    if (!directorySelected)
+      return {
+        ...common,
+        stage: "select-drive",
+        title: "Reset your Nest over USB",
+        detail:
+          "Choose the Nest USB drive. The wizard will read its model and serial before asking you to confirm the reset.",
+        steps: [
+          "Keep the Nest in its normal software with USB connected.",
+          "Choose the drive named Nest in your browser’s folder window.",
+        ],
+      };
+    if (!requestFileVerified)
+      return {
+        ...common,
+        stage: "confirm-reset",
+        title: "Reset this Nest?",
+        detail: `The selected Nest reports serial ${expectedSerial || selectedSerial}. Resetting erases its saved Wi-Fi, equipment configuration, schedules and preferences. Select Reset this Nest to send Google’s official reset file.`,
+        steps: [],
+      };
+    if (!safeEjectUserConfirmed || !initialSetupUserConfirmed)
+      return {
+        ...common,
+        stage: "eject",
+        title: "Safely eject the Nest drive",
+        detail:
+          "The reset file was transferred and verified. Use your computer’s Eject or Safely Remove command for the Nest drive, then wait for the Nest’s initial setup screen. Browsers cannot eject drives themselves.",
+        steps: [
+          "Safely eject the Nest drive using your computer’s file manager.",
+          "Wait for the thermostat’s initial setup screen. Reconnect USB if you unplugged it.",
+          "Select Nest has restarted only after you safely ejected it and its initial setup screen appeared.",
+        ],
+      };
+    if (!wifiConnected)
+      return {
+        ...common,
+        stage: "wifi",
+        title: FACTORY_RESET_GUIDE.wifiTitle,
+        detail: FACTORY_RESET_GUIDE.wifiDetail,
+        steps: FACTORY_RESET_GUIDE.wifiSteps,
+      };
+    const sameSerial =
+      typeof expectedSerial === "string" &&
+      /^[A-Za-z0-9_-]{8,64}$/.test(expectedSerial) &&
+      selectedSerial === expectedSerial &&
+      identityConfirmedAfterReset === true;
+    return {
+      ...common,
+      complete: sameSerial,
+      stage: sameSerial ? "ready" : "identify",
+      title: sameSerial ? "Ready to install Thaw" : "Ready for USB installation",
+      detail: "The installer will confirm this Nest’s serial again before installing Thaw.",
+      steps: [],
+      evidence: {
+        requested: true,
+        method,
+        serial: expectedSerial,
+        requestFileVerified: true,
+        safeEjectUserConfirmed: true,
+        initialSetupUserConfirmed: true,
+        networkUserConfirmed: true,
+        sameSerialConfirmed: sameSerial,
+        identitySource: "recovery-environment",
+        resetDataErasureVerified: false,
+      },
+    };
+  }
   if (requested !== true)
     return {
       requested: false,
