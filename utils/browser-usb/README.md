@@ -16,13 +16,13 @@ in a public archive or download URL. Open HA over trusted HTTPS; the localhost
 exception used during development does not apply to a plain HTTP LAN address.
 
 The opening **Prepare your Nest** screen asks the user to connect a USB data
-cable and select **Start setup**. When prompted, keep USB connected, hold the
-display centre inward for about 10 seconds until the screen goes dark, then
-release without pressing again. The dark screen is expected while the installer
-waits for the real USB download connection. This entry sequence is the same for
-first installation and reinstalling Thaw. The hold/release pictures preview the
-action and remain visible when it is needed. A separate restart guide is used
-only when recovering a stopped attempt that requires a normal application boot.
+cable, keep it connected, and hold the display centre inward for about 10 seconds
+until it goes dark. Release without pressing again, then select **Start setup**.
+The dark screen is expected while waiting for the actual USB download connection;
+it does not itself establish readiness. This sequence applies to first
+installation and reinstallation. The hold/release pictures remain visible.
+A separate normal restart guide appears only when recovering a stopped attempt
+whose existing guard requires application mode.
 
 Each new Plumage setup checks the official Thaw releases and selects the highest
 stable firmware version with a valid Gen 3 bundle. Both Home Assistant and the
@@ -32,8 +32,11 @@ session. New sessions check again. Lookup, compatibility or authentication failu
 stops setup without silently installing an older release.
 
 The wizard automatically follows USB mode changes and reuses granted connections.
-A contextual **Connect Nest** action opens a browser-owned chooser when a new
-permission needs user interaction. Raw transport steps stay in diagnostics.
+**Start setup** opens the first browser-owned device chooser directly if access
+is needed. Granted connections are reused automatically. A later new permission
+uses one inline **Allow USB access** or **Allow serial access** action; the wizard
+does not add a separate connection dialog. Browser-owned selection remains under
+the user's control. Raw transport steps stay in diagnostics.
 
 Recovery reports the selected unit's actual serial before persistent installation.
 A per-run token and that serial are passed into the RAM setup environment and
@@ -64,10 +67,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.4.2
+  --output dist/browser --web-version 1.4.3
 ```
 
-The web package has its own `web-v1.4.2` release. Its authenticated RAM template
+The web package has its own `web-v1.4.3` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded

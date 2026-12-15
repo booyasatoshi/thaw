@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { WizardController, detectedMode } from "./wizard.mjs";
+import { WizardController, detectedMode, renderWizardView } from "./wizard.mjs";
+import { readFile } from "node:fs/promises";
 import { RELEASE } from "./verify.mjs";
 
 const SERIAL = "MOCK-NEST-0001";
@@ -203,7 +204,7 @@ test("the initial Install click can request the missing connection directly with
   await starting;
   assert.equal(f.calls.includes("load official recovery"), true);
   await f.wizard.tick();
-  assert.equal(f.wizard.view().primaryText, "Allow connection");
+  assert.equal(f.wizard.view().primaryText, "Allow USB access");
   assert.equal(f.wizard.pendingPermission.kind, "usb");
   await f.wizard.primary();
   assert.equal(f.wizard.pendingPermission.kind, "serial");
@@ -225,7 +226,7 @@ test("dismissed permission is retryable while no transfer is automatically repea
   f.rejectNextPermission = true;
   await f.wizard.primary();
   assert.equal(f.wizard.stopped, false);
-  assert.equal(f.wizard.view().primaryText, "Allow connection");
+  assert.equal(f.wizard.view().primaryText, "Allow USB access");
   assert.equal(f.calls.includes("load official recovery"), false);
   await f.wizard.tick();
   await f.wizard.tick();
@@ -556,7 +557,7 @@ test("a new-run reset requests only its missing HID permission and accepts a cha
   const f = fixture({ mode: "download", previous, grants: false });
   await f.wizard.initialize();
   await f.wizard.startOver();
-  assert.equal(f.wizard.view().primaryText, "Allow connection");
+  assert.equal(f.wizard.view().primaryText, "Allow USB access");
   assert.equal(f.wizard.view().primaryDisabled, false);
   assert.equal(f.calls.includes("request normal restart"), false);
   await f.wizard.primary();
@@ -709,6 +710,7 @@ test("portable install confirms the recovery serial, binds RAM identity and wait
   assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
   assert.equal(f.wizard.complete, false, "USB application return alone is not enrollment");
   assert.equal(f.calls.includes("arm fresh enrollment"), true);
+  assert.equal(f.permissionRequests.length, 0, "Existing browser grants require no extra access prompt");
   assert.equal(f.wizard.view().progress, "wifi");
   assert.equal(f.wizard.view().showWifiGuide, true);
   assert.equal(f.wizard.view().waitingForDevice, true);
@@ -823,7 +825,7 @@ test("portable Start over waits at welcome without an app descriptor and require
   assert.equal(f.wizard.receipt.deviceWritesStarted, false);
 });
 
-test("hosted welcome keeps Prepare current and previews physical instructions before consent", async () => {
+test("hosted welcome shows the USB-connected hold before its first chooser", async () => {
   const f = portableFixture();
   f.mode = "application";
   f.grants.hid = [];
@@ -836,7 +838,7 @@ test("hosted welcome keeps Prepare current and previews physical instructions be
   assert.equal(before.showPreparation, true);
   assert.equal(before.showHoldGuide, false);
   assert.equal(before.retryPreparation, false);
-  assert.match(before.statusDetail, /Connect USB and select Start setup/);
+  assert.match(before.statusDetail, /Connect USB, hold and release/);
   assert.doesNotMatch(before.statusDetail, /unplug|restart|press once/i);
   assert.equal(before.receipt.deviceWritesStarted, false);
   assert.equal(f.permissionRequests.length, 0);
@@ -974,4 +976,61 @@ test("legacy reset capabilities cannot request storage access or alter the insta
   assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
   assert.equal(Object.hasOwn(f.wizard.receipt, "factoryReset"), false);
   assert.equal(f.wizard.complete, false, "Installation still waits for fresh Plumage enrollment");
+});
+
+test("hosted Start setup opens its armed browser chooser synchronously without an intermediate button", async () => {
+  const f = portableFixture();
+  f.grants.hid = [];
+  await f.wizard.initialize();
+  assert.equal(f.wizard.pendingPermission?.kind, "hid");
+  assert.equal(f.wizard.view().primaryText, "Start setup");
+  assert.equal(f.permissionRequests.length, 0);
+  const starting = f.wizard.primary();
+  assert.equal(f.permissionRequests.length, 1, "The first click requests permission before any await");
+  await starting;
+  assert.equal(f.calls.includes("load official recovery"), true);
+  assert.equal(f.wizard.view().primaryText, "Installing…");
+});
+
+test("rendered preparation and permission guidance contains one action and distinguishes retry restarts", async () => {
+  const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /<dialog|connection-prompt|connect-device|Connect Nest/);
+  const makeElement = () => ({
+    hidden: false,
+    dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
+    querySelectorAll() {
+      return [];
+    },
+  });
+  const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], makeElement()]));
+  const page = { getElementById: (id) => elements.get(id) };
+  const f = portableFixture();
+  f.grants.hid = [];
+  await f.wizard.initialize();
+  renderWizardView(f.wizard.view(), page);
+  assert.match(elements.get("guide-caption").textContent, /Do this now: keep USB connected/);
+  assert.match(elements.get("guide-caption").textContent, /Do not press again/);
+  assert.doesNotMatch(elements.get("guide-caption").textContent, /unplugged|Press once|do not do this yet/i);
+  assert.equal(elements.get("prepare-instructions").hidden, false);
+  assert.equal(elements.get("initial-restart").hidden, true);
+  assert.equal(elements.get("primary").textContent, "Start setup");
+  assert.equal(elements.get("primary").hidden, false);
+  f.wizard.portableRetry = true;
+  renderWizardView(f.wizard.view(), page);
+  assert.equal(elements.get("prepare-instructions").hidden, true);
+  assert.equal(elements.get("initial-restart").hidden, false);
+  assert.match(elements.get("guide-caption").textContent, /stopped attempt/);
+  f.wizard.portableRetry = false;
+  f.rejectNextPermission = true;
+  await f.wizard.primary();
+  renderWizardView(f.wizard.view(), page);
+  assert.equal(elements.get("primary").textContent, "Allow USB access");
+  assert.match(elements.get("guide-caption").textContent, /Do not press it again/);
+  f.wizard.enrollmentPending = true;
+  f.wizard.enrollmentVerification = { freshBoot: true };
+  f.wizard.pendingPermission = null;
+  renderWizardView(f.wizard.view(), page);
+  assert.match(elements.get("activity-text").textContent, /Finishing verification automatically/);
 });

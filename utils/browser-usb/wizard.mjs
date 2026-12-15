@@ -10,6 +10,7 @@ const IDS = Object.freeze({
   setup: { vendorId: INITRAMFS_USB.usbVendorId, productId: INITRAMFS_USB.usbProductId },
 });
 const serialIds = (ids) => ({ usbVendorId: ids.vendorId, usbProductId: ids.productId });
+const permissionLabel = (permission) => (permission.kind === "serial" ? "Allow serial access" : "Allow USB access");
 const DOWNLOAD_GUIDANCE =
   "Keep USB connected. Hold the display centre inward for about 10 seconds and release when it goes dark. Do not press it again. A dark screen is expected while waiting for USB setup.";
 const RETRY_PREPARATION_GUIDANCE =
@@ -171,9 +172,7 @@ export class WizardController {
       primaryText: this.targetConfirmationPending
         ? "Use this Nest"
         : this.pendingPermission && (this.authorized || this.newRunReset)
-          ? this.deps.portable
-            ? "Connect Nest"
-            : "Allow connection"
+          ? permissionLabel(this.pendingPermission)
           : this.complete
             ? "Installed"
             : this.authorized && mode === "application" && !this.steps.loadStarted
@@ -192,16 +191,14 @@ export class WizardController {
         (this.newRunReset && !resetPermission) ||
         (this.authorized && !this.pendingPermission && !this.targetConfirmationPending),
       canStartOver: this.stopped && !this.busy && this.receipt.deviceWritesStarted === false,
-      showPermissionPrompt: this.deps.portable && Boolean(this.pendingPermission) && !this.stopped,
       showPreparation,
       retryPreparation: showPreparation && this.portableRetry,
       targetSerial: this.targetConfirmationPending || this.receipt.expectedSerial,
       showInitialRestartGuide:
-        !showPreparation &&
-        (this.manifest?.requiresApplicationStart === true || this.portableRetry) &&
+        (this.portableRetry || (!showPreparation && this.manifest?.requiresApplicationStart === true)) &&
         !this.authorized &&
         !this.newRunReset &&
-        mode !== "application" &&
+        (this.portableRetry || mode !== "application") &&
         !this.stopped,
       showHoldGuide:
         this.authorized &&
@@ -315,6 +312,7 @@ export class WizardController {
       }
       if (sameAttempt && previous.newRunReset?.applicationReturnVerified) this.receipt = previous;
       await this.prepareFiles();
+      if (this.deps.portable) await this.handle("download", "hid", IDS.download, "download");
       this.phase = "Ready to install";
       this.instruction = "Ready to set up your Nest";
       this.detail = "Select Install Thaw to begin. Keep the USB cable connected.";
@@ -338,6 +336,10 @@ export class WizardController {
     if (starting) {
       this.authorized = true;
       this.receipt.installationStatus = "starting";
+      if (this.deps.portable) {
+        this.instruction = "Press and hold the display";
+        this.detail = DOWNLOAD_GUIDANCE;
+      }
     }
     if (this.pendingPermission) return this.requestPendingPermission();
     return starting ? this.start() : Promise.resolve();
@@ -348,7 +350,7 @@ export class WizardController {
     this.detail =
       this.deps.portable && permission.key === "download"
         ? `${DOWNLOAD_GUIDANCE} Select the USB download device when it appears in the browser window and choose Connect.`
-        : `Select ${this.deps.portable ? "Connect Nest" : "Allow connection"}. In the browser window, select the connected device and choose Connect.`;
+        : `In the browser window, select the connected thermostat and choose Connect.`;
     this.emit();
     let selected;
     try {
@@ -664,8 +666,8 @@ export class WizardController {
     this.instruction = "Allow your browser to connect";
     this.detail =
       this.deps.portable && this.pendingPermission?.key === "download"
-        ? `No USB download connection was selected. ${DOWNLOAD_GUIDANCE} Select Connect Nest to try again, then choose the USB download device when it appears.`
-        : `No connection was selected. Select ${this.deps.portable ? "Connect Nest" : "Allow connection"} to try again, then select the connected device and choose Connect.`;
+        ? `No USB download connection was selected. ${DOWNLOAD_GUIDANCE} Select Allow USB access to try again, then choose the USB download device when it appears.`
+        : `No connection was selected. Select ${permissionLabel(this.pendingPermission)} to try again, then select the connected thermostat and choose Connect.`;
     this.log(`Browser connection was not selected: ${error.message || error}`);
     this.emit();
   }
@@ -719,9 +721,9 @@ export class WizardController {
           "recovery-serial": "control setup",
           "setup-serial": "run the installation",
         }[key] || "continue setup";
-      this.detail = `Your browser needs a connection to ${purpose}. Select ${this.deps.portable ? "Connect Nest" : "Allow connection"}, select the connected device, then choose Connect.`;
+      this.detail = `Your browser needs permission to ${purpose}. Select ${permissionLabel(this.pendingPermission)}, select the connected thermostat, then choose Connect.`;
       if (this.deps.portable && key === "download")
-        this.detail = `${DOWNLOAD_GUIDANCE} Then select Connect Nest and choose the USB download device in your browser.`;
+        this.detail = `${DOWNLOAD_GUIDANCE} Then select Allow USB access and choose the USB download device in your browser.`;
     }
     this.emit();
     return null;
@@ -748,7 +750,7 @@ export class WizardController {
           this.instruction = "Prepare your Nest";
           this.detail = this.portableRetry
             ? RETRY_PREPARATION_GUIDANCE
-            : `Setup will install Thaw ${this.release.version}. Connect USB and select Start setup. Keep this page open; the wizard will tell you when to hold the display.`;
+            : `Setup will install Thaw ${this.release.version}. Connect USB, hold and release the display as shown, then select Start setup. Do not press the display again.`;
         } else if (this.manifest.requiresApplicationStart === true) {
           this.phase = "Set up your Nest";
           if (this.applicationStartVerified && this.mode() === "application") {
@@ -1201,73 +1203,76 @@ function browserDependencies(render) {
   };
 }
 
+export function renderWizardView(view, page = document) {
+  const el = (id) => page.getElementById(id);
+  el("primary").textContent = view.primaryText;
+  el("primary").disabled = view.primaryDisabled;
+  el("primary").hidden =
+    view.primaryDisabled ||
+    !["Install Thaw", "Start setup", "Allow USB access", "Allow serial access", "Use this Nest"].includes(
+      view.primaryText,
+    );
+  el("start-over").hidden = !view.canStartOver;
+  el("start-over").disabled = !view.canStartOver;
+  const permissionHelp = el("permission-help");
+  if (permissionHelp) permissionHelp.hidden = !["Allow USB access", "Allow serial access"].includes(view.primaryText);
+  el("stage").textContent = view.phase;
+  el("instruction").textContent = view.instruction;
+  el("mode-status").textContent = view.modeStatus;
+  el("status-detail").textContent = view.statusDetail;
+  const activity = el("activity");
+  if (activity) {
+    activity.hidden = !(view.busy || view.waitingForDevice);
+    el("activity-text").textContent = view.enrollmentPending
+      ? view.reportedToHomeAssistant
+        ? "Your Nest has connected. Finishing verification automatically…"
+        : "Waiting for your Nest’s reports. The wizard will continue automatically…"
+      : `${view.transferProgress?.label || view.phase} · ${view.elapsedSeconds}s elapsed`;
+    const bar = el("transfer-progress");
+    if (view.transferProgress?.total) {
+      bar.max = view.transferProgress.total;
+      bar.value = view.transferProgress.transferred;
+    } else bar.removeAttribute("value");
+  }
+  el("device").textContent = view.targetSerial
+    ? `Nest Learning Thermostat · ${view.targetSerial} · Thaw ${view.version}`
+    : `Thaw ${view.version || "firmware"} · Your Nest’s serial will be confirmed during USB setup`;
+  el("log").textContent = view.logs.join("\n");
+  el("receipt").textContent = JSON.stringify(view.receipt, null, 2);
+  const guide = el("hold-guide");
+  if (guide) guide.hidden = !(view.showHoldGuide || view.showPreparation);
+  const guideContainer = el("physical-guide");
+  if (guideContainer) guideContainer.hidden = !(view.showHoldGuide || view.showPreparation);
+  el("preparation-layout").hidden = !(view.showPreparation || view.showHoldGuide);
+  el("preparation-layout").dataset.preparing = String(view.showPreparation && !view.retryPreparation);
+  el("prepare-instructions").hidden = !view.showPreparation || view.retryPreparation;
+  el("guide-caption").textContent = view.showPreparation
+    ? view.retryPreparation
+      ? "For this stopped attempt, complete the normal restart below first. Later, when prompted for USB setup, keep USB connected, hold until dark, release and do not press again."
+      : "Do this now: keep USB connected, hold the display centre for about 10 seconds, then release when it goes dark. Do not press again. Then select Start setup."
+    : DOWNLOAD_GUIDANCE;
+  const restartGuide = el("initial-restart");
+  if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
+  el("wifi-guide").hidden = !view.showWifiGuide;
+  el("progress").dataset.wifi = String(view.showWifiStep);
+  const order = ["prepare", "connect", "install", ...(view.showWifiStep ? ["wifi"] : []), "finish"];
+  for (const item of el("progress").querySelectorAll("li[data-stage]")) {
+    const index = order.indexOf(item.dataset.stage);
+    item.hidden = index < 0;
+    item.dataset.state =
+      view.complete || index < order.indexOf(view.progress)
+        ? "complete"
+        : item.dataset.stage === view.progress
+          ? "current"
+          : "waiting";
+    if (item.dataset.state === "current") item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  }
+}
+
 if (typeof document !== "undefined") {
   const el = (id) => document.getElementById(id);
-  const render = (view) => {
-    el("primary").textContent = view.primaryText;
-    el("primary").disabled = view.primaryDisabled;
-    el("primary").hidden =
-      view.primaryDisabled ||
-      !["Install Thaw", "Start setup", "Allow connection", "Connect Nest", "Use this Nest"].includes(view.primaryText);
-    el("start-over").hidden = !view.canStartOver;
-    el("start-over").disabled = !view.canStartOver;
-    const permissionHelp = el("permission-help");
-    if (permissionHelp) permissionHelp.hidden = !["Allow connection", "Connect Nest"].includes(view.primaryText);
-    const prompt = el("connection-prompt");
-    el("connection-message").textContent = view.statusDetail;
-    el("connection-image").hidden = !view.showHoldGuide;
-    el("connect-device").disabled = view.busy;
-    el("cancel-connect").disabled = view.busy;
-    if (view.showPermissionPrompt && !prompt.open) prompt.showModal();
-    else if (!view.showPermissionPrompt && prompt.open) prompt.close();
-    el("stage").textContent = view.phase;
-    el("instruction").textContent = view.instruction;
-    el("mode-status").textContent = view.modeStatus;
-    el("status-detail").textContent = view.statusDetail;
-    const activity = el("activity");
-    if (activity) {
-      activity.hidden = !(view.busy || view.waitingForDevice);
-      el("activity-text").textContent =
-        `${view.transferProgress?.label || view.phase} · ${view.elapsedSeconds}s elapsed`;
-      const bar = el("transfer-progress");
-      if (view.transferProgress?.total) {
-        bar.max = view.transferProgress.total;
-        bar.value = view.transferProgress.transferred;
-      } else bar.removeAttribute("value");
-    }
-    el("device").textContent = view.targetSerial
-      ? `Nest Learning Thermostat · ${view.targetSerial} · Thaw ${view.version}`
-      : `Thaw ${view.version || "firmware"} · Your Nest’s serial will be confirmed during USB setup`;
-    el("log").textContent = view.logs.join("\n");
-    el("receipt").textContent = JSON.stringify(view.receipt, null, 2);
-    const guide = el("hold-guide");
-    if (guide) guide.hidden = !(view.showHoldGuide || view.showPreparation);
-    const guideContainer = el("physical-guide");
-    if (guideContainer) guideContainer.hidden = !(view.showHoldGuide || view.showPreparation);
-    el("preparation-layout").hidden = !(view.showPreparation || view.showHoldGuide);
-    el("preparation-layout").dataset.preparing = String(view.showPreparation);
-    el("prepare-instructions").hidden = !view.showPreparation;
-    el("guide-caption").textContent = view.showPreparation
-      ? "With USB unplugged: hold the display centre for about 10 seconds, then release when it goes dark. Press once to start it, then connect USB after the normal Nest screen appears."
-      : "Do this now: keep USB connected, hold the display centre for about 10 seconds, then release when it goes dark.";
-    const restartGuide = el("initial-restart");
-    if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
-    el("wifi-guide").hidden = !view.showWifiGuide;
-    el("progress").dataset.wifi = String(view.showWifiStep);
-    const order = ["prepare", "connect", "install", ...(view.showWifiStep ? ["wifi"] : []), "finish"];
-    for (const item of el("progress").querySelectorAll("li[data-stage]")) {
-      const index = order.indexOf(item.dataset.stage);
-      item.hidden = index < 0;
-      item.dataset.state =
-        view.complete || index < order.indexOf(view.progress)
-          ? "complete"
-          : item.dataset.stage === view.progress
-            ? "current"
-            : "waiting";
-      if (item.dataset.state === "current") item.setAttribute("aria-current", "step");
-      else item.removeAttribute("aria-current");
-    }
-  };
+  const render = (view) => renderWizardView(view);
   const dependencies =
     window.parent !== window
       ? {
@@ -1283,12 +1288,6 @@ if (typeof document !== "undefined") {
   const wizard = new WizardController(dependencies);
   el("primary").onclick = () => wizard.primary();
   el("start-over").onclick = () => wizard.startOver();
-  el("connect-device").onclick = () => wizard.primary();
-  el("cancel-connect").onclick = () =>
-    wizard.stop(
-      new Error("Connection selection was cancelled. No uncertain transfer will be repeated."),
-      "Connection permission",
-    );
   window.addEventListener("beforeunload", (event) => {
     if (wizard.receipt.deviceWritesStarted && !wizard.complete) {
       event.preventDefault();
