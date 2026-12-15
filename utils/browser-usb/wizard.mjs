@@ -10,6 +10,10 @@ const IDS = Object.freeze({
   setup: { vendorId: INITRAMFS_USB.usbVendorId, productId: INITRAMFS_USB.usbProductId },
 });
 const serialIds = (ids) => ({ usbVendorId: ids.vendorId, usbProductId: ids.productId });
+const DOWNLOAD_GUIDANCE =
+  "Keep USB connected. Hold the display centre inward for about 10 seconds and release when it goes dark. Do not press it again. A dark screen is expected while waiting for USB setup.";
+const RETRY_PREPARATION_GUIDANCE =
+  "This stopped attempt needs a normal restart first: unplug USB, hold the display until it goes dark, release, then press once to start it. Wait for the normal Nest screen and reconnect USB. Select Start setup. When the wizard asks for USB setup, hold and release again without a second press.";
 function privateJson(text) {
   try {
     return JSON.parse(text);
@@ -190,6 +194,7 @@ export class WizardController {
       canStartOver: this.stopped && !this.busy && this.receipt.deviceWritesStarted === false,
       showPermissionPrompt: this.deps.portable && Boolean(this.pendingPermission) && !this.stopped,
       showPreparation,
+      retryPreparation: showPreparation && this.portableRetry,
       targetSerial: this.targetConfirmationPending || this.receipt.expectedSerial,
       showInitialRestartGuide:
         !showPreparation &&
@@ -340,7 +345,10 @@ export class WizardController {
   requestPendingPermission() {
     const permission = this.pendingPermission;
     this.instruction = "Allow your browser to connect";
-    this.detail = `Select ${this.deps.portable ? "Connect Nest" : "Allow connection"}. In the browser window, select the connected device and choose Connect.`;
+    this.detail =
+      this.deps.portable && permission.key === "download"
+        ? `${DOWNLOAD_GUIDANCE} Select the USB download device when it appears in the browser window and choose Connect.`
+        : `Select ${this.deps.portable ? "Connect Nest" : "Allow connection"}. In the browser window, select the connected device and choose Connect.`;
     this.emit();
     let selected;
     try {
@@ -389,8 +397,7 @@ export class WizardController {
         this.portableRetry = true;
         this.phase = "Step 1 · Prepare";
         this.instruction = "Prepare your Nest";
-        this.detail =
-          "To start from the beginning, follow the restart steps below, then select Start setup. The wizard will require a fresh USB download state and verify the same Nest’s serial before installing.";
+        this.detail = RETRY_PREPARATION_GUIDANCE;
       } else if (!this.stopped && this.mode() === "download") {
         this.newRunReset = { requestStarted: false };
         await this.advanceNewRunReset();
@@ -655,7 +662,10 @@ export class WizardController {
   }
   async permissionFailure(error) {
     this.instruction = "Allow your browser to connect";
-    this.detail = `No connection was selected. Select ${this.deps.portable ? "Connect Nest" : "Allow connection"} to try again, then select the connected device and choose Connect.`;
+    this.detail =
+      this.deps.portable && this.pendingPermission?.key === "download"
+        ? `No USB download connection was selected. ${DOWNLOAD_GUIDANCE} Select Connect Nest to try again, then choose the USB download device when it appears.`
+        : `No connection was selected. Select ${this.deps.portable ? "Connect Nest" : "Allow connection"} to try again, then select the connected device and choose Connect.`;
     this.log(`Browser connection was not selected: ${error.message || error}`);
     this.emit();
   }
@@ -711,8 +721,7 @@ export class WizardController {
         }[key] || "continue setup";
       this.detail = `Your browser needs a connection to ${purpose}. Select ${this.deps.portable ? "Connect Nest" : "Allow connection"}, select the connected device, then choose Connect.`;
       if (this.deps.portable && key === "download")
-        this.detail =
-          "Keep USB connected. Press the display centre inward for about 10 seconds and release when it goes dark. Then select Connect Nest and choose the USB download device in your browser.";
+        this.detail = `${DOWNLOAD_GUIDANCE} Then select Connect Nest and choose the USB download device in your browser.`;
     }
     this.emit();
     return null;
@@ -737,7 +746,9 @@ export class WizardController {
         } else if (this.deps.portable) {
           this.phase = "Step 1 · Prepare";
           this.instruction = "Prepare your Nest";
-          this.detail = `Setup will install Thaw ${this.release.version}. Follow these steps and keep this page open throughout setup.`;
+          this.detail = this.portableRetry
+            ? RETRY_PREPARATION_GUIDANCE
+            : `Setup will install Thaw ${this.release.version}. Connect USB and select Start setup. Keep this page open; the wizard will tell you when to hold the display.`;
         } else if (this.manifest.requiresApplicationStart === true) {
           this.phase = "Set up your Nest";
           if (this.applicationStartVerified && this.mode() === "application") {
@@ -850,8 +861,7 @@ export class WizardController {
       } else {
         this.phase = "Connect the thermostat for installation";
         this.instruction = "Press and hold the display";
-        this.detail =
-          "With the USB cable connected, press the centre inward for about 10 seconds. Release when the screen goes dark. This page will confirm when it is ready.";
+        this.detail = `${DOWNLOAD_GUIDANCE} This page will detect the USB setup connection.`;
       }
       return;
     }
