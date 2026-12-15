@@ -10,6 +10,7 @@
 </style>
 <style>
 #progress li[data-state=current]{color:#176b54;font-weight:700}#progress li[data-state=complete]:before{content:"✓";background:#e9f3e9;color:#176b54;border-color:#e9f3e9}
+#preparation-layout{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;margin:18px 0}#preparation-layout[data-preparing=false]{display:block}#prepare-instructions{margin:0;padding-left:24px;color:#496458;font-size:15px}#prepare-instructions li{padding:0 0 12px 5px}#physical-guide{margin:0}#guide-caption{font-weight:600;color:#34574b}#reset-choice-note{margin:10px 0 0}@media(max-width:700px){#preparation-layout{grid-template-columns:1fr;gap:8px}}
 #activity{margin:20px 0;padding:15px 17px;background:#f0f6f2;border-radius:10px;font-size:14px;color:#386759}.activity-line{display:flex;align-items:center;gap:10px}.spinner{display:inline-block;width:17px;height:17px;border:2px solid #bfd4c8;border-top-color:#126a76;border-radius:50%;animation:spin 1s linear infinite}progress{display:block;width:100%;height:9px;margin-top:13px;accent-color:#126a76}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
 dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;color:#1b353c}dialog::backdrop{background:#17352e80}dialog h2{margin-top:0}dialog p{color:#596e64}#connection-image{display:block;width:100%;border-radius:10px}#cancel-connect{background:#e8eeea;color:#31554b}#reset-choice{margin:20px 0;font-size:15px;color:#496458}#reset-choice label{display:flex;gap:10px;align-items:flex-start}#factory-reset{width:19px;height:19px;flex:none}#factory-guide{font-size:15px;color:#496458}
 </style>
@@ -22,6 +23,18 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <p id="stage">Getting ready</p>
   <h1 id="instruction">Preparing your installation</h1>
   <p id="status-detail">Keep the thermostat connected. The installation files are being checked.</p>
+  <div id="preparation-layout" hidden>
+    <ol id="prepare-instructions" aria-label="Prepare your Nest">
+      <li><strong>Use a computer.</strong> Open Plumage in desktop Chrome or Edge to include the optional reset.</li>
+      <li><strong>Connect the display to this computer.</strong> Plug a USB data cable into the back of the Nest display and the computer running this page.</li>
+      <li><strong>Leave the Nest on its normal screen.</strong> Don’t hold the display yet. The wizard will tell you when.</li>
+      <li><strong>Choose whether to reset below.</strong> If keeping its settings, first connect the Nest to Wi-Fi that can reach Home Assistant. Then select <strong>Start setup</strong>.</li>
+    </ol>
+    <figure id="physical-guide" hidden>
+      <figcaption id="guide-caption">Later, when prompted: hold the display centre, then release when it goes dark. Don’t do this yet.</figcaption>
+      <img id="hold-guide" src="./guide.png" width="1774" height="887" alt="Press the centre of the Nest display inward and hold for about 10 seconds. Release it when the screen goes dark.">
+    </figure>
+  </div>
   <div id="reset-choice" hidden><label><input id="factory-reset" type="checkbox"> Reset this Nest’s saved settings before installation</label><p id="reset-choice-note" class="note">Optional for a used thermostat. The wizard sends Google’s USB reset file after you confirm the Nest. You will need to safely eject its drive and reconnect it to Wi-Fi.</p></div>
   <div id="factory-guide" hidden><ol id="factory-steps"></ol><p id="reset-note" class="note"></p></div>
   <ol id="initial-restart" hidden aria-label="Prepare the thermostat for a new installation">
@@ -31,10 +44,6 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
     <li>Reconnect the USB cable to this computer. This page will detect the thermostat.</li>
   </ol>
   <div id="activity" hidden><div class="activity-line"><span class="spinner" aria-hidden="true"></span><span id="activity-text" role="status"></span></div><progress id="transfer-progress" aria-label="Current transfer progress"></progress></div>
-  <figure id="physical-guide" hidden>
-    <img id="hold-guide" src="./guide.png" width="1774" height="887" alt="Press the centre of the Nest display inward and hold for about 10 seconds. Release it when the screen goes dark.">
-    <figcaption>Keep the USB cable connected. The page will confirm when the thermostat is ready.</figcaption>
-  </figure>
   <div class="action-row"><button type="button" id="primary" disabled>Getting ready…</button><button type="button" id="start-over" hidden>Start over</button><p id="permission-help">Your browser may ask you to allow a connection to the thermostat.</p></div>
   <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="install">Install</li><li data-stage="finish">Finish</li></ol>
 </main>

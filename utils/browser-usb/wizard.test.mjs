@@ -754,7 +754,7 @@ test("portable Start over waits at welcome without an app descriptor and require
   assert.equal(f.wizard.stopped, false);
   assert.equal(f.wizard.authorized, false);
   assert.equal(f.wizard.newRunReset, null);
-  assert.equal(f.wizard.view().instruction, "Welcome to Thaw");
+  assert.equal(f.wizard.view().instruction, "Prepare your Nest");
   assert.equal(f.wizard.view().showInitialRestartGuide, true);
   assert.equal(f.wizard.view().primaryDisabled, false);
   assert.equal(f.calls.includes("request normal restart"), false);
@@ -815,7 +815,7 @@ test("Google USB reset identifies and confirms the Nest before writing and requi
   await f.wizard.primary();
   assert.equal(f.wizard.view().primaryText, "Wi-Fi is connected");
   await f.wizard.primary();
-  assert.equal(f.wizard.view().primaryText, "Install Thaw");
+  assert.equal(f.wizard.view().primaryText, "Start setup");
   assert.equal(f.calls.includes("load official recovery"), false);
   await f.wizard.primary();
   assert.equal(f.wizard.authorized, true);
@@ -879,7 +879,7 @@ test("Google USB reset continues through same-serial install and verified Plumag
   assert.equal(f.wizard.view().primaryText, "Wi-Fi is connected");
   assert.equal(f.calls.includes("apply once"), false, "Native Wi-Fi setup acknowledgement precedes installation");
   await f.wizard.primary();
-  assert.equal(f.wizard.view().primaryText, "Install Thaw");
+  assert.equal(f.wizard.view().primaryText, "Start setup");
   assert.equal(f.calls.includes("load official recovery"), false);
   f.mode = "download";
   await f.wizard.primary();
@@ -911,4 +911,23 @@ test("Google USB reset continues through same-serial install and verified Plumag
   assert.equal(f.wizard.complete, true);
   assert.equal(f.wizard.receipt.enrollment.entryId, "reset-nest-entry");
   assert.equal(f.wizard.receipt.factoryReset.resetDataErasureVerified, false);
+});
+
+test("hosted welcome keeps Prepare current and previews physical instructions before consent", async () => {
+  const f = portableFixture();
+  f.mode = "application";
+  await f.wizard.initialize();
+  const before = f.wizard.view();
+  assert.equal(before.instruction, "Prepare your Nest");
+  assert.equal(before.primaryText, "Start setup");
+  assert.equal(before.modeStatus, "Ready to start");
+  assert.equal(before.progress, "prepare");
+  assert.equal(before.showPreparation, true);
+  assert.equal(before.showHoldGuide, false);
+  assert.equal(before.receipt.deviceWritesStarted, false);
+  assert.equal(f.permissionRequests.length, 0);
+  await f.wizard.primary();
+  assert.equal(f.wizard.view().progress, "connect");
+  assert.equal(f.wizard.view().showPreparation, false);
+  assert.equal(f.wizard.view().showHoldGuide, true);
 });
