@@ -78,8 +78,6 @@ export class WizardController {
     this.complete = false;
     this.applicationStartVerified = false;
     this.targetSelected = false;
-    this.targetConfirmationPending = null;
-    this.pendingRecovery = null;
     this.pendingWifiSetup = null;
     this.wifiChoice = "configure";
     this.wifiInfo = null;
@@ -232,23 +230,21 @@ export class WizardController {
       statusDetail: this.detail,
       expectedSerial: this.receipt.expectedSerial,
       version: this.manifest?.version,
-      primaryText: this.targetConfirmationPending
-        ? "Use this Nest"
-        : this.pendingWifiSetup
-          ? this.wifiInfo?.supported
-            ? "Install Thaw"
-            : "Check Wi-Fi again"
-          : this.pendingPermission && (this.authorized || this.newRunReset)
-            ? PERMISSION_LABEL
-            : this.complete
-              ? "Installed"
-              : this.authorized && mode === "application" && !this.steps.loadStarted
-                ? "Waiting for thermostat"
-                : this.authorized
-                  ? "Installing…"
-                  : this.deps.portable
-                    ? "Start setup"
-                    : "Install Thaw",
+      primaryText: this.pendingWifiSetup
+        ? this.wifiInfo?.supported
+          ? "Install Thaw"
+          : "Check Wi-Fi again"
+        : this.pendingPermission && (this.authorized || this.newRunReset)
+          ? PERMISSION_LABEL
+          : this.complete
+            ? "Installed"
+            : this.authorized && mode === "application" && !this.steps.loadStarted
+              ? "Waiting for thermostat"
+              : this.authorized
+                ? "Installing…"
+                : this.deps.portable
+                  ? "Start setup"
+                  : "Install Thaw",
       primaryDisabled:
         this.busy ||
         this.permissionRequestActive ||
@@ -258,11 +254,11 @@ export class WizardController {
         !this.prepared ||
         (awaitingApplication && !resetPermission) ||
         (this.newRunReset && !resetPermission) ||
-        (this.authorized && !this.pendingPermission && !this.targetConfirmationPending && !this.pendingWifiSetup),
+        (this.authorized && !this.pendingPermission && !this.pendingWifiSetup),
       canStartOver: this.stopped && !this.busy && this.receipt.deviceWritesStarted === false,
       showPreparation,
       retryPreparation: showPreparation && this.portableRetry,
-      targetSerial: this.targetConfirmationPending || this.receipt.expectedSerial,
+      targetSerial: this.receipt.expectedSerial,
       showInitialRestartGuide:
         (this.portableRetry || (!showPreparation && this.manifest?.requiresApplicationStart === true)) &&
         !this.authorized &&
@@ -425,7 +421,6 @@ export class WizardController {
       !this.prepared
     )
       return Promise.resolve();
-    if (this.targetConfirmationPending) return this.confirmTarget();
     if (this.pendingWifiSetup) {
       if (!this.wifiInfo?.supported && wifiSelection?.mode !== "keep") return this.reprobeWifi();
       return this.submitWifi(wifiSelection || { mode: this.wifiChoice });
@@ -1074,30 +1069,31 @@ export class WizardController {
           log: (message) => this.log(message),
           progress: (event) => this.progress(event),
         });
-        let retainedForConfirmation = false;
         try {
           const info = await recovery.session.inspect();
           this.receipt.stockSlot = { slot: info.slot, firmware: info.firmware };
           this.receipt.environmentSerial = recovery.session.serialEvidence(this.receipt.expectedSerial);
-          if (this.deps.portable && !this.receipt.expectedSerial) {
+          if (this.deps.portable) {
+            const serial = this.receipt.expectedSerial || this.receipt.environmentSerial.serial;
             requireCheck(
-              /^[A-Za-z0-9_-]{8,64}$/.test(this.receipt.environmentSerial.serial || ""),
+              /^[A-Za-z0-9_-]{8,64}$/.test(serial || ""),
               "The recovery environment did not report a usable Nest serial. No installation was started.",
             );
-            this.pendingRecovery = recovery;
-            this.targetConfirmationPending = this.receipt.environmentSerial.serial;
-            retainedForConfirmation = true;
-            this.phase = "Confirm your Nest";
-            this.instruction = "Use this Nest?";
-            this.detail = `The connected thermostat reports serial ${this.targetConfirmationPending}. Select Use this Nest to install Thaw on this device and add it to Plumage.`;
-            return;
-          }
-          if (this.deps.portable) {
+            if (this.receipt.expectedSerial)
+              requireCheck(
+                this.receipt.environmentSerial.matched === true,
+                "The recovery environment did not report this Nest’s serial number. Installation has stopped.",
+              );
+            const manifest = await this.deps.bindSerial(serial);
+            requireCheck(manifest.expectedSerial === serial, "Plumage did not bind the connected Nest.");
+            this.acceptManifest(manifest);
+            this.receipt.expectedSerial = serial;
+            this.receipt.attemptId = manifest.attemptId;
+            this.receipt.environmentSerial = recovery.session.serialEvidence(serial);
             requireCheck(
               this.receipt.environmentSerial.matched === true,
-              "The recovery environment did not report this Nest’s serial number. Installation has stopped.",
+              "The recovery serial no longer matches the connected Nest.",
             );
-            this.acceptManifest(await this.deps.bindSerial(this.receipt.expectedSerial));
             this.targetSelected = true;
           }
           await this.checkedGuard("recovery");
@@ -1111,7 +1107,7 @@ export class WizardController {
           );
           this.steps.bootComplete = true;
         } finally {
-          if (!retainedForConfirmation) await recovery.close().catch(() => {});
+          await recovery.close().catch(() => {});
         }
         this.instruction = "Preparing your thermostat";
         this.detail = "Your thermostat is reconnecting. Keep the USB cable connected; we’ll continue automatically.";
@@ -1275,40 +1271,6 @@ export class WizardController {
     }
   }
 
-  async confirmTarget() {
-    if (!this.targetConfirmationPending || !this.pendingRecovery || this.busy || this.stopped) return;
-    const serial = this.targetConfirmationPending;
-    const recovery = this.pendingRecovery;
-    await this.operation("Prepare the confirmed Nest", async () => {
-      try {
-        const manifest = await this.deps.bindSerial(serial);
-        requireCheck(manifest.expectedSerial === serial, "Plumage did not bind the confirmed Nest.");
-        this.acceptManifest(manifest);
-        this.receipt.expectedSerial = serial;
-        this.receipt.attemptId = manifest.attemptId;
-        this.receipt.environmentSerial = recovery.session.serialEvidence(serial);
-        requireCheck(
-          this.receipt.environmentSerial.matched === true,
-          "The recovery serial no longer matches the confirmed Nest.",
-        );
-        this.targetSelected = true;
-        this.targetConfirmationPending = null;
-        await this.checkedGuard("recovery");
-        this.receipt.ramBootStarted = true;
-        await this.save();
-        this.receipt.ramBoot = await recovery.session.stageAndBoot(this.files.initramfs, {
-          expectedSerial: serial,
-          installSession: this.installSession,
-        });
-        this.steps.bootComplete = true;
-        this.instruction = "Preparing your thermostat";
-        this.detail = "Your thermostat is reconnecting. Keep USB connected; the wizard will continue automatically.";
-      } finally {
-        this.pendingRecovery = null;
-        await recovery.close().catch(() => {});
-      }
-    });
-  }
   async verifySetupIdentity(shell) {
     const cmdline = await shell.run("cat /proc/cmdline");
     const field = (key) =>
@@ -1481,7 +1443,7 @@ export function renderWizardView(view, page = document) {
   el("primary").disabled = view.primaryDisabled;
   el("primary").hidden =
     view.primaryDisabled ||
-    !["Install Thaw", "Start setup", PERMISSION_LABEL, "Use this Nest", "Check Wi-Fi again"].includes(view.primaryText);
+    !["Install Thaw", "Start setup", PERMISSION_LABEL, "Check Wi-Fi again"].includes(view.primaryText);
   el("start-over").hidden = !view.canStartOver;
   el("start-over").disabled = !view.canStartOver;
   const permissionHelp = el("permission-help");
