@@ -1,16 +1,16 @@
 import { loadOfficialRecovery, resetThermostatForNewRun } from "./sdp.mjs";
 import { connectRecovery, connectInitramfs, RECOVERY_USB, INITRAMFS_USB } from "./recovery.mjs";
-import { RELEASE, sha256, verifyRelease, requireCheck } from "./verify.mjs";
+import { RELEASE, releaseTarget, sha256, verifyRelease, requireCheck } from "./verify.mjs";
 import { hostedDependencies } from "./host.mjs";
 import { FACTORY_RESET_GUIDE, factoryResetReadiness } from "./factory-reset.mjs";
 import { identifyNestDirectory, stageGoogleReset } from "./google-reset.mjs";
+import { prepareFirmwareInitramfs } from "./initramfs.mjs";
 
 const IDS = Object.freeze({
   download: { vendorId: 0x15a2, productId: 0x0071 },
   recovery: RECOVERY_USB,
   setup: { vendorId: INITRAMFS_USB.usbVendorId, productId: INITRAMFS_USB.usbProductId },
 });
-const DAEMON_SHA = "5390dac78ef73c59f0679eefbd9fae75f7c5a6e6639bec006c86b23ca5640e9e";
 const serialIds = (ids) => ({ usbVendorId: ids.vendorId, usbProductId: ids.productId });
 function privateJson(text) {
   try {
@@ -56,6 +56,8 @@ export class WizardController {
   }
   reset() {
     this.manifest = null;
+    this.targetRelease = null;
+    this.daemonSha256 = null;
     this.files = {};
     this.evidence = null;
     this.authorized = false;
@@ -255,13 +257,36 @@ export class WizardController {
       logs: this.logs.slice(-300),
     };
   }
+  get release() {
+    return this.targetRelease || RELEASE;
+  }
+  acceptManifest(manifest) {
+    const target = releaseTarget(manifest.firmwareRelease || RELEASE);
+    requireCheck(
+      manifest.version === target.version && manifest.device === target.device,
+      "The installation and selected firmware release disagree.",
+    );
+    if (manifest.firmwareRelease)
+      requireCheck(
+        manifest.daemonSha256 === target.daemonSha256 &&
+          manifest.files?.bundle?.sha256 === target.sha256 &&
+          manifest.files?.bundle?.size === target.size,
+        "The selected firmware bundle metadata disagrees with its installation manifest.",
+      );
+    requireCheck(
+      !this.targetRelease || JSON.stringify(target) === JSON.stringify(this.targetRelease),
+      "The selected firmware release changed during this installation. Start a fresh setup instead.",
+    );
+    this.targetRelease = target;
+    this.manifest = manifest;
+  }
   async initialize(manifest = null) {
     try {
-      this.manifest = manifest || (await this.deps.getManifest());
+      this.acceptManifest(manifest || (await this.deps.getManifest()));
       requireCheck(
         this.manifest.format === 1 &&
-          this.manifest.device === RELEASE.device &&
-          this.manifest.version === RELEASE.version &&
+          this.manifest.device === this.release.device &&
+          this.manifest.version === this.release.version &&
           (/^[A-Za-z0-9_-]{8,64}$/.test(this.manifest.expectedSerial) ||
             (this.deps.portable && !this.manifest.expectedSerial)),
         "The prepared installation does not identify a supported thermostat and release.",
@@ -277,8 +302,8 @@ export class WizardController {
         (previous.attemptId || null) === this.receipt.attemptId;
       const verifiedFiles =
         sameAttempt &&
-        previous.flashReadback?.version === RELEASE.version &&
-        previous.flashReadback?.daemonSha256 === DAEMON_SHA;
+        previous.flashReadback?.version === this.release.version &&
+        previous.flashReadback?.daemonSha256 === this.release.daemonSha256;
       if (verifiedFiles && this.deps.portable) {
         const enrollment = await this.deps.enrollment();
         if (enrollment.status === "complete" && typeof enrollment.entryId === "string") {
@@ -451,7 +476,7 @@ export class WizardController {
       );
       const manifest = await this.deps.bindSerial(serial);
       requireCheck(manifest.expectedSerial === serial, "Plumage did not bind the selected Nest.");
-      this.manifest = manifest;
+      this.acceptManifest(manifest);
       this.receipt.expectedSerial = serial;
       this.receipt.attemptId = manifest.attemptId;
       this.instruction = "Sending the reset request";
@@ -730,12 +755,37 @@ export class WizardController {
       );
       this.files[name] = data;
     }
-    const signed = await this.deps.verifyRelease(this.files.bundle);
+    const signed = await this.deps.verifyRelease(this.files.bundle, this.release);
+    const daemonSha256 = signed.files?.["assets/nestlocal"]?.sha256;
+    requireCheck(
+      signed.version === this.release.version &&
+        signed.device === this.release.device &&
+        /^[a-f0-9]{64}$/.test(daemonSha256 || "") &&
+        daemonSha256 === this.release.daemonSha256,
+      "The signed firmware does not match the selected release and daemon.",
+    );
+    this.daemonSha256 = daemonSha256;
+    if (this.manifest.firmwareRelease) {
+      requireCheck(
+        /^[a-f0-9]{64}$/.test(this.manifest.initramfsEmbeddedBundleSha256 || ""),
+        "The signed startup template does not identify its embedded firmware bundle.",
+      );
+      this.files.initramfs = await (this.deps.prepareFirmwareInitramfs || prepareFirmwareInitramfs)(
+        this.files.initramfs,
+        this.files.bundle,
+        { embeddedBundleSha256: this.manifest.initramfsEmbeddedBundleSha256, sha256: this.deps.sha256 },
+      );
+      this.receipt.preparedInitramfs = {
+        size: this.files.initramfs.byteLength,
+        sha256: await this.deps.sha256(this.files.initramfs),
+        bundleSha256: this.release.sha256,
+      };
+    }
     this.receipt.signedRelease = {
       version: signed.version,
       device: signed.device,
       verifiedFiles: Object.keys(signed.files).length,
-      archiveSha256: RELEASE.sha256,
+      archiveSha256: this.release.sha256,
     };
     this.receipt.trialConfiguration = this.manifest.trialConfiguration;
     this.prepared = true;
@@ -934,7 +984,7 @@ export class WizardController {
         else if (this.deps.portable) {
           this.phase = "Step 1 · Prepare";
           this.instruction = "Prepare your Nest";
-          this.detail = "Follow these steps before starting. Keep this page open throughout setup.";
+          this.detail = `Setup will install Thaw ${this.release.version}. Follow these steps and keep this page open throughout setup.`;
         } else if (this.manifest.requiresApplicationStart === true) {
           this.phase = "Set up your Nest";
           if (this.applicationStartVerified && this.mode() === "application") {
@@ -1109,7 +1159,7 @@ export class WizardController {
               this.receipt.environmentSerial.matched === true,
               "The recovery environment did not report this Nest’s serial number. Installation has stopped.",
             );
-            await this.deps.bindSerial(this.receipt.expectedSerial);
+            this.acceptManifest(await this.deps.bindSerial(this.receipt.expectedSerial));
             this.targetSelected = true;
             this.factoryReset.identityConfirmedAfterReset = this.factoryReset.requested;
           }
@@ -1158,8 +1208,8 @@ export class WizardController {
           if (this.deps.portable) {
             await this.deps.installed({
               serial: this.receipt.expectedSerial,
-              version: RELEASE.version,
-              daemonSha256: DAEMON_SHA,
+              version: this.release.version,
+              daemonSha256: this.daemonSha256,
               bootId: this.receipt.bootId,
             });
           }
@@ -1192,7 +1242,7 @@ export class WizardController {
       try {
         const manifest = await this.deps.bindSerial(serial);
         requireCheck(manifest.expectedSerial === serial, "Plumage did not bind the confirmed Nest.");
-        this.manifest = manifest;
+        this.acceptManifest(manifest);
         this.receipt.expectedSerial = serial;
         this.receipt.attemptId = manifest.attemptId;
         this.receipt.environmentSerial = recovery.session.serialEvidence(serial);
@@ -1253,7 +1303,9 @@ export class WizardController {
         resetEvidence: preparation.evidence,
       });
       requireCheck(
-        configuration.options && !Object.hasOwn(configuration.options, "root_hash"),
+        configuration.options &&
+          configuration.options.version === this.release.version &&
+          !Object.hasOwn(configuration.options, "root_hash"),
         "Plumage did not supply valid installation settings.",
       );
       options = { ...configuration.options };
@@ -1316,7 +1368,8 @@ export class WizardController {
       "mount -t ubifs -o ro ubi0:scratch /mnt/media/scratch && cat /mnt/etc/unfr0zen/version && sha256sum /mnt/media/scratch/.unfr0zen/bin/nestlocal; readback_rc=$?; umount /mnt/media/scratch && [ $readback_rc = 0 ]",
     );
     requireCheck(
-      readback.split(/\r?\n/)[0] === "unfr0zen v1.13.0" && readback.includes(DAEMON_SHA),
+      readback.replace(/\r\n/g, "\n").trim() ===
+        `unfr0zen ${this.release.version}\n${this.daemonSha256}  /mnt/media/scratch/.unfr0zen/bin/nestlocal`,
       "Installed release readback does not match the verified release.",
     );
     const preserved = (
@@ -1324,7 +1377,11 @@ export class WizardController {
     ).trim();
     requireCheck(preserved === rootHash, "Existing root credentials were not preserved.");
     this.steps.applyComplete = true;
-    this.receipt.flashReadback = { version: RELEASE.version, daemonSha256: DAEMON_SHA, rootCredentialsPreserved: true };
+    this.receipt.flashReadback = {
+      version: this.release.version,
+      daemonSha256: this.daemonSha256,
+      rootCredentialsPreserved: true,
+    };
     this.receipt.installationStatus = "installed; flash readback verified; application boot pending";
     await this.save();
   }
@@ -1455,8 +1512,8 @@ if (typeof document !== "undefined") {
       } else bar.removeAttribute("value");
     }
     el("device").textContent = view.targetSerial
-      ? `Nest Learning Thermostat · ${view.targetSerial}`
-      : "Your Nest’s serial will be confirmed during USB setup";
+      ? `Nest Learning Thermostat · ${view.targetSerial} · Thaw ${view.version}`
+      : `Thaw ${view.version || "firmware"} · Your Nest’s serial will be confirmed during USB setup`;
     el("log").textContent = view.logs.join("\n");
     el("receipt").textContent = JSON.stringify(view.receipt, null, 2);
     const guide = el("hold-guide");

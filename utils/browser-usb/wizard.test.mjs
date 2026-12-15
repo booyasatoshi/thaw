@@ -60,7 +60,7 @@ function fixture({
       }
       if (script.startsWith("mount -t ubifs -o ro")) {
         f.calls.push("read back flash");
-        return `unfr0zen v1.13.0\n${DAEMON}  /mnt/media/scratch/.unfr0zen/bin/nestlocal\n`;
+        return `unfr0zen ${f.manifest.version}\n${f.manifest.daemonSha256 || DAEMON}  /mnt/media/scratch/.unfr0zen/bin/nestlocal\n`;
       }
       throw new Error(`Unexpected fixture shell command ${script}`);
     },
@@ -106,7 +106,10 @@ function fixture({
     verifyRelease: async () => ({
       version: RELEASE.version,
       device: RELEASE.device,
-      files: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`file${i}`, {}])),
+      files: Object.fromEntries([
+        ["assets/nestlocal", { sha256: DAEMON }],
+        ...Array.from({ length: 19 }, (_, i) => [`file${i}`, {}]),
+      ]),
     }),
     saveReceipt: async (receipt) => {
       f.receipts.push(JSON.parse(JSON.stringify(receipt)));
@@ -678,13 +681,13 @@ function portableFixture({ wrongRamSession = false } = {}) {
     options: {
       ssh: false,
       usb_shell: false,
-      version: RELEASE.version,
+      version: f.manifest.version,
       mqtt: { url: "tcp://broker.example:1883", password: "PRIVATE-MQTT-PASSWORD" },
     },
   });
   f.deps.installed = async (report) => {
     assert.equal(report.bootId, "00112233-4455-6677-8899-aabbccddeeff");
-    assert.equal(report.daemonSha256, DAEMON);
+    assert.equal(report.daemonSha256, f.manifest.daemonSha256 || DAEMON);
     assert.equal(f.calls.includes("start thermostat"), false, "Fresh-report listener is armed before handover");
     f.calls.push("arm fresh enrollment");
   };
@@ -990,4 +993,95 @@ test("failed reset-return receipt stops continuation without replay", async () =
   await f.wizard.tick();
   assert.equal(f.calls.includes("load official recovery"), false);
   assert.equal(f.calls.filter((x) => x === "write verified Google file").length, 1);
+});
+
+function latestFixture() {
+  const f = portableFixture();
+  const target = { ...RELEASE, version: "v1.13.1", size: 1, sha256: "1".repeat(64), daemonSha256: "2".repeat(64) };
+  f.manifest.version = target.version;
+  f.manifest.daemonSha256 = target.daemonSha256;
+  f.manifest.firmwareRelease = target;
+  f.manifest.initramfsEmbeddedBundleSha256 = RELEASE.sha256;
+  for (const item of Object.values(f.manifest.files)) item.sha256 = target.sha256;
+  f.deps.sha256 = async () => target.sha256;
+  f.deps.verifyRelease = async (_bytes, selected) => {
+    assert.deepEqual(selected, target);
+    return {
+      version: target.version,
+      device: target.device,
+      files: { "assets/nestlocal": { sha256: target.daemonSha256 } },
+    };
+  };
+  f.deps.prepareFirmwareInitramfs = async (template, bundle, options) => {
+    assert.deepEqual(template, new Uint8Array([1]));
+    assert.deepEqual(bundle, new Uint8Array([1]));
+    assert.equal(options.embeddedBundleSha256, RELEASE.sha256);
+    f.calls.push("prepare latest firmware startup image");
+    return new Uint8Array([2]);
+  };
+  return f;
+}
+
+test("hosted setup verifies and installs its pinned latest target instead of the web template release", async () => {
+  const f = latestFixture();
+  const run = f.shell.run.bind(f.shell);
+  f.shell.run = async (...args) => {
+    const output = await run(...args);
+    return args[0].startsWith("mount -t ubifs -o ro") ? output.replace(/\n/g, "\r\n") : output;
+  };
+  await f.wizard.initialize();
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.wizard.view().version, "v1.13.1");
+  assert.match(f.wizard.view().statusDetail, /Thaw v1\.13\.1/);
+  assert.equal(f.calls.filter((call) => call === "prepare latest firmware startup image").length, 1);
+  assert.deepEqual(f.wizard.files.initramfs, new Uint8Array([2]));
+  assert.equal(f.wizard.receipt.preparedInitramfs.bundleSha256, f.manifest.firmwareRelease.sha256);
+  await f.wizard.primary();
+  await f.wizard.tick();
+  await f.wizard.primary();
+  for (let index = 0; index < 4; index++) await f.wizard.tick();
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+  assert.equal(f.wizard.receipt.flashReadback.version, "v1.13.1");
+  assert.equal(f.wizard.receipt.flashReadback.daemonSha256, f.manifest.daemonSha256);
+  assert.equal(f.wizard.receipt.signedRelease.archiveSha256, f.manifest.firmwareRelease.sha256);
+});
+
+test("a changed target after preparation or a mismatched signed daemon cannot reach apply", async () => {
+  const changed = latestFixture();
+  await changed.wizard.initialize();
+  assert.throws(
+    () =>
+      changed.wizard.acceptManifest({
+        ...changed.manifest,
+        version: "v1.13.2",
+        firmwareRelease: { ...changed.manifest.firmwareRelease, version: "v1.13.2" },
+      }),
+    /release changed/,
+  );
+  const wrong = latestFixture();
+  wrong.deps.verifyRelease = async () => ({
+    version: wrong.manifest.version,
+    device: RELEASE.device,
+    files: { "assets/nestlocal": { sha256: "3".repeat(64) } },
+  });
+  await wrong.wizard.initialize();
+  assert.equal(wrong.wizard.stopped, true);
+  assert.equal(wrong.calls.includes("apply once"), false);
+  assert.equal(wrong.calls.includes("prepare latest firmware startup image"), false);
+});
+
+test("a prior verified older release is not reused as completion of the current target", async () => {
+  const f = latestFixture();
+  f.previous = {
+    expectedSerial: null,
+    attemptId: f.manifest.attemptId,
+    deviceWritesStarted: true,
+    flashReadback: { version: RELEASE.version, daemonSha256: DAEMON },
+  };
+  f.deps.enrollment = async () => assert.fail("An older release receipt cannot complete current enrollment");
+  await f.wizard.initialize();
+  assert.equal(f.wizard.complete, false);
+  assert.equal(f.wizard.stopped, true);
+  assert.equal(f.calls.includes("apply once"), false);
 });

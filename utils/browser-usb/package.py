@@ -26,6 +26,7 @@ WEB_FILES = (
     "sdp.mjs",
     "recovery.mjs",
     "verify.mjs",
+    "initramfs.mjs",
 )
 GOOGLE_RESET_URL = "https://storage.googleapis.com/support-kms-prod/77Zyjs0AWrsUcUW8IH7jOLtsUOZh36VOjNJN"
 GOOGLE_RESET_NAME = "ResetToDefaults.dropbox"
