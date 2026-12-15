@@ -20,6 +20,7 @@
 mod artmotion;
 mod button;
 mod clockformat;
+mod config;
 mod device;
 #[cfg(test)]
 mod film;
@@ -149,6 +150,7 @@ pub struct Ui {
     /// Home Assistant's cards and a count of their changes.
     cards: Mutex<(u64, Cards)>,
     configured: std::sync::atomic::AtomicBool,
+    configuration: Mutex<config::Store>,
     /// Each light's colour as last reported, for while it's off (Cards::keep_colours).
     colours: Mutex<HashMap<String, [u8; 3]>>,
     /// Media players' album art, by entity id.
@@ -188,14 +190,37 @@ impl Ui {
 
     /// Takes Home Assistant's cards (<base>/set/ui).
     pub fn configure(&self, payload: &[u8]) -> Result<(), String> {
-        let mut cards = Cards::parse(payload)?;
-        cards.keep_colours(&mut self.colours.lock().unwrap());
+        // Serialize persistence and publication against startup restore.
+        // Flash sync never holds the cards lock needed by drawing/input.
+        let mut configuration = self.configuration.lock().unwrap();
+        let (payload, cards) = config::Payload::parse(payload, &mut self.colours.lock().unwrap())?;
+        if let Err(error) = configuration.update(payload) {
+            logf!("ui: cannot save controller configuration: {error}");
+        }
+        self.apply_configuration(cards);
+        Ok(())
+    }
+
+    fn apply_configuration(&self, cards: Cards) {
         let mut held = self.cards.lock().unwrap();
-        if !self.configured.swap(true, std::sync::atomic::Ordering::AcqRel) || held.1 != cards {
+        if !self.configured.load(std::sync::atomic::Ordering::Acquire) || held.1 != cards {
             held.0 += 1;
             held.1 = cards;
         }
-        Ok(())
+        self.configured.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    fn restore_configuration(&self, path: &std::path::Path) {
+        let mut configuration = self.configuration.lock().unwrap();
+        match configuration.activate(path) {
+            Ok(Some(mut cards)) => {
+                cards.keep_colours(&mut self.colours.lock().unwrap());
+                self.apply_configuration(cards);
+                logf!("ui: restored controller configuration for offline use");
+            }
+            Ok(None) => {}
+            Err(error) => logf!("ui: controller configuration unavailable: {error}"),
+        }
     }
 
     /// Presence defaults are active even without an explicit Home Assistant policy.
@@ -449,8 +474,9 @@ fn over_budget(recent: &[usize], kept: usize, budget: usize, keep: usize) -> Vec
     recent.iter().copied().filter(|&key| key != keep).take(kept.saturating_sub(budget)).collect()
 }
 
-/// Starts the UI: it waits for cards from Home Assistant.
+/// Starts the UI with its last validated local configuration, when present.
 pub fn start(ui: Arc<Ui>, sender: Arc<dyn Sender>) {
+    ui.restore_configuration(std::path::Path::new(config::PATH));
     let handle = tokio::runtime::Handle::try_current().ok();
     let spawned = std::thread::Builder::new().name("ui".into()).spawn(move || {
         // Paused (the unit kept restarting with them): nothing of the cards
