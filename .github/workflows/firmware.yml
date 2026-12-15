@@ -69,8 +69,10 @@ jobs:
 
       - name: Install the pinned cross toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build binutils
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu_sources"
+          sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang-18 cmake ninja-build binutils
           python3 -m venv .work/release-tools
           .work/release-tools/bin/pip install cargo-zigbuild==0.23.4 ziglang==0.16.0
           echo "$PWD/.work/release-tools/bin" >> "$GITHUB_PATH"
