@@ -2,8 +2,6 @@ import { loadOfficialRecovery, resetThermostatForNewRun } from "./sdp.mjs";
 import { connectRecovery, connectInitramfs, RECOVERY_USB, INITRAMFS_USB } from "./recovery.mjs";
 import { RELEASE, releaseTarget, sha256, verifyRelease, requireCheck } from "./verify.mjs";
 import { hostedDependencies } from "./host.mjs";
-import { FACTORY_RESET_GUIDE, factoryResetReadiness } from "./factory-reset.mjs";
-import { identifyNestDirectory, stageGoogleReset } from "./google-reset.mjs";
 import { prepareFirmwareInitramfs } from "./initramfs.mjs";
 
 const IDS = Object.freeze({
@@ -70,16 +68,6 @@ export class WizardController {
     this.targetSelected = false;
     this.targetConfirmationPending = null;
     this.pendingRecovery = null;
-    this.resetDirectory = null;
-    this.resetTarget = null;
-    this.resetWatch = null;
-    this.factoryReset = {
-      method: "native-settings-reset-all",
-      requested: false,
-      resetCompleted: false,
-      wifiConnected: false,
-      identityConfirmedAfterReset: false,
-    };
     this.installSession = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
@@ -128,31 +116,13 @@ export class WizardController {
   emit() {
     this.deps.render?.(this.view());
   }
-  resetReadiness() {
-    return factoryResetReadiness({
-      ...this.factoryReset,
-      directorySelected: Boolean(this.resetTarget),
-      expectedSerial: this.receipt.expectedSerial,
-      selectedSerial: this.resetTarget?.serial || this.receipt.expectedSerial,
-    });
-  }
-  needsResetPreparation() {
-    return (
-      this.factoryReset.requested &&
-      (!this.factoryReset.resetCompleted || (!this.factoryReset.autoContinue && !this.factoryReset.wifiConnected))
-    );
-  }
   view() {
     const mode = this.mode();
-    const resetPreparation = this.resetReadiness();
-    const preparingReset = this.deps.portable && !this.authorized && this.needsResetPreparation();
-    const waitingForRestart = preparingReset && resetPreparation.stage === "restart";
     const waitingForDevice =
       !this.busy &&
       !this.stopped &&
       !this.complete &&
-      (waitingForRestart ||
-        this.enrollmentPending ||
+      (this.enrollmentPending ||
         (this.authorized && !this.pendingPermission && ["waiting", "application"].includes(mode)));
     const awaitingApplication =
       this.manifest?.requiresApplicationStart === true &&
@@ -160,7 +130,7 @@ export class WizardController {
       (!this.applicationStartVerified || mode !== "application");
     const resetPermission = Boolean(this.newRunReset && this.pendingPermission);
     const showPreparation =
-      this.deps.portable && !this.authorized && !this.newRunReset && !this.stopped && !this.complete && !preparingReset;
+      this.deps.portable && !this.authorized && !this.newRunReset && !this.stopped && !this.complete;
     let modeStatus = showPreparation ? "Ready to start" : "Waiting for the thermostat";
     if (mode === "application") modeStatus = this.complete ? "Thermostat started" : "Thermostat connected";
     if (mode === "download") modeStatus = "Thermostat ready";
@@ -168,7 +138,6 @@ export class WizardController {
     if (mode === "setup") modeStatus = "Ready to install";
     if (showPreparation) modeStatus = "Ready to start";
     if (this.newRunReset) modeStatus = "Restarting thermostat";
-    if (waitingForRestart) modeStatus = "Waiting for Nest to restart";
     if (this.stopped) modeStatus = "Installation stopped";
     return {
       phase: this.phase,
@@ -176,7 +145,6 @@ export class WizardController {
       mode,
       modeStatus,
       busy: this.busy,
-      waitingForRestart,
       waitingForDevice,
       transferProgress: this.transferProgress,
       elapsedSeconds: this.operationStartedAt
@@ -187,50 +155,31 @@ export class WizardController {
       version: this.manifest?.version,
       primaryText: this.targetConfirmationPending
         ? "Use this Nest"
-        : preparingReset
-          ? {
-              "select-drive": "Allow access to thermostat",
-              "confirm-reset": this.factoryReset.autoContinue ? "Reset and install Thaw" : "Reset this Nest",
-              restart: "Waiting for restart",
-              eject: "Nest has restarted",
-              reset: "I reset this Nest",
-              wifi: "Wi-Fi is connected",
-            }[resetPreparation.stage] || "Reconnect Nest"
-          : this.pendingPermission && (this.authorized || this.newRunReset)
-            ? this.deps.portable
-              ? "Connect Nest"
-              : "Allow connection"
-            : this.complete
-              ? "Installed"
-              : this.authorized && mode === "application" && !this.steps.loadStarted
-                ? "Waiting for thermostat"
-                : this.authorized
-                  ? "Installing…"
-                  : this.deps.portable
-                    ? "Start setup"
-                    : "Install Thaw",
+        : this.pendingPermission && (this.authorized || this.newRunReset)
+          ? this.deps.portable
+            ? "Connect Nest"
+            : "Allow connection"
+          : this.complete
+            ? "Installed"
+            : this.authorized && mode === "application" && !this.steps.loadStarted
+              ? "Waiting for thermostat"
+              : this.authorized
+                ? "Installing…"
+                : this.deps.portable
+                  ? "Start setup"
+                  : "Install Thaw",
       primaryDisabled:
         this.busy ||
-        waitingForRestart ||
         this.stopped ||
         this.complete ||
         !this.prepared ||
-        (!preparingReset && awaitingApplication && !resetPermission) ||
+        (awaitingApplication && !resetPermission) ||
         (this.newRunReset && !resetPermission) ||
         (this.authorized && !this.pendingPermission && !this.targetConfirmationPending),
       canStartOver: this.stopped && !this.busy && this.receipt.deviceWritesStarted === false,
-      factoryReset: this.factoryReset,
-      resetPreparation,
-      resetDirectorySupported: this.deps.resetDirectorySupported !== false,
-      showFactoryReset:
-        this.deps.portable &&
-        this.manifest?.capabilities?.factoryReset === true &&
-        !this.authorized &&
-        !this.complete &&
-        !this.stopped,
       showPermissionPrompt: this.deps.portable && Boolean(this.pendingPermission) && !this.stopped,
       showPreparation,
-      targetSerial: this.targetConfirmationPending || this.resetTarget?.serial || this.receipt.expectedSerial,
+      targetSerial: this.targetConfirmationPending || this.receipt.expectedSerial,
       showInitialRestartGuide:
         !showPreparation &&
         (this.manifest?.requiresApplicationStart === true || this.portableRetry) &&
@@ -248,7 +197,7 @@ export class WizardController {
         ? "finish"
         : this.steps.applyStarted
           ? "install"
-          : this.authorized || this.newRunReset || preparingReset
+          : this.authorized || this.newRunReset
             ? "connect"
             : "prepare",
       stopped: this.stopped,
@@ -362,34 +311,6 @@ export class WizardController {
   primary() {
     if (this.busy || this.stopped || this.complete || !this.prepared) return Promise.resolve();
     if (this.targetConfirmationPending) return this.confirmTarget();
-    if (this.deps.portable && !this.authorized) {
-      const preparation = this.resetReadiness();
-      if (preparation.stage === "restart") return Promise.resolve();
-      if (preparation.stage === "select-drive") return this.chooseResetDirectory();
-      if (preparation.stage === "confirm-reset") return this.confirmUsbReset();
-      if (preparation.stage === "eject") {
-        this.factoryReset.safeEjectUserConfirmed = true;
-        this.factoryReset.initialSetupUserConfirmed = true;
-        this.factoryReset.resetCompleted = true;
-        this.factoryReset.identityConfirmedAfterReset = false;
-        this.applicationStartVerified = false;
-        this.targetSelected = false;
-        this.showResetPreparation();
-        this.emit();
-        return Promise.resolve();
-      }
-      if (preparation.stage === "reset" || preparation.stage === "wifi") {
-        if (preparation.stage === "reset") {
-          this.factoryReset.resetCompleted = true;
-          this.factoryReset.identityConfirmedAfterReset = false;
-          this.applicationStartVerified = false;
-          this.targetSelected = false;
-        } else if (preparation.stage === "wifi") this.factoryReset.wifiConnected = true;
-        this.showResetPreparation();
-        this.emit();
-        return Promise.resolve();
-      }
-    }
     if (this.newRunReset) return this.pendingPermission ? this.requestPendingPermission() : Promise.resolve();
     const starting = !this.authorized;
     if (starting && this.manifest.requiresApplicationStart === true) {
@@ -402,183 +323,6 @@ export class WizardController {
     }
     if (this.pendingPermission) return this.requestPendingPermission();
     return starting ? this.start() : Promise.resolve();
-  }
-  setFactoryReset(requested) {
-    if (this.authorized || this.busy || this.steps.loadStarted || this.receipt.deviceWritesStarted) return;
-    if (requested && this.manifest?.capabilities?.factoryReset !== true) return;
-    if (requested && this.deps.resetDirectorySupported === false) return;
-    this.factoryReset = {
-      method: this.manifest.capabilities.factoryResetMethod || "native-settings-reset-all",
-      requested: requested === true,
-      autoContinue: this.manifest.capabilities.factoryResetMethod === "google-usb-file",
-      resetCompleted: false,
-      wifiConnected: false,
-      identityConfirmedAfterReset: false,
-    };
-    this.resetDirectory = null;
-    this.resetTarget = null;
-    this.showResetPreparation();
-    this.emit();
-  }
-  showResetPreparation() {
-    const preparation = this.resetReadiness();
-    if (preparation.requested && !preparation.complete) {
-      this.phase = "Prepare your Nest";
-      this.instruction = preparation.title;
-      this.detail = preparation.detail;
-    }
-  }
-  chooseResetDirectory() {
-    // The picker must run directly in the user's button gesture.
-    let selected;
-    try {
-      selected = this.deps.requestResetDirectory();
-    } catch (error) {
-      this.detail = error.message;
-      this.emit();
-      return Promise.resolve();
-    }
-    return this.acceptResetDirectory(selected);
-  }
-  async acceptResetDirectory(selected) {
-    this.busy = true;
-    this.phase = "Identify the Nest drive";
-    this.instruction = "Checking your Nest";
-    this.detail = "Reading only the drive’s thermostat model and serial. No reset file has been written.";
-    this.emit();
-    try {
-      const directory = await selected;
-      const identity = await (this.deps.identifyResetDirectory || identifyNestDirectory)(directory);
-      requireCheck(
-        !this.receipt.expectedSerial || this.receipt.expectedSerial === identity.serial,
-        "The chosen drive belongs to a different Nest. Choose this installation’s Nest drive.",
-      );
-      this.resetDirectory = directory;
-      this.resetTarget = identity;
-      this.showResetPreparation();
-    } catch (error) {
-      this.resetDirectory = null;
-      this.resetTarget = null;
-      this.showResetPreparation();
-      this.detail = `${error.name === "AbortError" ? "No thermostat was selected." : error.message} Select Allow access to thermostat to try again. Nothing was written.`;
-    } finally {
-      this.busy = false;
-      this.emit();
-    }
-  }
-  async confirmUsbReset() {
-    if (!this.resetDirectory || !this.resetTarget || this.factoryReset.requestFileVerified) return;
-    const { serial, model } = this.resetTarget;
-    await this.operation("Send Google’s USB reset request", async () => {
-      requireCheck(
-        this.manifest.capabilities.factoryResetMethod === "google-usb-file" && this.files.factoryReset,
-        "This signed installer does not provide Google’s verified USB reset file.",
-      );
-      const manifest = await this.deps.bindSerial(serial);
-      requireCheck(manifest.expectedSerial === serial, "Plumage did not bind the selected Nest.");
-      this.acceptManifest(manifest);
-      this.receipt.expectedSerial = serial;
-      this.receipt.attemptId = manifest.attemptId;
-      this.instruction = "Sending the reset request";
-      this.detail = "Keep USB connected while Google’s reset file is copied and read back.";
-      this.emit();
-      const result = await (this.deps.stageReset || stageGoogleReset)(this.resetDirectory, {
-        serial,
-        model,
-        asset: this.files.factoryReset,
-        sha256: this.deps.sha256,
-        beforeWrite: async () => {
-          this.receipt.deviceWritesStarted = true;
-          this.receipt.factoryReset = {
-            method: "google-usb-file",
-            serial,
-            requestStarted: true,
-            resetDataErasureVerified: false,
-          };
-          const acknowledged = await this.deps.resetStarted({
-            serial,
-            method: "google-usb-file",
-            attemptId: this.receipt.attemptId,
-          });
-          requireCheck(
-            acknowledged?.resetStarted === true &&
-              acknowledged.serial === serial &&
-              acknowledged.attemptId === this.receipt.attemptId &&
-              acknowledged.method === "google-usb-file",
-            "Plumage did not acknowledge this Nest’s reset attempt. Nothing will be copied.",
-          );
-          await this.save();
-        },
-      });
-      requireCheck(
-        result.requestStaged === true && result.readbackVerified === true,
-        "The USB reset file did not verify.",
-      );
-      this.factoryReset.requestFileVerified = true;
-      const current = await this.deps.getGuard();
-      this.resetWatch = {
-        startedAt: Date.now(),
-        usbGone: false,
-        storageGone: false,
-        afterSequence: Math.max(0, ...(current.applicationConnectionEvents || []).map((event) => event.sequence)),
-      };
-      this.receipt.factoryReset = { ...this.receipt.factoryReset, ...result, requestFileVerified: true };
-      this.receipt.factoryReset.installAfterRestartRequested = this.factoryReset.autoContinue === true;
-      this.log(
-        "Google’s USB reset file was transferred and read back. Safe-eject and native reset completion are still required.",
-      );
-      this.showResetPreparation();
-    });
-  }
-  async observeResetRestart() {
-    if (
-      !this.resetWatch ||
-      !this.factoryReset.autoContinue ||
-      !this.factoryReset.requestFileVerified ||
-      this.factoryReset.restartObserved
-    )
-      return;
-    const watch = this.resetWatch;
-    let source = null;
-    for (const event of this.evidence?.applicationConnectionEvents || []) {
-      if (event.sequence <= watch.afterSequence || event.serial !== this.receipt.expectedSerial) continue;
-      watch.afterSequence = event.sequence;
-      if (event.type === "disconnect") watch.usbGone = true;
-      if (event.type === "connect" && watch.usbGone) source = "usb-descriptor";
-    }
-    if (!source) {
-      try {
-        const identity = await (this.deps.identifyResetDirectory || identifyNestDirectory)(this.resetDirectory);
-        requireCheck(
-          identity.serial === this.receipt.expectedSerial && identity.model === this.resetTarget.model,
-          "A different thermostat appeared. Reconnect the Nest selected for this installation.",
-        );
-        if (watch.storageGone) source = "usb-storage";
-      } catch (error) {
-        if (error.name === "NotFoundError") watch.storageGone = true;
-        else if (!["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name)) throw error;
-      }
-    }
-    if (!source) return;
-    this.factoryReset.restartObserved = true;
-    this.factoryReset.restartIdentitySource = source;
-    this.factoryReset.resetCompleted = true;
-    this.receipt.factoryReset = {
-      ...this.receipt.factoryReset,
-      restartObserved: true,
-      restartIdentitySource: source,
-      restartObservedAt: this.now(),
-      networkSetupDeferred: true,
-      resetDataErasureVerified: false,
-    };
-    this.receipt.installationStatus = "continuing installation after observed Nest restart";
-    this.log("The same Nest disconnected and returned. Continuing the requested Thaw installation automatically.");
-    try {
-      await this.save();
-      this.authorized = true;
-    } catch (error) {
-      await this.stop(error, "Record observed reset return");
-    }
   }
   requestPendingPermission() {
     const permission = this.pendingPermission;
@@ -741,7 +485,6 @@ export class WizardController {
       "The prepared trial does not preserve existing root credentials.",
     );
     const names = ["official", "recovery", "initramfs", "bundle"];
-    if (this.manifest.capabilities?.factoryResetMethod === "google-usb-file") names.push("factoryReset");
     for (const name of names) {
       const entry = this.manifest.files[name];
       requireCheck(
@@ -973,15 +716,12 @@ export class WizardController {
       if (!this.authorized && !this.newRunReset && this.mode() === "application") this.applicationStartVerified = true;
       this.emit();
       if (!this.busy && this.prepared) {
-        await this.observeResetRestart();
-        if (this.stopped) return;
         if (this.newRunReset) await this.advanceNewRunReset();
         else if (this.enrollmentPending) await this.checkEnrollment();
         else if (this.authorized) {
           if (this.deps.portable && this.mode() === "waiting") await this.portablePermission();
           else await this.advance();
-        } else if (this.deps.portable && this.needsResetPreparation()) this.showResetPreparation();
-        else if (this.deps.portable) {
+        } else if (this.deps.portable) {
           this.phase = "Step 1 · Prepare";
           this.instruction = "Prepare your Nest";
           this.detail = `Setup will install Thaw ${this.release.version}. Follow these steps and keep this page open throughout setup.`;
@@ -1037,9 +777,8 @@ export class WizardController {
     } else {
       this.phase = "Connecting to Home Assistant";
       this.instruction = "Waiting for your Nest to connect";
-      this.detail = this.factoryReset.requested
-        ? "Thaw is installed and its files were verified. Finish the setup on the Nest and connect it to your Wi-Fi. This page will add it to Plumage automatically when its fresh report arrives. Keep this page open."
-        : "Thaw’s installed files were verified. Waiting for a fresh report from this Nest before adding it to Plumage. Make sure it is connected to your Wi-Fi; installation will not be repeated.";
+      this.detail =
+        "Thaw’s installed files were verified. Waiting for a fresh report from this Nest before adding it to Plumage. Make sure it is connected to your Wi-Fi; installation will not be repeated.";
       this.emit();
     }
   }
@@ -1161,7 +900,6 @@ export class WizardController {
             );
             this.acceptManifest(await this.deps.bindSerial(this.receipt.expectedSerial));
             this.targetSelected = true;
-            this.factoryReset.identityConfirmedAfterReset = this.factoryReset.requested;
           }
           await this.checkedGuard("recovery");
           this.receipt.ramBootStarted = true;
@@ -1251,7 +989,6 @@ export class WizardController {
           "The recovery serial no longer matches the confirmed Nest.",
         );
         this.targetSelected = true;
-        this.factoryReset.identityConfirmedAfterReset = this.factoryReset.requested;
         this.targetConfirmationPending = null;
         await this.checkedGuard("recovery");
         this.receipt.ramBootStarted = true;
@@ -1292,16 +1029,7 @@ export class WizardController {
         "The setup kernel did not report a valid boot identity.",
       );
       this.receipt.bootId = bootId;
-      const preparation = this.resetReadiness();
-      requireCheck(preparation.complete, "Waiting for the selected reset and same-Nest return before installing.");
-      this.receipt.factoryReset = { ...this.receipt.factoryReset, ...preparation.evidence };
-      const configuration = await this.deps.getConfiguration({
-        factoryReset: this.factoryReset.requested,
-        factoryResetConfirmed:
-          preparation.evidence.nativeResetUserConfirmed === true ||
-          preparation.evidence.initialSetupUserConfirmed === true,
-        resetEvidence: preparation.evidence,
-      });
+      const configuration = await this.deps.getConfiguration({});
       requireCheck(
         configuration.options &&
           configuration.options.version === this.release.version &&
@@ -1309,25 +1037,23 @@ export class WizardController {
         "Plumage did not supply valid installation settings.",
       );
       options = { ...configuration.options };
-      if (!this.factoryReset.requested) {
-        const existing = privateJson(
-          await shell.run(
-            "if [ -f /mnt/etc/unfr0zen/options.json ]; then cat /mnt/etc/unfr0zen/options.json; else printf 'null'; fi",
-            60000,
-            { sensitive: true },
-          ),
-        );
-        if (existing && typeof existing === "object")
-          options = {
-            ...existing,
-            version: configuration.options.version,
-            mqtt: {
-              ...configuration.options.mqtt,
-              entity_root: configuration.options.mqtt?.entity_root ?? existing.mqtt?.entity_root ?? null,
-            },
-            panel: true,
-          };
-      }
+      const existing = privateJson(
+        await shell.run(
+          "if [ -f /mnt/etc/unfr0zen/options.json ]; then cat /mnt/etc/unfr0zen/options.json; else printf 'null'; fi",
+          60000,
+          { sensitive: true },
+        ),
+      );
+      if (existing && typeof existing === "object")
+        options = {
+          ...existing,
+          version: configuration.options.version,
+          mqtt: {
+            ...configuration.options.mqtt,
+            entity_root: configuration.options.mqtt?.entity_root ?? existing.mqtt?.entity_root ?? null,
+          },
+          panel: true,
+        };
       delete options.root_hash;
     } else options = privateJson(await shell.run("cat /options.json", 60000, { sensitive: true }));
     requireCheck(
@@ -1450,44 +1176,11 @@ if (typeof document !== "undefined") {
     el("primary").disabled = view.primaryDisabled;
     el("primary").hidden =
       view.primaryDisabled ||
-      ![
-        "Install Thaw",
-        "Start setup",
-        "Allow connection",
-        "Connect Nest",
-        "Reconnect Nest",
-        "I reset this Nest",
-        "Wi-Fi is connected",
-        "Use this Nest",
-        "Choose Nest drive",
-        "Allow access to thermostat",
-        "Reset and install Thaw",
-        "Reset this Nest",
-        "Nest has restarted",
-      ].includes(view.primaryText);
+      !["Install Thaw", "Start setup", "Allow connection", "Connect Nest", "Use this Nest"].includes(view.primaryText);
     el("start-over").hidden = !view.canStartOver;
     el("start-over").disabled = !view.canStartOver;
     const permissionHelp = el("permission-help");
     if (permissionHelp) permissionHelp.hidden = !["Allow connection", "Connect Nest"].includes(view.primaryText);
-    el("reset-choice").hidden = !view.showFactoryReset;
-    el("factory-reset").checked = view.factoryReset.requested;
-    el("factory-reset").disabled = view.busy || view.receipt.deviceWritesStarted || !view.resetDirectorySupported;
-    el("reset-choice-note").textContent = view.resetDirectorySupported
-      ? "Optional for a used thermostat. Your computer lists the thermostat connected by USB as ‘nest’. Allow access to that item when asked. The wizard sends the reset request after your confirmation and continues automatically when the same Nest returns."
-      : "This browser currently does not provide the access needed to send a USB reset request to the thermostat. Installation without reset is available.";
-    const resetGuide = el("factory-guide");
-    resetGuide.hidden = !(view.showFactoryReset && view.resetPreparation.requested && !view.resetPreparation.complete);
-    el("factory-steps").replaceChildren(
-      ...(view.resetPreparation.steps || []).map((text) => {
-        const item = document.createElement("li");
-        item.textContent = text;
-        return item;
-      }),
-    );
-    el("reset-note").textContent =
-      view.factoryReset.method === "google-usb-file"
-        ? "Google’s supported USB reset requires safely ejecting the Nest drive. A local reset does not verify removal from a Google or Nest account."
-        : `${FACTORY_RESET_GUIDE.lockNote} ${FACTORY_RESET_GUIDE.accountNote}`;
     const prompt = el("connection-prompt");
     el("connection-message").textContent = view.statusDetail;
     el("connection-image").hidden = !view.showHoldGuide;
@@ -1502,9 +1195,8 @@ if (typeof document !== "undefined") {
     const activity = el("activity");
     if (activity) {
       activity.hidden = !(view.busy || view.waitingForDevice);
-      el("activity-text").textContent = view.waitingForRestart
-        ? "Waiting for Nest to restart… Installation will continue automatically."
-        : `${view.transferProgress?.label || view.phase} · ${view.elapsedSeconds}s elapsed`;
+      el("activity-text").textContent =
+        `${view.transferProgress?.label || view.phase} · ${view.elapsedSeconds}s elapsed`;
       const bar = el("transfer-progress");
       if (view.transferProgress?.total) {
         bar.max = view.transferProgress.total;
@@ -1556,7 +1248,6 @@ if (typeof document !== "undefined") {
   const wizard = new WizardController(dependencies);
   el("primary").onclick = () => wizard.primary();
   el("start-over").onclick = () => wizard.startOver();
-  el("factory-reset").onchange = (event) => wizard.setFactoryReset(event.target.checked);
   el("connect-device").onclick = () => wizard.primary();
   el("cancel-connect").onclick = () =>
     wizard.stop(

@@ -10,9 +10,9 @@
 </style>
 <style>
 #progress li[data-state=current]{color:#176b54;font-weight:700}#progress li[data-state=complete]:before{content:"✓";background:#e9f3e9;color:#176b54;border-color:#e9f3e9}
-#preparation-layout{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;margin:18px 0}#preparation-layout[data-preparing=false]{display:block}#prepare-instructions{margin:0;padding-left:24px;color:#496458;font-size:15px}#prepare-instructions li{padding:0 0 12px 5px}#physical-guide{margin:0}#guide-caption{font-weight:600;color:#34574b}#reset-choice-note{margin:10px 0 0}@media(max-width:700px){#preparation-layout{grid-template-columns:1fr;gap:8px}}
+#preparation-layout{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;margin:18px 0}#preparation-layout[data-preparing=false]{display:block}#prepare-instructions{margin:0;padding-left:24px;color:#496458;font-size:15px}#prepare-instructions li{padding:0 0 12px 5px}#physical-guide{margin:0}#guide-caption{font-weight:600;color:#34574b}@media(max-width:700px){#preparation-layout{grid-template-columns:1fr;gap:8px}}
 #activity{margin:20px 0;padding:18px 20px;background:#f0f6f2;border-radius:10px;font-size:15px;color:#386759}.activity-line{display:flex;align-items:center;gap:12px;min-height:24px}.spinner{display:inline-block;flex:none;width:22px;height:22px;border:3px solid #bfd4c8;border-top-color:#126a76;border-radius:50%;animation:spin 1s linear infinite}progress{display:block;width:100%;height:9px;margin-top:13px;accent-color:#126a76}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
-dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;color:#1b353c}dialog::backdrop{background:#17352e80}dialog h2{margin-top:0}dialog p{color:#596e64}#connection-image{display:block;width:100%;border-radius:10px}#cancel-connect{background:#e8eeea;color:#31554b}#reset-choice{margin:20px 0;font-size:15px;color:#496458}#reset-choice label{display:flex;gap:10px;align-items:flex-start}#factory-reset{width:19px;height:19px;flex:none}#factory-guide{font-size:15px;color:#496458}
+dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;color:#1b353c}dialog::backdrop{background:#17352e80}dialog h2{margin-top:0}dialog p{color:#596e64}#connection-image{display:block;width:100%;border-radius:10px}#cancel-connect{background:#e8eeea;color:#31554b}
 </style>
 </head>
 <body>
@@ -25,18 +25,17 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <p id="status-detail">Keep the thermostat connected. The installation files are being checked.</p>
   <div id="preparation-layout" hidden>
     <ol id="prepare-instructions" aria-label="Prepare your Nest">
+      <li><strong>Check the Nest’s Wi-Fi.</strong> It needs a network that can reach Home Assistant so Plumage can add it after installation.</li>
       <li><strong>Unplug USB from the thermostat.</strong> Leave this page open on your computer.</li>
       <li><strong>Hold the centre of the display inward for about 10 seconds.</strong> Release it when the screen goes dark.</li>
       <li><strong>Press and release the display once.</strong> Wait for the normal Nest screen.</li>
-      <li><strong>Connect USB to this computer.</strong> Plug a USB data cable into the Nest and the computer running this page. Choose whether to reset below, then select <strong>Start setup</strong>.</li>
+      <li><strong>Connect USB to this computer.</strong> Plug a USB data cable into the Nest and the computer running this page. Then select <strong>Start setup</strong>.</li>
     </ol>
     <figure id="physical-guide" hidden>
       <figcaption id="guide-caption">With USB unplugged: hold the display centre for about 10 seconds, then release when the screen goes dark.</figcaption>
       <img id="hold-guide" src="./guide.png" width="1774" height="887" alt="Press the centre of the Nest display inward and hold for about 10 seconds. Release it when the screen goes dark.">
     </figure>
   </div>
-  <div id="reset-choice" hidden><label><input id="factory-reset" type="checkbox"> Reset this Nest’s saved settings before installation</label><p id="reset-choice-note" class="note">Optional for a used thermostat. When asked for access, choose nest: that is how your computer lists the connected thermostat, like a USB memory stick. Follow your computer’s Eject step when prompted.</p></div>
-  <div id="factory-guide" hidden><ol id="factory-steps"></ol><p id="reset-note" class="note"></p></div>
   <ol id="initial-restart" hidden aria-label="Prepare the thermostat for a new installation">
     <li>Unplug the USB cable from the thermostat.</li>
     <li>Press the centre of its display inward and hold until the screen turns off, about 10 seconds. Release it.</li>
@@ -48,7 +47,7 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="install">Install</li><li data-stage="finish">Finish</li></ol>
 </main>
 <dialog id="connection-prompt" aria-labelledby="connection-title"><h2 id="connection-title">Connect your Nest to continue</h2><p id="connection-message"></p><img id="connection-image" src="./guide.png" alt="Press the display centre inward, hold until the screen goes dark, then release." hidden><div class="action-row"><button type="button" id="connect-device">Connect Nest</button><button type="button" id="cancel-connect">Cancel setup</button></div></dialog>
-<p class="note">Keep USB connected during transfers and installation. If resetting, follow your computer’s Eject step when prompted. Saved settings are otherwise kept.</p>
+<p class="note">Keep USB connected during transfers and installation. Existing Nest settings are kept. The wizard will add your Nest to Plumage after verifying the installation and receiving its fresh report.</p>
 <details id="advanced"><summary>Advanced diagnostics</summary><p class="note">Device identity, installation progress and verified release details are recorded below. Private connection settings are not included.</p><h2>Connection and installation log</h2><pre id="log"></pre><h2>Installation receipt</h2><pre id="receipt">No installation attempted.</pre></details>
 <script type="module" src="wizard.mjs"></script>
 </body>

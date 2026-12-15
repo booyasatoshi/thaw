@@ -34,29 +34,6 @@ The wizard automatically follows USB mode changes and reuses granted connections
 A contextual **Connect Nest** action opens a browser-owned chooser when a new
 permission needs user interaction. Raw transport steps stay in diagnostics.
 
-Thermostat-access instructions explain that the computer lists the connected
-thermostat as `nest`, like removable USB storage. The browser-owned selection
-grants access to that thermostat; it is not a separate installation mode.
-
-Factory reset is optional and happens before Thaw installation. The wizard uses
-[Google's supported Gen 3 USB reset file](https://support.google.com/googlehome/answer/9247319?hl=en).
-After the user grants access to the mounted Nest drive, `google-reset.mjs` checks
-its reported display model and serial, writes the exact pinned manufacturer file
-and reads it back. No thermostat Reset menu is needed. The browser cannot safely
-eject a USB volume: when prompted, the user must eject it through the computer's
-operating system, wait for the Nest's initial setup screen and complete its native
-Wi-Fi setup. The wizard records those confirmations separately from the verified
-file transfer. It does not claim independent proof of data erasure or cloud-account
-removal. No custom partition-erasure routine is used. While waiting for an
-observable USB return, the page shows an animated status indicator. Automatic
-continuation depends on observing the same thermostat return after the reset
-request; a USB return alone is not represented as independent proof of erasure.
-
-USB reset additionally needs the browser's File System Access directory picker.
-The wizard checks for it before requesting drive access; support for USB, HID and
-Serial alone does not establish support for this reset step. Desktop Chrome and
-Edge are the supported targets for that additional browser capability.
-
 Recovery reports the selected unit's actual serial before persistent installation.
 A per-run token and that serial are passed into the RAM setup environment and
 checked again before provisioning or apply. This replaces development-only Linux
@@ -73,9 +50,7 @@ network contact waits for enrollment rather than replaying the installation.
 ## Release package
 
 `package.py` creates a deterministic public ZIP and catalog from the pinned
-manufacturer loader, recorded recovery build, published signed firmware and
-Google's USB reset file. Its original download and instructions are recorded in
-`NOTICE.txt`; the reset file's size and SHA-256 are checked before packaging.
+manufacturer loader, recorded recovery build and published signed firmware.
 The generic initramfs contains no private `/options.json` or credentials. Sign
 the exact catalog bytes separately with Thaw's release key; private keys never
 belong in this source tree.
@@ -84,10 +59,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.3.0
+  --output dist/browser --web-version 1.4.0
 ```
 
-The web package has its own `web-v1.3.0` release. Its authenticated RAM template
+The web package has its own `web-v1.4.0` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded
@@ -102,8 +77,8 @@ serve assets and receipts and provide read-only Linux USB continuity checks; the
 server never performs the installer's USB writes. Keep prepared files and logs
 outside Git. The local harness is not a second product installer.
 
-Focused checks cover SDP framing/readback, recovery/session identity, factory-reset
-policy, wizard lifecycle and authenticated host messages. A complete browser
+Focused checks cover SDP framing/readback, recovery/session identity, wizard
+lifecycle and authenticated host messages. A complete browser
 installation has been observed on a stock Gen 3 running 6.2-27. That establishes
 one hardware path, not Windows/macOS certification or validation of every native
 firmware version. No additional device test is implied by a host-only check.
