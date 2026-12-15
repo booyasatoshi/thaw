@@ -23,6 +23,13 @@ current until the user starts setup; verifying release files does not complete
 that step. The later USB setup instruction separately asks the user to hold the
 display with USB connected when the installer needs download mode.
 
+Each new Plumage setup checks the official Thaw releases and selects the highest
+stable firmware version with a valid Gen 3 bundle. Both Home Assistant and the
+browser authenticate its signature and exact file inventory. The selected version
+is shown before setup and remains fixed across reconnects and retries in that
+session. New sessions check again. Lookup, compatibility or authentication failure
+stops setup without silently installing an older release.
+
 The wizard automatically follows USB mode changes and reuses granted connections.
 A contextual **Connect Nest** action opens a browser-owned chooser when a new
 permission needs user interaction. Raw transport steps stay in diagnostics.
@@ -77,12 +84,15 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.2.0
+  --output dist/browser --web-version 1.3.0
 ```
 
-The web package has its own `web-v1.2.0` release. It carries the unchanged signed
-Thaw 1.13.0 thermostat bundle; publishing this wizard does not rebuild or update
-the running fleet's firmware. The manufacturer loader, each RAM upload and the
+The web package has its own `web-v1.3.0` release. Its authenticated RAM template
+and local development fallback retain Thaw 1.13.0. Hosted installation selects
+the latest stable signed Gen 3 firmware from GitHub for each new session. The
+browser verifies that bundle and replaces only the template archive’s embedded
+`bundle.tgz`; no firmware is compiled. Publishing the wizard does not update the
+running fleet’s firmware. The manufacturer loader, each RAM upload and the
 firmware signature/file inventory remain checked.
 
 ## Local development
