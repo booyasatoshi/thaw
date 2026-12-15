@@ -1596,7 +1596,12 @@ impl Runtime {
                     self.dial = Some(page);
                 }
             }
-            if !self.animating()
+            // Keep the local temperature control ready for the next input.
+            // Offscreen cards and alternate dial backgrounds can wait until
+            // the carousel is visible again.
+            let background_ready = !matches!(self.machine.mode, Mode::Dial { of: Dial::Nest, .. });
+            if background_ready
+                && !self.animating()
                 && matches!(self.machine.mode, Mode::Dial { .. })
                 && self.machine.idle(now) >= Duration::from_millis(400)
             {
@@ -1608,8 +1613,9 @@ impl Runtime {
                     }
                 }
             }
-            let warmed = !self.animating() && self.warm_list();
-            if !warmed && !self.animating() && self.machine.mode != Mode::Idle && !self.cards_stale {
+            let warmed = background_ready && !self.animating() && self.warm_list();
+            if background_ready && !warmed && !self.animating() && self.machine.mode != Mode::Idle && !self.cards_stale
+            {
                 // One card at a time while nothing moves, so the first turn
                 // finds them all drawn and up to date: those nearest what
                 // shows first.
@@ -2943,9 +2949,12 @@ impl Runtime {
             );
             self.revalidate();
         }
-        if self.machine.own_thermostat() && self.home.is_some() {
+        if self.machine.own_thermostat() && self.home.is_some() && self.machine.position().is_some() {
             self.draw_home();
         }
+        // A full-screen control does not show the carousel's thermostat card.
+        // Its unchanged home_from causes the normal carousel path to rebuild
+        // that card when it becomes visible, rather than before every input.
     }
 
     /// Restores the thermostat's frame after native Settings or display handover.
@@ -3518,7 +3527,7 @@ impl Runtime {
             return;
         }
         self.live = None;
-        let canvas = screens::draw(&self.fonts, &screen, sweep);
+        let canvas = prof::time(prof::Part::Draw, || screens::draw(&self.fonts, &screen, sweep));
         self.art_static = artmotion::Spec::for_screen(&screen).map(|_| canvas.clone());
         let frame = device::frame(canvas);
         self.transit(&frame, kind);
