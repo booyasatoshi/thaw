@@ -1178,6 +1178,8 @@ impl Machine {
     /// The thermostat's state, as nestlocal has it now.
     pub fn set_nest(&mut self, mut nest: Nest) {
         nest.limit(self.cards.thermostat_limits());
+        nest.temperature_display = Some(self.cards.temperature_display());
+        nest.show_time_to_temperature = self.cards.show_time_to_temperature();
         nest.card.rooms = self.cards.thermostat_rooms().iter().map(|r| r.in_scale(nest.fahrenheit)).collect();
         nest.card.visual.picture = self.cards.thermostat_picture.clone();
         nest.card.visual.photo = self.cards.thermostat_art.clone();
@@ -1368,6 +1370,8 @@ impl Machine {
         // Its own ring's limits come with the cards.
         if let Some(nest) = self.nest.as_mut() {
             nest.limit(self.cards.thermostat_limits());
+            nest.temperature_display = Some(self.cards.temperature_display());
+            nest.show_time_to_temperature = self.cards.show_time_to_temperature();
             nest.card.rooms = self.cards.thermostat_rooms().iter().map(|r| r.in_scale(nest.fahrenheit)).collect();
             nest.card.visual.picture = self.cards.thermostat_picture.clone();
             nest.card.visual.photo = self.cards.thermostat_art.clone();
@@ -7262,6 +7266,31 @@ mod tests {
         let mut rig = Rig::woken();
         rig.machine.set_nest(nest(serde_json::json!({})));
         rig
+    }
+
+    #[test]
+    fn temperature_display_configuration_survives_state_updates_without_commands() {
+        use super::super::model::TemperatureDisplay;
+        let mut rig = nest_rig();
+        let original = rig.machine.nest.as_ref().unwrap().card.clone();
+        let selected =
+            Cards::parse(br#"{"cards":[],"temperature_display":"target","show_time_to_temperature":false}"#).unwrap();
+        let mut out = vec![];
+        rig.machine.set_cards(selected, &mut out);
+        assert!(sent(&out).is_empty());
+        let applied = rig.machine.nest.as_ref().unwrap();
+        assert_eq!(applied.temperature_display, Some(TemperatureDisplay::Target));
+        assert!(!applied.show_time_to_temperature);
+        assert_eq!(applied.card.target, original.target);
+        assert_eq!((applied.card.min, applied.card.max), (original.min, original.max));
+        rig.machine.set_nest(nest(serde_json::json!({"current_temperature":18.0})));
+        let updated = rig.machine.nest.as_ref().unwrap();
+        assert_eq!(updated.temperature_display, Some(TemperatureDisplay::Target));
+        assert!(!updated.show_time_to_temperature);
+        rig.machine.set_cards(Cards::parse(br#"{"cards":[]}"#).unwrap(), &mut out);
+        let defaults = rig.machine.nest.as_ref().unwrap();
+        assert_eq!(defaults.temperature_display, Some(TemperatureDisplay::Current));
+        assert!(defaults.show_time_to_temperature);
     }
 
     #[test]

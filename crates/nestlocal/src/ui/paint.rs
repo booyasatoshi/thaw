@@ -207,6 +207,22 @@ pub fn photo_title_contrast(canvas: &mut Canvas) {
     }
 }
 
+/// Contrast for both temperature readings over an own-card area photograph.
+pub fn thermostat_photo_contrast(canvas: &mut Canvas) {
+    let (side, panel) = (canvas.side, canvas.panel);
+    let data = canvas.pixmap.data_mut();
+    for y in 0..side {
+        let at = y as f32 / (side - 1).max(1) as f32;
+        let opacity = if at <= 0.28 { 0.58 - 0.06 * at / 0.28 } else { 0.52 + 0.16 * (at - 0.28) / 0.72 };
+        for x in 0..side {
+            let at = 4 * if panel { x * side + side - 1 - y } else { y * side + x } as usize;
+            for channel in &mut data[at..at + 3] {
+                *channel = (*channel as f32 * (1.0 - opacity)).round() as u8;
+            }
+        }
+    }
+}
+
 /// A soft radial glow of `c` round (cx, cy), `radius` out, `strength` (0..1)
 /// at its middle.
 pub fn glow(p: &mut Canvas, c: [u8; 3], cx: f32, cy: f32, radius: f32, strength: f32) {

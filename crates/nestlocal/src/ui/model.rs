@@ -98,6 +98,20 @@ pub struct Cards {
     /// far as the Nest goes.
     #[serde(default)]
     thermostat_limits: Option<OwnLimits>,
+    /// The own thermostat card's preferred large reading (protocol 24).
+    #[serde(default)]
+    temperature_display: Option<TemperatureDisplay>,
+    /// Show a reported future time-to-temperature estimate (protocol 24).
+    #[serde(default)]
+    show_time_to_temperature: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TemperatureDisplay {
+    #[default]
+    Current,
+    Target,
 }
 
 /// Limits on the thermostat's own card, as Home Assistant keeps them: the
@@ -534,6 +548,14 @@ impl Cards {
 
     pub fn thermostat_limits(&self) -> Option<&OwnLimits> {
         self.thermostat_limits.as_ref()
+    }
+
+    pub fn temperature_display(&self) -> TemperatureDisplay {
+        self.temperature_display.unwrap_or_default()
+    }
+
+    pub fn show_time_to_temperature(&self) -> bool {
+        self.show_time_to_temperature.unwrap_or(true)
     }
 
     pub fn thermostat_name(&self) -> Option<&str> {
@@ -1501,6 +1523,12 @@ pub struct Nest {
     pub eco: bool,
     /// When it expects to reach its target (Unix seconds).
     pub time_to_target: Option<f64>,
+    /// Precise measured reading in display units, used only by the own card.
+    /// Control comparisons retain the existing rounded card.current value.
+    pub display_current: Option<f64>,
+    /// Own-card reading preference; absent on other Home Assistant climates.
+    pub temperature_display: Option<TemperatureDisplay>,
+    pub show_time_to_temperature: bool,
     pub humidity: Option<f64>,
     pub can_heat: bool,
     pub can_cool: bool,
@@ -1661,6 +1689,9 @@ impl Nest {
             card,
             eco,
             time_to_target,
+            display_current: number("current_temperature").map(|c| if fahrenheit { c * 1.8 + 32.0 } else { c }),
+            temperature_display: Some(TemperatureDisplay::Current),
+            show_time_to_temperature: true,
             humidity: number("current_humidity"),
             can_heat,
             can_cool,
@@ -1706,6 +1737,9 @@ impl Nest {
             card: card.clone(),
             eco: false,
             time_to_target: None,
+            display_current: None,
+            temperature_display: None,
+            show_time_to_temperature: true,
             humidity: None,
             can_heat: can("heat"),
             can_cool: can("cool"),
@@ -2225,6 +2259,24 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn temperature_display_defaults_and_wire_types_are_explicit() {
+        let defaults = super::Cards::parse(br#"{"cards":[]}"#).unwrap();
+        assert_eq!(defaults.temperature_display(), super::TemperatureDisplay::Current);
+        assert!(defaults.show_time_to_temperature());
+        let selected =
+            super::Cards::parse(br#"{"cards":[],"temperature_display":"target","show_time_to_temperature":false}"#)
+                .unwrap();
+        assert_eq!(selected.temperature_display(), super::TemperatureDisplay::Target);
+        assert!(!selected.show_time_to_temperature());
+        for invalid in [
+            br#"{"cards":[],"temperature_display":"ambient"}"#.as_slice(),
+            br#"{"cards":[],"show_time_to_temperature":"false"}"#.as_slice(),
+        ] {
+            assert!(super::Cards::parse(invalid).is_err());
+        }
+    }
+
     #[test]
     fn the_clock_tells_twelve_and_twenty_four_hours() {
         let clock = |json: &str| serde_json::from_str::<super::Clock>(json).unwrap();

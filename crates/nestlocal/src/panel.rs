@@ -91,6 +91,8 @@ impl Panel {
             "glance_line_artwork": true,
             "direct_primary_controls": true,
             "photo_foreground_outline": true,
+            "thermostat_display": self.enabled().then(|| json!({"schema":1,
+                "temperature_display":["current","target"],"show_time_to_temperature":true})),
             "hardware_evidence": {"schema":1,"state_topic":"state","independent_attachment":true,
                 "native_wiring":true,"usb_supply":true,"input_voltage":true},
             "privacy_report": crate::system::privacy::capability(),

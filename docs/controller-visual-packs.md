@@ -37,6 +37,23 @@ use the same live artwork/photo bindings. Native fixed-position animation and
 partial redraw optimizations are disabled when a supplied layout replaces
 their scene. Battery feedback and display sleep remain under the native runtime.
 
+## Own thermostat temperature readings
+
+Thaw 1.13.5 adds card protocol **24** and the optional `thermostat_display`
+schema-1 capability. Renderer API **1** is unchanged. Top-level `set/ui`
+`temperature_display` chooses `current` (default) or `target` as the larger
+reading; `show_time_to_temperature` defaults to `true`. Native climate scenes
+label both readings, retain that choice while idle, and use the same layout
+with an area photo or a pack's palette/backdrop. Off and Eco retain the current
+reading and mode. Target adjustment and Home Assistant-controlled status
+screens keep their existing behavior. Other climate cards are unchanged.
+
+The compact Time to temp footer requires a reported future estimate and actual
+heating or cooling. Existing schedule, hot-water boost and room labels take
+priority when the footer is dense. No estimate or sensor source is inferred.
+A fully declarative replacement scene continues to own its layout; the new
+geometry applies to native climate scenes, including `{"op":"native"}`.
+
 ## Transport and persistence
 
 Negotiate packs only when `ui/capabilities` explicitly reports
