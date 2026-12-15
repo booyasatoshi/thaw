@@ -15,6 +15,12 @@ MQTT setup is supplied by an administrator-owned HA session when needed, never
 in a public archive or download URL. Open HA over trusted HTTPS; the localhost
 exception used during development does not apply to a plain HTTP LAN address.
 
+The opening **Prepare your Nest** screen shows numbered computer, cable and Wi-Fi
+steps with a preview of the hold/release pictures. **Prepare** stays current until
+the user starts setup; verifying release files does not complete that step. The
+wizard asks the user to hold the display only at the USB setup stage, after any
+optional reset and native Wi-Fi setup.
+
 The wizard automatically follows USB mode changes and reuses granted connections.
 A contextual **Connect Nest** action opens a browser-owned chooser when a new
 permission needs user interaction. Raw transport steps stay in diagnostics.
@@ -62,10 +68,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.1.0
+  --output dist/browser --web-version 1.1.1
 ```
 
-The web package has its own `web-v1.1.0` release. It carries the unchanged signed
+The web package has its own `web-v1.1.1` release. It carries the unchanged signed
 Thaw 1.13.0 thermostat bundle; publishing this wizard does not rebuild or update
 the running fleet's firmware. The manufacturer loader, each RAM upload and the
 firmware signature/file inventory remain checked.

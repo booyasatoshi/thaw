@@ -146,11 +146,14 @@ export class WizardController {
       !this.authorized &&
       (!this.applicationStartVerified || mode !== "application");
     const resetPermission = Boolean(this.newRunReset && this.pendingPermission);
-    let modeStatus = "Waiting for the thermostat";
+    const showPreparation =
+      this.deps.portable && !this.authorized && !this.newRunReset && !this.stopped && !this.complete && !preparingReset;
+    let modeStatus = showPreparation ? "Ready to start" : "Waiting for the thermostat";
     if (mode === "application") modeStatus = this.complete ? "Thermostat started" : "Thermostat connected";
     if (mode === "download") modeStatus = "Thermostat ready";
     if (mode === "recovery") modeStatus = "Preparing thermostat";
     if (mode === "setup") modeStatus = "Ready to install";
+    if (showPreparation) modeStatus = "Ready to start";
     if (this.newRunReset) modeStatus = "Restarting thermostat";
     if (this.stopped) modeStatus = "Installation stopped";
     return {
@@ -186,7 +189,9 @@ export class WizardController {
                 ? "Waiting for thermostat"
                 : this.authorized
                   ? "Installing…"
-                  : "Install Thaw",
+                  : this.deps.portable
+                    ? "Start setup"
+                    : "Install Thaw",
       primaryDisabled:
         this.busy ||
         this.stopped ||
@@ -206,6 +211,7 @@ export class WizardController {
         !this.complete &&
         !this.stopped,
       showPermissionPrompt: this.deps.portable && Boolean(this.pendingPermission) && !this.stopped,
+      showPreparation,
       targetSerial: this.targetConfirmationPending || this.resetTarget?.serial || this.receipt.expectedSerial,
       showInitialRestartGuide:
         (this.manifest?.requiresApplicationStart === true || this.portableRetry) &&
@@ -219,7 +225,13 @@ export class WizardController {
         (mode === "application" || (this.deps.portable && !this.steps.loadStarted)) &&
         !this.steps.handoverComplete &&
         !this.stopped,
-      progress: this.complete ? "finish" : this.steps.applyStarted ? "install" : this.prepared ? "connect" : "prepare",
+      progress: this.complete
+        ? "finish"
+        : this.steps.applyStarted
+          ? "install"
+          : this.authorized || this.newRunReset || preparingReset
+            ? "connect"
+            : "prepare",
       stopped: this.stopped,
       complete: this.complete,
       receipt: this.receipt,
@@ -516,10 +528,10 @@ export class WizardController {
       await this.initialize(manifest);
       if (!this.stopped && this.deps.portable) {
         this.portableRetry = true;
-        this.phase = "Set up your Nest";
-        this.instruction = "Welcome to Thaw";
+        this.phase = "Step 1 · Prepare";
+        this.instruction = "Prepare your Nest";
         this.detail =
-          "To start from the beginning, follow the restart steps below, then select Install Thaw. The wizard will require a fresh USB download state and verify the same Nest’s serial before installing.";
+          "To start from the beginning, follow the restart steps below, then select Start setup. The wizard will require a fresh USB download state and verify the same Nest’s serial before installing.";
       } else if (!this.stopped && this.mode() === "download") {
         this.newRunReset = { requestStarted: false };
         await this.advanceNewRunReset();
@@ -845,11 +857,10 @@ export class WizardController {
           (!this.factoryReset.resetCompleted || !this.factoryReset.wifiConnected)
         )
           this.showResetPreparation();
-        else if (this.deps.portable && !this.receipt.expectedSerial) {
-          this.phase = "Set up your Nest";
-          this.instruction = "Welcome to Thaw";
-          this.detail =
-            "Connect your Nest by USB, then select Install Thaw. The wizard will guide you into USB setup and confirm the Nest’s serial before installing. Connect the Nest to Wi-Fi that can reach Home Assistant first.";
+        else if (this.deps.portable) {
+          this.phase = "Step 1 · Prepare";
+          this.instruction = "Prepare your Nest";
+          this.detail = "Follow these steps before starting. Keep this page open throughout setup.";
         } else if (this.manifest.requiresApplicationStart === true) {
           this.phase = "Set up your Nest";
           if (this.applicationStartVerified && this.mode() === "application") {
@@ -1309,6 +1320,7 @@ if (typeof document !== "undefined") {
       view.primaryDisabled ||
       ![
         "Install Thaw",
+        "Start setup",
         "Allow connection",
         "Connect Nest",
         "Reconnect Nest",
@@ -1328,7 +1340,7 @@ if (typeof document !== "undefined") {
     el("factory-reset").disabled = view.busy || view.receipt.deviceWritesStarted || !view.resetDirectorySupported;
     el("reset-choice-note").textContent = view.resetDirectorySupported
       ? "Optional for a used thermostat. The wizard sends Google’s USB reset file after you confirm the Nest. You will need to safely eject its drive and reconnect it to Wi-Fi."
-      : "USB reset needs File System Access, which this browser does not expose. Open Plumage in desktop Chrome or Edge to reset over USB. Installation without reset remains available.";
+      : "To reset a used Nest, open this page in desktop Chrome or Edge. This browser cannot access the Nest’s drive for reset. You can install without resetting here.";
     const resetGuide = el("factory-guide");
     resetGuide.hidden = !(view.showFactoryReset && view.resetPreparation.requested && !view.resetPreparation.complete);
     el("factory-steps").replaceChildren(
@@ -1370,9 +1382,15 @@ if (typeof document !== "undefined") {
     el("log").textContent = view.logs.join("\n");
     el("receipt").textContent = JSON.stringify(view.receipt, null, 2);
     const guide = el("hold-guide");
-    if (guide) guide.hidden = !view.showHoldGuide;
+    if (guide) guide.hidden = !(view.showHoldGuide || view.showPreparation);
     const guideContainer = el("physical-guide");
-    if (guideContainer) guideContainer.hidden = !view.showHoldGuide;
+    if (guideContainer) guideContainer.hidden = !(view.showHoldGuide || view.showPreparation);
+    el("preparation-layout").hidden = !(view.showPreparation || view.showHoldGuide);
+    el("preparation-layout").dataset.preparing = String(view.showPreparation);
+    el("prepare-instructions").hidden = !view.showPreparation;
+    el("guide-caption").textContent = view.showPreparation
+      ? "Later, when prompted: hold the display centre, then release when it goes dark. Don’t do this yet."
+      : "Do this now: keep USB connected, hold the display centre for about 10 seconds, then release when it goes dark.";
     const restartGuide = el("initial-restart");
     if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
     const order = ["prepare", "connect", "install", "finish"];
