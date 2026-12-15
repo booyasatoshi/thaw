@@ -169,7 +169,7 @@ class BoundaryTests(unittest.TestCase):
 
             with patch.object(gen3, "ROOT", root), patch.object(gen3, "git", git), patch.object(
                 gen3, "baseline", return_value=(manifest, bodies)
-            ), patch.dict(os.environ, {"UNFR0ZEN_BUNDLE_KEY": base64.b64encode(seed).decode()}):
+            ), patch.dict(os.environ, {"UNFR0ZEN_BUNDLE_KEY": base64.b64encode(seed).decode() + "\n"}):
                 gen3.sign_candidate(folder, output, version)
                 for asset in output.iterdir():
                     self.assertNotIn(base64.b64encode(seed), asset.read_bytes())

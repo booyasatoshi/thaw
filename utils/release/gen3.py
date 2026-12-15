@@ -323,7 +323,11 @@ def build_candidate(work, version):
                 tool: run(*command).decode().splitlines()[0]
                 for tool, command in {
                     "rust": ["rustc", "--version"],
-                    "cargo_zigbuild": ["cargo", "zigbuild", "--version"],
+                    "cargo_zigbuild": [
+                        "python3",
+                        "-c",
+                        "from importlib.metadata import version; print(version('cargo-zigbuild'))",
+                    ],
                     "zig": ["python3", "-m", "ziglang", "version"],
                     "clang": ["clang", "--version"],
                     "openssl": ["openssl", "version"],
@@ -409,7 +413,7 @@ def check_candidate(folder, version, signed=False):
 
 
 def sign_bytes(data):
-    seed = base64.b64decode(os.environ["UNFR0ZEN_BUNDLE_KEY"], validate=True)
+    seed = base64.b64decode(os.environ["UNFR0ZEN_BUNDLE_KEY"].strip(), validate=True)
     require(len(seed) == 32, "Signing seed has an invalid length")
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
