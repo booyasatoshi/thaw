@@ -1331,6 +1331,8 @@ test("a wrong RAM identity cannot inspect or write Wi-Fi settings", async () => 
 
 test("reopening a verified installed checkpoint resumes HA enrollment without assets or USB replay", async () => {
   const f = usbWifiFixture();
+  f.manifest.areas = [{ area_id: "dining", name: "Dining Room" }];
+  f.manifest.areaId = "dining";
   f.manifest.expectedSerial = SERIAL;
   f.previous = {
     expectedSerial: SERIAL,
@@ -1357,4 +1359,149 @@ test("reopening a verified installed checkpoint resumes HA enrollment without as
   assert.equal(f.wizard.complete, true);
   assert.equal(f.wizard.receipt.enrollment.entryId, "restored-entry");
   assert.equal(f.calls.length, 0);
+});
+
+test("room choice accompanies Wi-Fi without an extra action and is saved before credentials or firmware", async () => {
+  const f = usbWifiFixture();
+  f.manifest.areas = [{ area_id: "dining", name: "Dining Room" }];
+  f.manifest.areaId = null;
+  let configurationCalls = 0;
+  const configuration = f.deps.getConfiguration;
+  f.deps.getConfiguration = async (selection) => {
+    configurationCalls++;
+    assert.deepEqual(selection, { areaId: "dining" });
+    assert.equal(f.calls.includes("write Wi-Fi settings"), false);
+    assert.equal(f.calls.includes("apply once"), false);
+    f.calls.push("save selected room");
+    return configuration(selection);
+  };
+  await reachWifiForm(f);
+  assert.equal(f.wizard.view().showAreaChoice, true);
+  assert.equal(f.wizard.view().primaryText, "Install Thaw");
+  const selection = {
+    mode: "configure",
+    ssid: "PRIVATE-WIFI-NAME",
+    password: "PRIVATE-WIFI-PASSWORD",
+    security: "psk",
+  };
+  await f.wizard.primary(selection);
+  assert.match(f.wizard.view().areaError, /Choose the room/);
+  assert.equal(configurationCalls, 0);
+  assert.equal(f.wizard.receipt.deviceWritesStarted, false);
+  assert.equal(f.setupCloses, 0);
+  f.wizard.setArea("dining");
+  await f.wizard.primary(selection);
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(configurationCalls, 1);
+  assert.ok(f.calls.indexOf("save selected room") < f.calls.indexOf("write Wi-Fi settings"));
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+  assert.equal(Object.hasOwn(f.options, "areaId"), false);
+  assert.equal(Object.hasOwn(f.options, "areas"), false);
+  assert.doesNotMatch(JSON.stringify(f.receipts), /PRIVATE-WIFI-NAME|PRIVATE-WIFI-PASSWORD/);
+});
+
+test("a reinstall preselects its current room and keeping Wi-Fi sends only the selected area to Home Assistant", async () => {
+  const f = usbWifiFixture();
+  f.manifest.areas = [{ area_id: "hallway", name: "Hallway" }];
+  f.manifest.areaId = "hallway";
+  f.deps.configureWifi = () => assert.fail("Keep saved Wi-Fi must not write a new profile");
+  const configuration = f.deps.getConfiguration;
+  f.deps.getConfiguration = (selection) => {
+    assert.deepEqual(selection, { areaId: "hallway" });
+    return configuration(selection);
+  };
+  await reachWifiForm(f);
+  assert.equal(f.wizard.view().areaId, "hallway");
+  assert.equal(f.wizard.view().areaName, "Hallway");
+  await f.wizard.primary({ mode: "keep" });
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+});
+
+test("room save failure is recoverable and its active wait cannot submit or write twice", async () => {
+  const f = usbWifiFixture();
+  f.manifest.areas = [
+    { area_id: "dining", name: "Dining Room" },
+    { area_id: "hallway", name: "Hallway" },
+  ];
+  await reachWifiForm(f);
+  f.wizard.setArea("dining");
+  let rejectRoom;
+  let configurationCalls = 0;
+  const configuration = f.deps.getConfiguration;
+  f.deps.getConfiguration = () => {
+    configurationCalls++;
+    return new Promise((_resolve, reject) => {
+      rejectRoom = reject;
+    });
+  };
+  const pending = f.wizard.primary({ mode: "keep" });
+  assert.equal(f.wizard.view().showActivity, true);
+  assert.equal(f.wizard.view().busy, true);
+  assert.match(f.wizard.view().activityText, /Saving.*room/);
+  await f.wizard.primary({ mode: "keep" });
+  assert.equal(configurationCalls, 1);
+  rejectRoom(new Error("Area no longer exists"));
+  await pending;
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.wizard.view().showWifiForm, true);
+  assert.equal(f.wizard.view().areaId, "dining");
+  assert.match(f.wizard.view().areaError, /room still exists/);
+  assert.equal(f.wizard.receipt.deviceWritesStarted, false);
+  assert.equal(f.setupCloses, 0);
+  f.deps.getConfiguration = configuration;
+  f.wizard.setArea("hallway");
+  await f.wizard.primary({ mode: "keep" });
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+});
+
+test("an empty area registry explains creating a Home Assistant room before installation", async () => {
+  const f = usbWifiFixture();
+  f.manifest.areas = [];
+  f.deps.getConfiguration = () => assert.fail("No room selected");
+  await reachWifiForm(f);
+  await f.wizard.primary({ mode: "keep" });
+  assert.match(f.wizard.view().areaError, /Add a room under Home Assistant Settings/);
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.wizard.receipt.deviceWritesStarted, false);
+  assert.equal(f.calls.includes("apply once"), false);
+});
+
+test("room dropdown renders Home Assistant names as text and keeps its options while other state updates", async () => {
+  const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
+  const makeElement = () => ({
+    hidden: false,
+    dataset: {},
+    children: [],
+    replacements: 0,
+    setAttribute() {},
+    removeAttribute() {},
+    querySelectorAll() {
+      return [];
+    },
+    replaceChildren(...children) {
+      this.children = children;
+      this.replacements++;
+    },
+  });
+  const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], makeElement()]));
+  const page = { getElementById: (id) => elements.get(id), createElement: () => makeElement() };
+  const f = usbWifiFixture();
+  f.manifest.areas = [{ area_id: "room", name: "Study & Music <room>" }];
+  f.manifest.areaId = "room";
+  await reachWifiForm(f);
+  renderWizardView(f.wizard.view(), page);
+  const dropdown = elements.get("room-area");
+  assert.equal(elements.get("room-settings").hidden, false);
+  assert.equal(dropdown.value, "room");
+  assert.equal(dropdown.children[1].textContent, "Study & Music <room>");
+  assert.equal(Object.hasOwn(dropdown.children[1], "innerHTML"), false);
+  assert.match(elements.get("room-help").textContent, /Study & Music <room> Nest/);
+  renderWizardView(f.wizard.view(), page);
+  assert.equal(dropdown.replacements, 1);
+  f.wizard.setArea("");
+  renderWizardView(f.wizard.view(), page);
+  assert.equal(dropdown.value, "");
+  assert.equal(dropdown.replacements, 1);
 });

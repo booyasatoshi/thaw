@@ -82,6 +82,10 @@ export class WizardController {
     this.wifiChoice = "configure";
     this.wifiInfo = null;
     this.wifiError = "";
+    this.areaId = "";
+    this.areaChoiceTouched = false;
+    this.areaSaving = false;
+    this.areaError = "";
     this.installSession = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
@@ -136,6 +140,13 @@ export class WizardController {
     const method = capabilities.wifiProvisioningMethod || capabilities.wifiProvisioning;
     return this.deps.portable === true && method === "usb-connman";
   }
+  areas() {
+    return Array.isArray(this.manifest?.areas)
+      ? this.manifest.areas.filter(
+          (area) => typeof area?.area_id === "string" && area.area_id && typeof area.name === "string" && area.name,
+        )
+      : [];
+  }
   view() {
     const mode = this.mode();
     const reportedToHomeAssistant = ["freshBoot", "freshVersion", "freshState"].some(
@@ -162,19 +173,22 @@ export class WizardController {
         this.permissionRequestActive ||
         waitingForDevice ||
         waitingForPermission ||
+        this.areaSaving ||
         this.wifiInspecting ||
         wifiRetryPending);
     const activityText = this.initializing
       ? "Checking the signed installation files…"
-      : this.permissionRequestActive
-        ? "Choose your thermostat in the browser’s connection window…"
-        : waitingForPermission
-          ? `Waiting for browser permission. Select ${PERMISSION_LABEL} to continue.`
-          : this.wifiInspecting || wifiRetryPending
-            ? "Checking the Nest’s Wi-Fi configuration. Keep USB connected…"
-            : this.guardChecking && !this.busy
-              ? "Checking the thermostat’s USB connection…"
-              : null;
+      : this.areaSaving
+        ? "Saving your Nest’s room in Home Assistant…"
+        : this.permissionRequestActive
+          ? "Choose your thermostat in the browser’s connection window…"
+          : waitingForPermission
+            ? `Waiting for browser permission. Select ${PERMISSION_LABEL} to continue.`
+            : this.wifiInspecting || wifiRetryPending
+              ? "Checking the Nest’s Wi-Fi configuration. Keep USB connected…"
+              : this.guardChecking && !this.busy
+                ? "Checking the thermostat’s USB connection…"
+                : null;
     const awaitingApplication =
       this.manifest?.requiresApplicationStart === true &&
       !this.authorized &&
@@ -197,7 +211,7 @@ export class WizardController {
       instruction: this.instruction,
       mode,
       modeStatus,
-      busy: this.busy || this.permissionRequestActive || this.wifiInspecting,
+      busy: this.busy || this.permissionRequestActive || this.wifiInspecting || this.areaSaving,
       showActivity,
       activityText,
       waitingForPermission,
@@ -217,6 +231,11 @@ export class WizardController {
       wifiChoice: this.wifiChoice,
       wifiSavedSsid: this.wifiInfo?.savedSsid || null,
       wifiError: this.wifiError,
+      showAreaChoice: Boolean(this.pendingWifiSetup && Array.isArray(this.manifest?.areas)) && !this.stopped,
+      areas: this.areas(),
+      areaId: this.areaId,
+      areaError: this.areaError,
+      areaName: this.areas().find((area) => area.area_id === this.areaId)?.name || "",
       showWifiGuide:
         !this.usbWifi() &&
         this.enrollmentPending &&
@@ -248,6 +267,7 @@ export class WizardController {
       primaryDisabled:
         this.busy ||
         this.permissionRequestActive ||
+        this.areaSaving ||
         this.wifiInspecting ||
         this.stopped ||
         this.complete ||
@@ -312,6 +332,7 @@ export class WizardController {
     );
     this.targetRelease = target;
     this.manifest = manifest;
+    if (!this.areaChoiceTouched) this.areaId = manifest.areaId || "";
   }
   async initialize(manifest = null) {
     this.initializing = true;
@@ -1197,10 +1218,24 @@ export class WizardController {
     this.wifiError = "";
     this.emit();
   }
+  setArea(areaId) {
+    if (!this.pendingWifiSetup || this.busy || this.areaSaving || this.stopped) return;
+    this.areaId = areaId;
+    this.areaChoiceTouched = true;
+    this.areaError = "";
+    this.emit();
+  }
   async submitWifi(selection) {
-    if (!this.pendingWifiSetup || this.busy || this.stopped) return;
+    if (!this.pendingWifiSetup || this.busy || this.areaSaving || this.stopped) return;
     const setup = this.pendingWifiSetup;
     if (!["keep", "configure"].includes(selection.mode)) return;
+    if (Array.isArray(this.manifest?.areas) && !this.areas().some((area) => area.area_id === this.areaId)) {
+      this.areaError = this.areas().length
+        ? "Choose the room where this Nest will be used."
+        : "Add a room under Home Assistant Settings → Areas, labels & zones, then reopen setup.";
+      this.emit();
+      return;
+    }
     if (selection.mode === "configure") {
       try {
         (this.deps.validateWifi || validateWifi)(selection);
@@ -1214,6 +1249,31 @@ export class WizardController {
         this.wifiError = this.wifiInfo?.reason || "Wi-Fi configuration is unavailable for this Nest.";
         this.emit();
         return;
+      }
+    }
+    let configuration;
+    if (this.deps.portable) {
+      this.areaSaving = true;
+      this.areaError = "";
+      this.emit();
+      try {
+        configuration = await this.deps.getConfiguration(
+          Array.isArray(this.manifest?.areas) ? { areaId: this.areaId } : {},
+        );
+        requireCheck(
+          configuration.options &&
+            configuration.options.version === this.release.version &&
+            !Object.hasOwn(configuration.options, "root_hash"),
+          "Plumage did not supply valid installation settings.",
+        );
+      } catch {
+        if (Array.isArray(this.manifest?.areas))
+          this.areaError = "Home Assistant could not save this room. Check that the room still exists, then try again.";
+        else this.wifiError = "Home Assistant could not prepare installation. Check its MQTT settings, then try again.";
+        return;
+      } finally {
+        this.areaSaving = false;
+        this.emit();
       }
     }
     this.wifiError = "";
@@ -1233,19 +1293,19 @@ export class WizardController {
           requireCheck(result.written === true && result.readbackVerified === true, "Wi-Fi settings did not verify.");
         }
         this.pendingWifiSetup = null;
-        await this.installAndStart(setup);
+        await this.installAndStart(setup, configuration);
       } finally {
         this.pendingWifiSetup = null;
         await setup.close().catch(() => {});
       }
     });
   }
-  async installAndStart(setup) {
+  async installAndStart(setup, configuration = null) {
     this.phase = "Installing Thaw";
     this.instruction = "Installing Thaw";
     this.detail = "Keep the USB cable connected while we install and check Thaw.";
     this.emit();
-    await this.install(setup.shell);
+    await this.install(setup.shell, configuration);
     if (this.deps.portable) {
       await this.deps.installed({
         serial: this.receipt.expectedSerial,
@@ -1292,12 +1352,12 @@ export class WizardController {
     );
     this.receipt.bootId = bootId;
   }
-  async install(shell) {
+  async install(shell, preparedConfiguration = null) {
     this.receipt.preApplyGuard = await this.checkedGuard("setup");
     let options;
     if (this.deps.portable) {
       await this.verifySetupIdentity(shell);
-      const configuration = await this.deps.getConfiguration({});
+      const configuration = preparedConfiguration || (await this.deps.getConfiguration({}));
       requireCheck(
         configuration.options &&
           configuration.options.version === this.release.version &&
@@ -1488,6 +1548,33 @@ export function renderWizardView(view, page = document) {
   const restartGuide = el("initial-restart");
   if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
   el("wifi-guide").hidden = !view.showWifiGuide;
+  const room = el("room-settings");
+  if (room) {
+    room.hidden = !view.showAreaChoice;
+    const area = el("room-area");
+    if (view.showAreaChoice) {
+      const signature = JSON.stringify(view.areas);
+      if (area.dataset.areas !== signature) {
+        const option = (value, name) => {
+          const item = page.createElement("option");
+          item.value = value;
+          item.textContent = name;
+          return item;
+        };
+        area.replaceChildren(option("", "Choose a room"), ...view.areas.map((item) => option(item.area_id, item.name)));
+        area.dataset.areas = signature;
+      }
+      area.value = view.areaId;
+      area.disabled = view.busy || view.areas.length === 0;
+      el("room-help").textContent = view.areas.length
+        ? view.areaName
+          ? `This thermostat will be named “${view.areaName} Nest” and assigned to ${view.areaName} in Home Assistant.`
+          : "Choose a Home Assistant room. We’ll name the thermostat for that room and assign it there automatically."
+        : "There are no Home Assistant rooms yet. Add one under Settings → Areas, labels & zones, then reopen setup.";
+    }
+    el("room-error").textContent = view.areaError;
+    el("room-error").hidden = !view.areaError;
+  }
   el("wifi-form").hidden = !view.showWifiForm;
   el("wifi-unavailable").hidden = !view.showWifiUnavailable;
   el("wifi-unavailable-reason").textContent = view.wifiReason;
@@ -1552,9 +1639,10 @@ if (typeof document !== "undefined") {
       selection.password = el("wifi-password").value;
       selection.security = el("wifi-security").value;
       selection.hidden = el("wifi-hidden").checked;
-      el("wifi-password").value = "";
     }
-    return wizard.primary(selection);
+    return Promise.resolve(wizard.primary(selection)).finally(() => {
+      if (!wizard.pendingWifiSetup || wizard.receipt.deviceWritesStarted) el("wifi-password").value = "";
+    });
   };
   el("primary").onclick = (event) => {
     event.preventDefault();
@@ -1570,6 +1658,7 @@ if (typeof document !== "undefined") {
     if (el("wifi-security").value === "none") el("wifi-password").value = "";
     wizard.emit();
   };
+  el("room-area").onchange = () => wizard.setArea(el("room-area").value);
   el("start-over").onclick = () => wizard.startOver();
   el("wifi-keep-unavailable").onclick = () => wizard.primary({ mode: "keep" });
   window.addEventListener("beforeunload", (event) => {

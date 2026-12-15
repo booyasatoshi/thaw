@@ -52,7 +52,13 @@ Existing root credentials and setup/security choices are retained except for the
 explicitly provisioned MQTT, panel and installed release fields.
 
 The **Wi-Fi** step accepts a network name and password while the temporary USB
-setup connection is still open. It writes a native ConnMan saved-service profile
+setup connection is still open.
+The same form lists Home Assistant Areas as rooms. The selected area ID goes
+to Plumage before any Wi-Fi or installation write; Plumage names the device
+“Area name Nest” and assigns its MQTT and cards devices to the room. Location
+metadata is kept out of native setup options and survives enrollment resume.
+
+The wizard writes a native ConnMan saved-service profile
 on the verified persistent user-config volume before installation and handover.
 The Wi-Fi MAC is read using the native startup script's `fw_printenv -n ethaddr`
 identity source; no boot environment values are changed. Native Network settings
@@ -84,10 +90,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.5.2
+  --output dist/browser --web-version 1.6.0
 ```
 
-The web package has its own `web-v1.5.2` release. Its authenticated RAM template
+The web package has its own `web-v1.6.0` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded
