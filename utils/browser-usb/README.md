@@ -63,6 +63,8 @@ are supported; enterprise authentication is outside this setup flow.
 Wi-Fi credentials travel only from the browser to the temporary USB connection.
 They are excluded from Home Assistant messages, saved receipts and logs. The
 installed release/version and daemon digest are read back before handover.
+The connected Nest's serial is identified and bound automatically, then checked
+again before installation. No separate “Use this Nest” confirmation is needed.
 The wizard advances when Home Assistant
 receives the required new, nonretained serial-scoped MQTT reports matching the
 captured kernel boot identity and installed version. It then creates or reuses
@@ -82,10 +84,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.5.1
+  --output dist/browser --web-version 1.5.2
 ```
 
-The web package has its own `web-v1.5.1` release. Its authenticated RAM template
+The web package has its own `web-v1.5.2` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded

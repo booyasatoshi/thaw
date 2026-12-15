@@ -697,14 +697,15 @@ function portableFixture({ wrongRamSession = false } = {}) {
   return f;
 }
 
-test("portable install confirms the recovery serial, binds RAM identity and waits for fresh Plumage enrollment", async () => {
+test("portable install automatically binds the recovery serial and waits for fresh Plumage enrollment", async () => {
   const f = portableFixture();
   await f.wizard.initialize();
   await f.wizard.primary();
   await f.wizard.tick();
-  assert.equal(f.wizard.view().primaryText, "Use this Nest");
-  assert.equal(f.calls.includes("boot bound RAM image"), false);
-  await f.wizard.primary();
+  assert.equal(f.wizard.receipt.expectedSerial, SERIAL);
+  assert.equal(f.calls.includes("bind confirmed serial"), true);
+  assert.equal(f.calls.includes("boot bound RAM image"), true);
+  assert.equal(f.wizard.view().primaryDisabled, true, "No intermediate identity question is shown");
   await f.wizard.tick();
   await f.wizard.tick();
   assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
@@ -728,6 +729,39 @@ test("portable install confirms the recovery serial, binds RAM identity and wait
   assert.equal(f.wizard.complete, true);
   assert.equal(f.wizard.receipt.enrollment.entryId, "confirmed-entry");
   assert.doesNotMatch(JSON.stringify([f.receipts, f.wizard.logs]), /PRIVATE-MQTT-PASSWORD|\$6\$fixture/);
+});
+
+test("automatic identity selection stops if Plumage binds a different Nest", async () => {
+  const f = portableFixture();
+  f.deps.bindSerial = async () => ({ ...f.manifest, expectedSerial: "DIFFERENT-SERIAL" });
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(f.wizard.stopped, true);
+  assert.match(f.wizard.view().statusDetail, /did not bind the connected Nest/);
+  assert.equal(f.calls.includes("boot bound RAM image"), false);
+  assert.equal(f.calls.includes("apply once"), false);
+});
+
+test("automatic identity selection rechecks the same recovery serial before boot", async () => {
+  const f = portableFixture();
+  const connectRecovery = f.deps.connectRecovery;
+  f.deps.connectRecovery = async () => {
+    const recovery = await connectRecovery();
+    recovery.session.serialEvidence = (expected) => ({
+      serial: expected ? "DIFFERENT-SERIAL" : SERIAL,
+      expectedSerial: expected,
+      matched: expected ? false : null,
+    });
+    return recovery;
+  };
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(f.wizard.stopped, true);
+  assert.match(f.wizard.view().statusDetail, /no longer matches the connected Nest/);
+  assert.equal(f.calls.includes("boot bound RAM image"), false);
+  assert.equal(f.calls.includes("apply once"), false);
 });
 
 test("an already connected Nest skips Wi-Fi guidance and completes without another user action", async () => {
@@ -1017,8 +1051,9 @@ test("an activated connection auto-prompts once and a browser block falls back t
   assert.equal(automaticRequests, 1, "Polling must not repeatedly open a denied chooser");
   await f.wizard.primary();
   assert.equal(automaticRequests, 2);
-  assert.equal(f.wizard.view().primaryText, "Use this Nest");
-  assert.equal(f.calls.includes("apply once"), false, "Connection permission does not bypass target confirmation");
+  assert.equal(f.wizard.receipt.expectedSerial, SERIAL);
+  assert.equal(f.calls.includes("boot bound RAM image"), true);
+  assert.equal(f.calls.includes("apply once"), false, "Recovery identity is bound before setup can install");
 });
 
 test("a newly available browser grant is reused without another permission click", async () => {
@@ -1033,7 +1068,8 @@ test("a newly available browser grant is reused without another permission click
   f.grants.usb.push(grantedUsb);
   await f.wizard.tick();
   assert.equal(f.wizard.pendingPermission, null);
-  assert.equal(f.wizard.view().primaryText, "Use this Nest");
+  assert.equal(f.wizard.receipt.expectedSerial, SERIAL);
+  assert.equal(f.calls.includes("boot bound RAM image"), true);
   assert.equal(f.permissionRequests.length, 0);
 });
 
@@ -1044,9 +1080,8 @@ test("remaining browser permissions open automatically when activation is still 
   await f.wizard.initialize();
   await f.wizard.primary();
   await f.wizard.tick();
-  assert.equal(f.wizard.view().primaryText, "Use this Nest");
-  assert.equal(f.calls.includes("boot bound RAM image"), false);
-  await f.wizard.primary();
+  assert.equal(f.wizard.receipt.expectedSerial, SERIAL);
+  assert.equal(f.calls.includes("boot bound RAM image"), true);
   await f.wizard.tick();
   assert.deepEqual(
     f.permissionRequests.map((item) => item.kind),
@@ -1183,7 +1218,6 @@ async function reachWifiForm(f) {
   await f.wizard.initialize();
   await f.wizard.primary();
   await f.wizard.tick();
-  await f.wizard.primary();
   await f.wizard.tick();
 }
 
