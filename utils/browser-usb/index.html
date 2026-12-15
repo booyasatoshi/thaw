@@ -14,6 +14,7 @@
 #activity{margin:20px 0;padding:18px 20px;background:#f0f6f2;border-radius:10px;font-size:15px;color:#386759}.activity-line{display:flex;align-items:center;gap:12px;min-height:24px}.spinner{display:inline-block;flex:none;width:22px;height:22px;border:3px solid #bfd4c8;border-top-color:#126a76;border-radius:50%;animation:spin 1s linear infinite}progress{display:block;width:100%;height:9px;margin-top:13px;accent-color:#126a76}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
 
 #wifi-form{margin:20px 0;color:#496458;font-size:15px}#wifi-form fieldset{border:1px solid #dbe5df;border-radius:10px;padding:15px 18px;margin:12px 0}#wifi-form legend{font-weight:650;padding:0 5px}#wifi-form label{display:block;margin:10px 0 5px}#wifi-form input[type=text],#wifi-form input[type=password],#wifi-form select{box-sizing:border-box;width:100%;padding:11px;border:1px solid #b9ccc2;border-radius:7px;font:inherit}#wifi-form input[type=radio],#wifi-form input[type=checkbox]{margin-right:8px}#wifi-error{color:#a83a25}
+#room-settings{margin:20px 0;color:#496458;font-size:15px}#room-settings label{display:block;font-weight:650;margin-bottom:8px}#room-area{box-sizing:border-box;width:100%;padding:11px;border:1px solid #b9ccc2;border-radius:7px;font:inherit}#room-error{color:#a83a25}
 </style>
 </head>
 <body>
@@ -41,6 +42,12 @@
     <li>Press and release once to start it. Wait for the normal Nest screen.</li>
     <li>Reconnect the USB cable to this computer. This page will detect the thermostat.</li>
   </ol>
+  <section id="room-settings" aria-label="Your Nest’s room" hidden>
+    <label for="room-area">Where will this Nest be used?</label>
+    <select id="room-area" name="areaId" form="wifi-form" aria-describedby="room-help room-error"><option value="">Choose a room</option></select>
+    <p id="room-help" class="note">Choose a Home Assistant room. We’ll name the thermostat for that room and assign it there automatically.</p>
+    <p id="room-error" role="alert" hidden></p>
+  </section>
   <section id="wifi-unavailable" aria-label="Wi-Fi detection" hidden>
     <p id="wifi-unavailable-reason" role="status"></p>
     <button type="button" id="wifi-keep-unavailable" hidden>Keep saved Wi-Fi settings</button>
