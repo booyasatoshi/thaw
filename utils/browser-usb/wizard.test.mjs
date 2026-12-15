@@ -755,7 +755,7 @@ test("portable Start over waits at welcome without an app descriptor and require
   assert.equal(f.wizard.authorized, false);
   assert.equal(f.wizard.newRunReset, null);
   assert.equal(f.wizard.view().instruction, "Prepare your Nest");
-  assert.equal(f.wizard.view().showInitialRestartGuide, true);
+  assert.equal(f.wizard.view().showPreparation, true);
   assert.equal(f.wizard.view().primaryDisabled, false);
   assert.equal(f.calls.includes("request normal restart"), false);
   assert.equal(f.calls.includes("load official recovery"), false);
@@ -794,32 +794,36 @@ function googleResetFixture({ acknowledgementFailure = false } = {}) {
   return f;
 }
 
-test("Google USB reset identifies and confirms the Nest before writing and requires eject/setup before install", async () => {
+test("reset consent shows an animated wait and resumes on the same authorized USB return", async () => {
   const f = googleResetFixture();
   await f.wizard.initialize();
   f.wizard.setFactoryReset(true);
-  assert.equal(f.wizard.view().primaryText, "Choose Nest drive");
+  assert.equal(f.wizard.view().primaryText, "Allow access to thermostat");
   const selection = f.wizard.primary();
-  assert.equal(f.calls.at(-1), "choose drive", "Picker stays in the original click stack");
+  assert.equal(f.calls.at(-1), "choose drive", "Permission stays in the original click stack");
   await selection;
-  assert.equal(f.wizard.view().primaryText, "Reset this Nest");
-  assert.equal(f.calls.includes("record reset intent"), false);
+  assert.equal(f.wizard.view().primaryText, "Reset and install Thaw");
   assert.equal(f.calls.includes("write verified Google file"), false);
   await f.wizard.primary();
-  assert.equal(f.wizard.view().primaryText, "Nest has restarted");
-  assert.equal(f.wizard.receipt.deviceWritesStarted, true);
-  assert.equal(f.wizard.authorized, false, "File transfer is not firmware-install consent");
-  assert.equal(f.wizard.receipt.factoryReset.resetDataErasureVerified, false);
-  f.wizard.setFactoryReset(false);
-  assert.equal(f.wizard.factoryReset.requested, true, "An issued reset cannot be silently deselected");
+  assert.equal(f.wizard.view().waitingForRestart, true);
+  assert.equal(f.wizard.view().primaryDisabled, true);
+  assert.equal(f.wizard.authorized, false);
   await f.wizard.primary();
-  assert.equal(f.wizard.view().primaryText, "Wi-Fi is connected");
-  await f.wizard.primary();
-  assert.equal(f.wizard.view().primaryText, "Start setup");
-  assert.equal(f.calls.includes("load official recovery"), false);
-  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(f.wizard.authorized, false, "An available unchanged Nest is not a restart");
+  f.guardOverride.applicationConnectionEvents = [{ sequence: 1, type: "disconnect", serial: SERIAL }];
+  await f.wizard.tick();
+  assert.equal(f.wizard.authorized, false);
+  f.guardOverride.applicationConnectionEvents.push({ sequence: 2, type: "connect", serial: SERIAL });
+  await f.wizard.tick();
   assert.equal(f.wizard.authorized, true);
-  assert.deepEqual(f.calls.slice(-3), ["bind reset serial", "record reset intent", "write verified Google file"]);
+  assert.equal(f.wizard.view().waitingForRestart, false);
+  assert.equal(f.wizard.factoryReset.restartIdentitySource, "usb-descriptor");
+  assert.equal(f.wizard.receipt.factoryReset.installAfterRestartRequested, true);
+  assert.equal(f.wizard.factoryReset.wifiConnected, false, "Native Wi-Fi is deferred, not fabricated");
+  assert.equal(f.wizard.factoryReset.safeEjectUserConfirmed, undefined);
+  assert.equal(f.wizard.factoryReset.initialSetupUserConfirmed, undefined);
+  assert.equal(f.calls.filter((x) => x === "write verified Google file").length, 1);
 });
 
 test("uncertain reset acknowledgement blocks writing and starting over", async () => {
@@ -841,7 +845,11 @@ test("Google USB reset continues through same-serial install and verified Plumag
   f.manifest.files.factoryReset = { size: 1, sha256: "fixture" };
   const directory = { name: "Nest" };
   f.deps.requestResetDirectory = () => Promise.resolve(directory);
-  f.deps.identifyResetDirectory = async () => ({ serial: SERIAL, model: "Display-3.4" });
+  f.resetStorageAvailable = true;
+  f.deps.identifyResetDirectory = async () => {
+    if (!f.resetStorageAvailable) throw new DOMException("Thermostat disconnected", "NotFoundError");
+    return { serial: SERIAL, model: "Display-3.4" };
+  };
   f.deps.resetStarted = async (request) => {
     assert.deepEqual(request, { serial: SERIAL, method: "google-usb-file", attemptId: f.manifest.attemptId });
     f.calls.push("record reset intent");
@@ -868,37 +876,31 @@ test("Google USB reset continues through same-serial install and verified Plumag
   await f.wizard.primary();
   await f.wizard.primary();
   await f.wizard.tick();
-  assert.equal(f.wizard.view().primaryText, "Nest has restarted");
+  assert.equal(f.wizard.view().waitingForRestart, true);
   assert.equal(f.wizard.factoryReset.requestFileVerified, true);
   assert.equal(f.wizard.authorized, false);
-  assert.equal(f.calls.includes("load official recovery"), false, "Reset setup acknowledgement precedes recovery");
-  assert.equal(f.calls.includes("apply once"), false);
   assert.equal(configurations.length, 0);
-  await f.wizard.primary();
+  f.resetStorageAvailable = false;
   await f.wizard.tick();
-  assert.equal(f.wizard.view().primaryText, "Wi-Fi is connected");
-  assert.equal(f.calls.includes("apply once"), false, "Native Wi-Fi setup acknowledgement precedes installation");
-  await f.wizard.primary();
-  assert.equal(f.wizard.view().primaryText, "Start setup");
-  assert.equal(f.calls.includes("load official recovery"), false);
+  assert.equal(f.wizard.authorized, false);
+  f.resetStorageAvailable = true;
   f.mode = "download";
-  await f.wizard.primary();
+  await f.wizard.tick();
   for (let i = 0; i < 4; i++) await f.wizard.tick();
   assert.equal(f.wizard.stopped, false);
   assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
   assert.equal(configurations.length, 1);
   assert.equal(configurations[0].factoryReset, true);
-  assert.equal(configurations[0].factoryResetConfirmed, true);
+  assert.equal(configurations[0].factoryResetConfirmed, false);
   assert.deepEqual(configurations[0].resetEvidence, {
     requested: true,
     method: "google-usb-file",
     serial: SERIAL,
     requestFileVerified: true,
-    safeEjectUserConfirmed: true,
-    initialSetupUserConfirmed: true,
-    networkUserConfirmed: true,
+    restartObserved: true,
     sameSerialConfirmed: true,
-    identitySource: "recovery-environment",
+    restartIdentitySource: "usb-storage",
+    networkSetupDeferred: true,
     resetDataErasureVerified: false,
   });
   assert.equal(f.mode, "application");
@@ -930,4 +932,62 @@ test("hosted welcome keeps Prepare current and previews physical instructions be
   assert.equal(f.wizard.view().progress, "connect");
   assert.equal(f.wizard.view().showPreparation, false);
   assert.equal(f.wizard.view().showHoldGuide, true);
+});
+
+test("reset restart observation ignores permission failures and another serial", async () => {
+  const f = googleResetFixture();
+  await f.wizard.initialize();
+  f.wizard.setFactoryReset(true);
+  await f.wizard.primary();
+  await f.wizard.primary();
+  f.deps.identifyResetDirectory = async () => {
+    throw new DOMException("Permission lost", "NotAllowedError");
+  };
+  await f.wizard.tick();
+  f.deps.identifyResetDirectory = async () => ({ serial: SERIAL, model: "Display-3.4" });
+  await f.wizard.tick();
+  assert.equal(f.wizard.authorized, false);
+  f.guardOverride.applicationConnectionEvents = [
+    { sequence: 1, type: "disconnect", serial: "OTHER-NEST" },
+    { sequence: 2, type: "connect", serial: "OTHER-NEST" },
+  ];
+  await f.wizard.tick();
+  assert.equal(f.wizard.authorized, false);
+  assert.equal(f.wizard.view().waitingForRestart, true);
+});
+
+test("pre-write USB history cannot count as the reset return", async () => {
+  const f = googleResetFixture();
+  await f.wizard.initialize();
+  f.wizard.setFactoryReset(true);
+  await f.wizard.primary();
+  f.guardOverride.applicationConnectionEvents = [
+    { sequence: 1, type: "disconnect", serial: SERIAL },
+    { sequence: 2, type: "connect", serial: SERIAL },
+  ];
+  await f.wizard.primary();
+  await f.wizard.tick();
+  assert.equal(f.wizard.authorized, false);
+  assert.equal(f.wizard.view().waitingForRestart, true);
+});
+
+test("failed reset-return receipt stops continuation without replay", async () => {
+  const f = googleResetFixture();
+  await f.wizard.initialize();
+  f.wizard.setFactoryReset(true);
+  await f.wizard.primary();
+  await f.wizard.primary();
+  f.guardOverride.applicationConnectionEvents = [
+    { sequence: 1, type: "disconnect", serial: SERIAL },
+    { sequence: 2, type: "connect", serial: SERIAL },
+  ];
+  f.deps.saveReceipt = async () => {
+    throw new Error("Receipt unavailable");
+  };
+  await f.wizard.tick();
+  assert.equal(f.wizard.stopped, true);
+  assert.equal(f.wizard.authorized, false);
+  await f.wizard.tick();
+  assert.equal(f.calls.includes("load official recovery"), false);
+  assert.equal(f.calls.filter((x) => x === "write verified Google file").length, 1);
 });

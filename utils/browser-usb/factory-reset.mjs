@@ -47,6 +47,9 @@ export function factoryResetReadiness({
   requestFileVerified = false,
   safeEjectUserConfirmed = false,
   initialSetupUserConfirmed = false,
+  autoContinue = false,
+  restartObserved = false,
+  restartIdentitySource = null,
 } = {}) {
   if (method === "google-usb-file" && requested === true) {
     const common = { requested: true, complete: false };
@@ -54,22 +57,57 @@ export function factoryResetReadiness({
       return {
         ...common,
         stage: "select-drive",
-        title: "Reset your Nest over USB",
+        title: "Allow access to your connected thermostat",
         detail:
-          "Choose the Nest USB drive. The wizard will read its model and serial before asking you to confirm the reset.",
+          "Your computer lists the thermostat connected by USB as ‘nest’. Select Allow access to thermostat, then choose ‘nest’ in the window that opens. The wizard will check its model and serial automatically.",
         steps: [
           "Keep the Nest in its normal software with USB connected.",
-          "Choose the drive named Nest in your browser’s folder window.",
+          "Choose ‘nest’ in the window that opens, then allow access when your browser asks.",
         ],
       };
     if (!requestFileVerified)
       return {
         ...common,
         stage: "confirm-reset",
-        title: "Reset this Nest?",
-        detail: `The selected Nest reports serial ${expectedSerial || selectedSerial}. Resetting erases its saved Wi-Fi, equipment configuration, schedules and preferences. Select Reset this Nest to send Google’s official reset file.`,
+        title: autoContinue ? "Reset and install Thaw?" : "Reset this Nest?",
+        detail: `Your connected thermostat reports serial ${expectedSerial || selectedSerial}. Resetting erases its saved Wi-Fi, equipment configuration, schedules and preferences. ${autoContinue ? "Select Reset and install Thaw. The wizard will send the reset request, wait for this Nest to restart, then continue installation automatically. You can connect its Wi-Fi after installation." : "Select Reset this Nest to send Google’s official reset file."}`,
         steps: [],
       };
+    if (autoContinue) {
+      if (!restartObserved)
+        return {
+          ...common,
+          stage: "restart",
+          title: "Waiting for Nest to restart",
+          detail:
+            "The reset request was sent and checked. Use your computer’s Eject command for ‘nest’. Keep this page open. When the thermostat starts again, reconnect USB if needed. The wizard will detect this same Nest returning and continue automatically.",
+          steps: [
+            "On your computer, eject the item named ‘nest’.",
+            "Wait for the thermostat to restart; reconnect its USB cable if needed.",
+          ],
+        };
+      const sameSerial = selectedSerial === expectedSerial && identityConfirmedAfterReset === true;
+      return {
+        ...common,
+        complete: sameSerial,
+        stage: sameSerial ? "ready" : "identify",
+        title: "Continuing Thaw installation",
+        detail:
+          "The same Nest disconnected and returned. Installation continues automatically; finish its Wi-Fi setup after installation if needed.",
+        steps: [],
+        evidence: {
+          requested: true,
+          method,
+          serial: expectedSerial,
+          requestFileVerified: true,
+          restartObserved: true,
+          sameSerialConfirmed: sameSerial,
+          restartIdentitySource,
+          networkSetupDeferred: true,
+          resetDataErasureVerified: false,
+        },
+      };
+    }
     if (!safeEjectUserConfirmed || !initialSetupUserConfirmed)
       return {
         ...common,

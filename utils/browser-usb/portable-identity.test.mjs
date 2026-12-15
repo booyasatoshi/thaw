@@ -52,3 +52,26 @@ test("host bridge uses string IDs and accepts only its same-origin parent", asyn
   reply(page.location.origin);
   assert.deepEqual(await requested, { ok: true });
 });
+
+test("authorized application disconnect and reconnect events remain visible between polling ticks", async () => {
+  const browser = Object.fromEntries(
+    ["usb", "hid", "serial"].map((kind) => {
+      const api = new EventTarget();
+      api[kind === "serial" ? "getPorts" : "getDevices"] = async () => [];
+      return [kind, api];
+    }),
+  );
+  const identity = new BrowserIdentity(browser);
+  const device = { vendorId: 0x2464, productId: 0x0031, serialNumber: "MOCK-NEST-0001" };
+  for (const type of ["disconnect", "connect"]) {
+    const event = new Event(type);
+    Object.assign(event, { device });
+    browser.usb.dispatchEvent(event);
+  }
+  const result = await identity.evidence();
+  assert.deepEqual(result.applicationConnectionEvents, [
+    { sequence: 1, type: "disconnect", serial: "MOCK-NEST-0001" },
+    { sequence: 2, type: "connect", serial: "MOCK-NEST-0001" },
+  ]);
+  assert.equal(result.ready, false, "Observed history does not invent a currently connected device");
+});
