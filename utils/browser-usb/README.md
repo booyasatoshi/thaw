@@ -15,13 +15,14 @@ MQTT setup is supplied by an administrator-owned HA session when needed, never
 in a public archive or download URL. Open HA over trusted HTTPS; the localhost
 exception used during development does not apply to a plain HTTP LAN address.
 
-The opening **Prepare your Nest** screen shows the physical restart sequence:
-unplug USB, hold the display centre until dark and release, press once and wait
-for the normal Nest screen, then connect USB to the computer running the page.
-The hold/release pictures are visible beside these steps. **Prepare** stays
-current until the user starts setup; verifying release files does not complete
-that step. The later USB setup instruction separately asks the user to hold the
-display with USB connected when the installer needs download mode.
+The opening **Prepare your Nest** screen asks the user to connect a USB data
+cable and select **Start setup**. When prompted, keep USB connected, hold the
+display centre inward for about 10 seconds until the screen goes dark, then
+release without pressing again. The dark screen is expected while the installer
+waits for the real USB download connection. This entry sequence is the same for
+first installation and reinstalling Thaw. The hold/release pictures preview the
+action and remain visible when it is needed. A separate restart guide is used
+only when recovering a stopped attempt that requires a normal application boot.
 
 Each new Plumage setup checks the official Thaw releases and selects the highest
 stable firmware version with a valid Gen 3 bundle. Both Home Assistant and the
@@ -63,10 +64,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.4.1
+  --output dist/browser --web-version 1.4.2
 ```
 
-The web package has its own `web-v1.4.1` release. Its authenticated RAM template
+The web package has its own `web-v1.4.2` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded

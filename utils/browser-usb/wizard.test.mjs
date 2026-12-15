@@ -826,6 +826,7 @@ test("portable Start over waits at welcome without an app descriptor and require
 test("hosted welcome keeps Prepare current and previews physical instructions before consent", async () => {
   const f = portableFixture();
   f.mode = "application";
+  f.grants.hid = [];
   await f.wizard.initialize();
   const before = f.wizard.view();
   assert.equal(before.instruction, "Prepare your Nest");
@@ -834,12 +835,22 @@ test("hosted welcome keeps Prepare current and previews physical instructions be
   assert.equal(before.progress, "prepare");
   assert.equal(before.showPreparation, true);
   assert.equal(before.showHoldGuide, false);
+  assert.equal(before.retryPreparation, false);
+  assert.match(before.statusDetail, /Connect USB and select Start setup/);
+  assert.doesNotMatch(before.statusDetail, /unplug|restart|press once/i);
   assert.equal(before.receipt.deviceWritesStarted, false);
   assert.equal(f.permissionRequests.length, 0);
   await f.wizard.primary();
   assert.equal(f.wizard.view().progress, "connect");
   assert.equal(f.wizard.view().showPreparation, false);
   assert.equal(f.wizard.view().showHoldGuide, true);
+  assert.match(f.wizard.view().statusDetail, /Do not press it again/);
+  assert.match(f.wizard.view().statusDetail, /dark screen is expected/);
+  f.rejectNextPermission = true;
+  await f.wizard.primary();
+  assert.match(f.wizard.view().statusDetail, /Do not press it again/);
+  assert.match(f.wizard.view().statusDetail, /dark screen is expected/);
+  assert.equal(f.calls.includes("load official recovery"), false);
 });
 
 function latestFixture() {

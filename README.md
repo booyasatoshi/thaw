@@ -246,7 +246,7 @@ These are not Windows/macOS/Linux application archives. The desktop/CLI source i
 For a third-generation Nest, Plumage can launch the existing Thaw browser wizard
 from **Set up a Nest over USB**. Open Home Assistant over HTTPS in a desktop
 browser with WebHID, WebUSB and Web Serial support, and connect the USB data cable
-to that computer. Plumage serves the authenticated `web-v1.4.1` installer package
+to that computer. Plumage serves the authenticated `web-v1.4.2` installer package
 and checks for the latest stable signed Gen 3 firmware at the start of each new
 setup session. No platform-specific desktop executable is required for this path.
 
