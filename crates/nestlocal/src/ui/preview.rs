@@ -125,6 +125,40 @@ fn examples(directory: &Path, fonts: &Fonts) -> Result<(), String> {
         )?;
     }
     artwork_examples(directory, fonts)?;
+    thermostat_examples(directory, fonts)?;
+    Ok(())
+}
+
+/// The own thermostat's display choices use the same renderer as its live card.
+fn thermostat_examples(directory: &Path, fonts: &Fonts) -> Result<(), String> {
+    use super::model::TemperatureDisplay;
+    for (name, scale, preference, dense) in [
+        ("23-current-celsius", "C", TemperatureDisplay::Current, false),
+        ("24-current-fahrenheit", "F", TemperatureDisplay::Current, false),
+        ("25-target-fahrenheit", "F", TemperatureDisplay::Target, false),
+        ("26-temperature-dense-footer", "C", TemperatureDisplay::Current, true),
+    ] {
+        let state = json!({"mode":"heat","action":"heating","can_heat":true,"has_fan":true,
+            "fan_running":false,"target":21.0,"current_temperature":19.5,"temperature_scale":scale,
+            "time_to_target":"2026-12-15T22:20:00Z","has_hot_water_control":dense,"hot_water_boost":30});
+        let mut nest = Nest::from_state(state.as_object().unwrap());
+        nest.card.name = "Living room Nest".into();
+        nest.temperature_display = Some(preference);
+        if dense {
+            nest.next_change = Some("23:00".into());
+            nest.card.rooms = serde_json::from_value(json!([
+                {"name":"Kitchen","current":18.5,"colour":"#F49AC8"},
+                {"name":"Bedroom","current":20.0,"colour":"#D9B43C"},
+                {"name":"Study","current":21.0,"colour":"#56B4E9"}
+            ]))
+            .map_err(|e| e.to_string())?;
+        }
+        save(
+            directory,
+            name,
+            screens::draw(fonts, &Screen::NestCard { nest: Cow::Owned(nest), now: 1_797_372_000.0 }, None),
+        )?;
+    }
     Ok(())
 }
 
@@ -191,4 +225,31 @@ fn save(directory: &Path, name: &str, canvas: paint::Canvas) -> Result<(), Strin
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     writer.write_image_data(canvas.pixmap.data()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn temperature_display_previews_encode_actual_renderer_output() {
+        use super::super::{paint, visual_pack};
+        let temporary = tempfile::tempdir().unwrap();
+        let directory = std::env::var_os("THAW_TEMPERATURE_PREVIEW_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| temporary.path().to_owned());
+        std::fs::create_dir_all(&directory).unwrap();
+        let fonts = paint::Fonts::built_in();
+        paint::preview_at(480);
+        let render = || super::thermostat_examples(&directory, &fonts).unwrap();
+        if let Some(file) = std::env::var_os("THAW_VISUAL_PACK") {
+            let pack = visual_pack::Pack::parse(&std::fs::read(file).unwrap()).unwrap();
+            visual_pack::with_test_pack(pack, render);
+        } else {
+            render();
+        }
+        for file in std::fs::read_dir(&directory).unwrap() {
+            let file = std::fs::File::open(file.unwrap().path()).unwrap();
+            let reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().unwrap();
+            assert_eq!((reader.info().width, reader.info().height), (480, 480));
+        }
+    }
 }

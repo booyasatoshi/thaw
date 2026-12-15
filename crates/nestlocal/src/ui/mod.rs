@@ -109,7 +109,8 @@ use crate::tr;
 ///  21  media power commands and supported turn-on/turn-off menu actions
 ///  22  shared catalog artwork and area photos
 ///  23  bounded, persistent controller visual packs (renderer API 1)
-pub const PROTOCOL: u32 = 23;
+///  24  own thermostat current/target emphasis and reported time-to-temperature
+pub const PROTOCOL: u32 = 24;
 
 /// Presence events used by the native controller interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

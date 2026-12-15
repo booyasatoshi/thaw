@@ -38,7 +38,7 @@ Published Thaw releases provide **signed third-generation (`diamond3`) OTA firmw
 | **Plumage**             | Home Assistant integration, entity/card selection, previews, schedules, artwork and photo preparation, action dispatch, and canonical controller visual packs           | [Separate repository](https://github.com/booyasatoshi/plumage) and [independent releases](https://github.com/booyasatoshi/plumage/releases) |
 | **Nest vendor runtime** | The existing native thermostat application and backplate control path                                                                                                   | Retained and integrated on the thermostat; Thaw is not a clean-room replacement for every Nest component                                    |
 
-Thaw and Plumage have **separate version numbers**. Firmware version, companion version, card protocol and renderer API identify different things. Current controller source uses **card protocol 23** and **renderer API 1**, with capability reports for optional features.
+Thaw and Plumage have **separate version numbers**. Firmware version, companion version, card protocol and renderer API identify different things. Current controller source uses **card protocol 24** and **renderer API 1**, with capability reports for optional features.
 
 A historical companion copy remains under `integrations/home-assistant/plumage`. Use the standalone Plumage release for installation and current companion documentation; the vendored copy is not a promise that both repositories are at the same release.
 
@@ -159,7 +159,7 @@ Since **Thaw 1.4.0 / Plumage 1.3.0**, the companion owns the canonical controlle
 
 Current advertised limits are 1 MiB per pack, 16 KiB binary chunks, four installed packs and a 300-second transfer session. SHA-256 verifies content integrity; broker authentication and ACLs authorize local delivery. This is distinct from firmware release signing.
 
-Setup and updates remove the old Lua theme trees, renderer libraries, bindings, appearance preferences and artwork replacement directories. Installed Plumage packs, their active selection, supplied MQTT artwork/photos and the clock preference are retained. Card protocol **23** and renderer API **1** are unchanged. New renderer primitives or hardware/input behavior can still require firmware work.
+Setup and updates remove the old Lua theme trees, renderer libraries, bindings, appearance preferences and artwork replacement directories. Installed Plumage packs, their active selection, supplied MQTT artwork/photos and the clock preference are retained. Current card protocol is **24**; renderer API **1** remains unchanged. New renderer primitives or hardware/input behavior can still require firmware work.
 
 See [controller visual packs](docs/controller-visual-packs.md) and [Plumage's authoring guide](https://github.com/booyasatoshi/plumage/blob/main/docs/VISUAL_PACKS.md).
 
@@ -345,6 +345,14 @@ Thaw uses the approved shared **Nest-and-Plumage-feather** artwork: a dimensiona
 The selected master, exports and provenance are documented in [assets/brand/README.md](assets/brand/README.md). Application/site icons, native menu/account graphics, terminal artwork and supported splash/recovery assets are derived from that shared design. Legacy asset filenames and installed native image paths can remain for compatibility.
 
 Thaw 1.13.4 adds an early startup draw of the approved Nest-and-feather image before the native application starts, with kernel Google G suppression on supported Gen 3 boot configurations. The vendor-signed kernel stays intact. A brief blank interval can precede the startup image while the userspace renderer becomes available. Boot artwork remains separate from Plumage controller appearances. Host checks verify image decoding, placement, framebuffer bounds and boot configuration; physical appearance is verified separately after installation. Existing units receive these changes through a signed firmware update, and immutable older releases retain their original contents.
+
+## Thermostat temperature display
+
+Thaw 1.13.5 adds a configurable thermostat card with **Current** as the large reading by default and **Set to** beneath it. Plumage can select the set temperature as the larger reading instead; the choice stays in place while idle. Off and Eco keep the available current temperature visible with the mode below. Turning the ring still opens the target-focused adjustment screen, with the existing limits and control rules.
+
+A **Time to temp** line appears by default only while heating or cooling with a reported future estimate. It is omitted when no valid estimate exists, when disabled, or when schedule, hot-water boost and room labels fill the footer. Installed native visual packs and area photos use the same readings and labels. Home Assistant-controlled status screens and other climate cards retain their existing behavior.
+
+Card protocol **24** advertises the optional `thermostat_display` schema-1 capability. Its `temperature_display` values are `current` and `target`; `show_time_to_temperature` reports support for the estimate toggle. The top-level `set/ui` fields have defaults `"temperature_display":"current"` and `"show_time_to_temperature":true`. Older firmware needs an update before these controls can affect its screen. Renderer API **1** is unchanged.
 
 ## Release history
 

@@ -1871,7 +1871,7 @@ fn nest_eta(nest: &Nest, now: f64) -> Option<String> {
 
 /// nest_eta's time alone: "20 min".
 fn nest_eta_span(nest: &Nest, now: f64) -> Option<String> {
-    let at = nest.time_to_target.filter(|at| *at > now)?;
+    let at = nest.time_to_target.filter(|at| at.is_finite() && now.is_finite() && *at > now)?;
     if !matches!(nest.card.action.as_str(), "heating" | "cooling") {
         return None;
     }
@@ -1933,6 +1933,10 @@ fn climate_mode(card: &ClimateCard) -> String {
 
 /// A mode and its actual action remain separate; fan preference is never operation.
 fn climate_status(p: &mut Canvas, fonts: &Fonts, nest: &Nest, setting: bool) {
+    climate_status_at(p, fonts, nest, setting, 296.0);
+}
+
+fn climate_status_at(p: &mut Canvas, fonts: &Fonts, nest: &Nest, setting: bool, baseline: f32) {
     let card = &nest.card;
     let mode = climate_mode(card);
     let action = if nest.eco && !setting {
@@ -1948,15 +1952,15 @@ fn climate_status(p: &mut Canvas, fonts: &Fonts, nest: &Nest, setting: bool) {
         format!("{mode} · {action}")
     };
     let words = paint::fit(fonts.medium(), 20.0, &words, 0.0, 250.0);
-    paint::text(p, fonts.medium(), 20.0, 205.0, 296.0, &words, 0.0, climate_ink());
+    paint::text(p, fonts.medium(), 20.0, 205.0, baseline, &words, 0.0, climate_ink());
     let tint = if card.fan_running == Some(true) { paint::ACCENT_FAN } else { paint::MUTED };
-    icon(p, "mdi:fan", "", 350.0, 288.0, 24.0, tint);
+    icon(p, "mdi:fan", "", 350.0, baseline - 8.0, 24.0, tint);
     let state = match card.fan_running {
         Some(true) => "On",
         Some(false) => "Off",
         None => "—",
     };
-    paint::text(p, fonts.regular(), 16.0, 380.0, 295.0, state, 0.0, climate_ink());
+    paint::text(p, fonts.regular(), 16.0, 380.0, baseline - 1.0, state, 0.0, climate_ink());
 }
 
 fn room_reading(card: &ClimateCard) -> Option<String> {
@@ -2199,8 +2203,198 @@ fn status_row(p: &mut Canvas, fonts: &Fonts, y: f32, icon_name: &str, doing: &st
     line(p, fonts, y + 36.0, why, GREY);
 }
 
-/// The thermostat's card: as its dial shows it, or Eco and its leaf.
+/// The own thermostat card keeps its chosen measurement dominant while idle.
+#[derive(Debug, PartialEq)]
+struct TemperatureReading {
+    label: &'static str,
+    value: String,
+    unit: String,
+}
+
+fn temperature_digits(value: f64) -> String {
+    let text = rounded_number(value, 1);
+    text.strip_suffix(".0").unwrap_or(&text).to_owned()
+}
+
+fn own_temperature_readings(nest: &Nest) -> (TemperatureReading, TemperatureReading) {
+    let card = &nest.card;
+    let reading = |label, value: Option<f64>| TemperatureReading {
+        label,
+        value: value.filter(|v| v.is_finite()).map(temperature_digits).unwrap_or_else(|| "—".into()),
+        unit: if value.is_some_and(f64::is_finite) { card.unit.clone() } else { String::new() },
+    };
+    let current = reading(tr!("nest.current"), nest.display_current.or(card.current));
+    if card.mode == "off" || nest.eco {
+        let mode = if card.mode == "off" { tr!("state.off") } else { tr!("nest.eco") };
+        return (current, TemperatureReading { label: tr!("choice.mode"), value: mode.into(), unit: String::new() });
+    }
+    let mut target = reading(tr!("nest.set_to"), card.target);
+    if card.mode == "heat_cool" {
+        target = reading(tr!("nest.set_to"), None);
+        if let (Some(low), Some(high)) = (card.target_low, card.target_high) {
+            if low.is_finite() && high.is_finite() {
+                target.value = format!("{}–{}", temperature_digits(low), temperature_digits(high));
+                target.unit = card.unit.clone();
+            }
+        }
+    }
+    if nest.temperature_display == Some(model::TemperatureDisplay::Target) {
+        (target, current)
+    } else {
+        (current, target)
+    }
+}
+
+#[derive(Debug)]
+struct TemperatureFooter {
+    text: String,
+    dot: Option<[u8; 3]>,
+    estimate: bool,
+}
+
+fn own_temperature_footer(nest: &Nest, now: f64) -> Vec<TemperatureFooter> {
+    let mut rows = Vec::new();
+    if let Some(next) = nest.next_change.as_deref() {
+        rows.push(TemperatureFooter {
+            text: tr!("nest.until", until = model::Clock::default().schedule_time(next)),
+            dot: None,
+            estimate: false,
+        });
+    }
+    if let Some(minutes) = nest.active_hot_water_boost() {
+        rows.push(TemperatureFooter {
+            text: tr!("nest.hot_water_boost_for", minutes = minutes),
+            dot: None,
+            estimate: false,
+        });
+    }
+    rows.extend(nest.card.rooms.iter().take(model::ROOMS_MAX).map(|room| TemperatureFooter {
+        text: room.name.clone(),
+        dot: Some(room.rgb()),
+        estimate: false,
+    }));
+    // Existing schedule, boost and room reports take priority on a dense face.
+    if nest.show_time_to_temperature && rows.len() <= 2 {
+        if let Some(time) = nest_eta_span(nest, now) {
+            rows.insert(
+                0,
+                TemperatureFooter { text: tr!("nest.time_to_temp", time = time), dot: None, estimate: true },
+            );
+        }
+    }
+    rows
+}
+
+fn temperature_footer_baseline(index: usize, count: usize) -> f32 {
+    match count {
+        0 | 1 => 423.0,
+        2 => 418.0 + 30.0 * index as f32,
+        3 => 408.0 + 25.0 * index as f32,
+        _ => 378.0 + 80.0 * index as f32 / (count - 1) as f32,
+    }
+}
+
+fn own_temperature_ring(p: &mut Canvas, nest: &Nest) {
+    let card = &nest.card;
+    let tick = |value| paint::tick_at(((value - card.min) / (card.max - card.min).max(0.5)) as f32);
+    let current = nest.display_current.or(card.current).filter(|v| v.is_finite()).map(tick);
+    let targets: Vec<_> = if card.mode == "off" || nest.eco {
+        Vec::new()
+    } else if card.mode == "heat_cool" {
+        [card.target_low, card.target_high].into_iter().flatten().filter(|v| v.is_finite()).map(tick).collect()
+    } else {
+        card.target.filter(|v| v.is_finite()).map(tick).into_iter().collect()
+    };
+    let (_, active) = climate_colours(card);
+    paint::ring_shaped(p, |at| {
+        if targets.contains(&at) {
+            (colour(WHITE), paint::Shape::Long)
+        } else if current == Some(at) {
+            (colour(if active { NOW } else { GREY }), paint::Shape::Wide)
+        } else {
+            (colour(tick_base(card)), paint::Shape::Short)
+        }
+    });
+    room_marks(p, card, targets.first().copied(), current);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn temperature_reading(
+    p: &mut Canvas,
+    fonts: &Fonts,
+    reading: &TemperatureReading,
+    label_y: f32,
+    label_size: f32,
+    baseline: f32,
+    size: f32,
+    ink: [u8; 3],
+) {
+    paint::text(p, fonts.medium(), label_size, HALF, label_y, reading.label, 0.0, ink);
+    let font = fonts.digits();
+    let unit_size = if size > 100.0 { 32.0 } else { 26.0 };
+    let unit_width =
+        if reading.unit.is_empty() { 0.0 } else { paint::measure(font, unit_size, &reading.unit, 0.0) + 8.0 };
+    let measured = paint::measure(font, size, &reading.value, -2.0);
+    let size = if measured + unit_width > 300.0 { size * (300.0 - unit_width) / measured } else { size };
+    let width = paint::measure(font, size, &reading.value, -2.0);
+    let x = HALF - (width + unit_width) / 2.0;
+    paint::text_at(p, font, size, x, baseline, &reading.value, -2.0, ink, 1.0);
+    if !reading.unit.is_empty() {
+        paint::text_at(p, font, unit_size, x + width + 8.0, baseline - 5.0, &reading.unit, 0.0, ink, 1.0);
+    }
+}
+
+fn own_temperature_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
+    let card = &nest.card;
+    let photo = card.visual.photo.0.as_ref();
+    let background = if paint::custom() { card_climate_accent(card) } else { climate_colours(card).0 };
+    let mut p = paint::face(background);
+    if let Some(photo) = photo {
+        paint::picture_over(&mut p, &photo.rgb, photo.alpha.as_deref(), photo.size, 480, HALF, HALF);
+        paint::thermostat_photo_contrast(&mut p);
+    } else {
+        own_temperature_ring(&mut p, nest);
+    }
+    let (primary, secondary) = own_temperature_readings(nest);
+    let footer = own_temperature_footer(nest, now);
+    paint::photo_foreground(photo.is_some(), || {
+        let ink = climate_ink();
+        let title = paint::fit(fonts.medium(), 30.0, &card.name, 0.0, 330.0);
+        paint::text(&mut p, fonts.medium(), 30.0, HALF, 72.0, &title, 0.0, ink);
+        climate_status_at(&mut p, fonts, nest, false, 122.0);
+        temperature_reading(&mut p, fonts, &primary, 174.0, 22.0, 274.0, 110.0, ink);
+        let (label_y, label_size, baseline, size) =
+            if footer.len() > 3 { (295.0, 18.0, 356.0, 64.0) } else { (307.0, 22.0, 386.0, 76.0) };
+        temperature_reading(&mut p, fonts, &secondary, label_y, label_size, baseline, size, ink);
+        for (index, row) in footer.iter().enumerate() {
+            let y = temperature_footer_baseline(index, footer.len());
+            let size = if footer.len() > 3 {
+                16.0
+            } else if row.estimate {
+                21.0
+            } else {
+                18.0
+            };
+            let room = (2.0 * (226.0_f32.powi(2) - (y - 10.0 - HALF).powi(2)).max(0.0).sqrt() - 24.0).min(320.0);
+            let dot = if row.dot.is_some() { 17.0 } else { 0.0 };
+            let text = paint::fit(fonts.regular(), size, &row.text, 0.0, room - dot);
+            let width = paint::measure(fonts.regular(), size, &text, 0.0) + dot;
+            let x = HALF - width / 2.0;
+            if let Some(rgb) = row.dot {
+                paint::circle(&mut p, x + 5.0, y - 6.0, 6.5, paint::alpha(BLACK, 0.85));
+                paint::circle(&mut p, x + 5.0, y - 6.0, 4.5, colour(rgb));
+            }
+            paint::text_at(&mut p, fonts.regular(), size, x + dot, y, &text, 0.0, ink, 1.0);
+        }
+    });
+    p
+}
+
+/// The thermostat's card: its configured readings, or a Home Assistant dial.
 fn nest_card(fonts: &Fonts, nest: &Nest, now: f64) -> Canvas {
+    if nest.temperature_display.is_some() {
+        return own_temperature_card(fonts, nest, now);
+    }
     let card = &nest.card;
     if card.mode == "heat_cool" && !nest.eco {
         if let (Some(low), Some(high)) = (card.target_low, card.target_high) {
@@ -5122,6 +5316,164 @@ mod tests {
             s[k] = v.clone();
         }
         Nest::from_state(s.as_object().unwrap())
+    }
+
+    #[test]
+    fn temperature_display_keeps_the_chosen_reading_dominant_in_both_scales() {
+        use super::super::model::TemperatureDisplay;
+        for (scale, current, target, unit) in [("C", "19.5", "21", "°C"), ("F", "67.1", "70", "°F")] {
+            let mut nest = nest(serde_json::json!({"temperature_scale":scale}));
+            if scale == "F" {
+                assert_eq!(
+                    (nest.card.current, nest.card.target),
+                    (Some(67.0), Some(70.0)),
+                    "control rounding is unchanged"
+                );
+            }
+            for action in ["idle", "heating"] {
+                nest.card.action = action.into();
+                let (primary, secondary) = super::own_temperature_readings(&nest);
+                assert_eq!((primary.label, primary.value.as_str(), primary.unit.as_str()), ("Current", current, unit));
+                assert_eq!((secondary.label, secondary.value.as_str()), ("Set to", target));
+                nest.temperature_display = Some(TemperatureDisplay::Target);
+                assert_eq!(super::own_temperature_readings(&nest), (secondary, primary));
+                nest.temperature_display = Some(TemperatureDisplay::Current);
+            }
+        }
+    }
+
+    #[test]
+    fn temperature_display_off_eco_range_and_missing_values_keep_their_meanings() {
+        use super::super::model::TemperatureDisplay;
+        for (state, mode) in [(serde_json::json!({"mode":"off"}), "Off"), (serde_json::json!({"preset":"eco"}), "Eco")]
+        {
+            let mut nest = nest(state);
+            nest.temperature_display = Some(TemperatureDisplay::Target);
+            let (primary, secondary) = super::own_temperature_readings(&nest);
+            assert_eq!(primary.value, "19.5");
+            assert_eq!((secondary.label, secondary.value.as_str(), secondary.unit.as_str()), ("Mode", mode, ""));
+        }
+        let mut nest = nest(serde_json::json!({"mode":"heat_cool","target_low":18.0,"target_high":24.5}));
+        assert_eq!(super::own_temperature_readings(&nest).1.value, "18–24.5");
+        nest.card.target_low = None;
+        assert_eq!(
+            super::own_temperature_readings(&nest).1.value,
+            "—",
+            "a missing range cannot use a stale single target"
+        );
+        nest.card.current = Some(f64::NAN);
+        nest.display_current = None;
+        let primary = super::own_temperature_readings(&nest).0;
+        assert_eq!((primary.value.as_str(), primary.unit.as_str()), ("—", ""));
+        assert_eq!(super::temperature_digits(-0.01), "0");
+    }
+
+    #[test]
+    fn temperature_display_eta_requires_an_enabled_future_active_report() {
+        let mut nest = nest(serde_json::json!({"action":"heating"}));
+        nest.time_to_target = Some(1201.0);
+        assert_eq!(super::nest_eta_span(&nest, 1.0).as_deref(), Some("20 min"));
+        assert!(super::own_temperature_footer(&nest, 1.0)[0].text.starts_with("Time to temp"));
+        for action in ["idle", "off", "drying"] {
+            nest.card.action = action.into();
+            assert_eq!(super::nest_eta_span(&nest, 1.0), None);
+        }
+        nest.card.action = "cooling".into();
+        nest.show_time_to_temperature = false;
+        assert!(super::own_temperature_footer(&nest, 1.0).is_empty());
+        assert!(super::nest_eta_span(&nest, 1.0).is_some(), "an explicitly configured Glance line keeps its estimate");
+        nest.show_time_to_temperature = true;
+        for at in [None, Some(0.0), Some(1.0), Some(f64::INFINITY)] {
+            nest.time_to_target = at;
+            assert_eq!(super::nest_eta_span(&nest, 1.0), None);
+        }
+    }
+
+    #[test]
+    fn temperature_display_dense_footer_retains_schedule_boost_and_rooms() {
+        let mut nest = nest(serde_json::json!({"action":"heating","has_hot_water_control":true,"hot_water_boost":30}));
+        nest.time_to_target = Some(1201.0);
+        nest.next_change = Some("18:30".into());
+        nest.card.rooms = rooms_card(
+            r##"{"name":"Kitchen","current":17,"colour":"#F49AC8"},{"name":"Bedroom","current":18},{"name":"Study","current":19}"##,
+            21.0, 19.5,
+        ).rooms;
+        let footer = super::own_temperature_footer(&nest, 1.0);
+        assert_eq!(footer.len(), 5);
+        assert!(!footer.iter().any(|row| row.estimate));
+        assert!(footer[0].text.starts_with("Until"));
+        assert!(footer[1].text.contains("30"));
+        assert_eq!(
+            footer.iter().skip(2).map(|row| row.text.as_str()).collect::<Vec<_>>(),
+            ["Kitchen", "Bedroom", "Study"]
+        );
+        for count in 1..=5 {
+            let baselines: Vec<_> = (0..count).map(|i| super::temperature_footer_baseline(i, count)).collect();
+            assert!(baselines.iter().all(|y| (378.0..=458.0).contains(y)));
+            assert!(baselines.windows(2).all(|pair| pair[1] - pair[0] >= 20.0));
+        }
+    }
+
+    #[test]
+    fn temperature_display_preserves_adjustment_and_home_assistant_control_screens() {
+        use super::super::{model::TemperatureDisplay, paint, visual_pack};
+        let fonts = paint::Fonts::built_in();
+        paint::preview_at(480);
+        let mut nest = nest(serde_json::json!({"action":"heating","heat_control_phase":"idle"}));
+        for asked in [false, true] {
+            nest.asked = asked.then(|| super::model::Asked { phase: "idle".into(), rooms: vec![] });
+            visual_pack::with_test_pack(native_background_pack(false), || {
+                let render = |preference| {
+                    let mut shown = nest.clone();
+                    shown.temperature_display = Some(preference);
+                    let screen = if asked {
+                        super::Screen::NestCard { nest: std::borrow::Cow::Owned(shown), now: 0.0 }
+                    } else {
+                        super::Screen::NestSet {
+                            nest: std::borrow::Cow::Owned(shown),
+                            target: 22.0,
+                            pulse: None,
+                            setting: true,
+                            shown: None,
+                        }
+                    };
+                    super::draw(&fonts, &screen, None)
+                };
+                assert_eq!(
+                    render(TemperatureDisplay::Current).pixmap.data(),
+                    render(TemperatureDisplay::Target).pixmap.data()
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn temperature_display_photo_keeps_both_readings_legible_on_bright_art() {
+        use super::super::{
+            model::{Art, Pic},
+            paint, visual_pack,
+        };
+        let fonts = paint::Fonts::built_in();
+        paint::preview_at(480);
+        let mut nest = nest(serde_json::json!({"action":"heating"}));
+        nest.card.visual.photo =
+            Pic(Some(std::sync::Arc::new(Art { size: 480, rgb: vec![255; 480 * 480 * 3], alpha: None })));
+        visual_pack::with_test_pack(native_background_pack(false), || {
+            let drawn = super::draw(
+                &fonts,
+                &super::Screen::NestCard { nest: std::borrow::Cow::Borrowed(&nest), now: 0.0 },
+                None,
+            );
+            for y in [40, 180, 280, 390, 470] {
+                assert!(render_pixel(&drawn, 20, y).iter().all(|v| *v <= 124), "full photo contrast at row {y}");
+            }
+            for (top, bottom) in [(175, 274), (310, 386)] {
+                assert!(
+                    (top..bottom).any(|y| (100..380).any(|x| render_pixel(&drawn, x, y) == [255, 255, 255])),
+                    "both readings use literal photo foreground ink"
+                );
+            }
+        });
     }
 
     #[test]

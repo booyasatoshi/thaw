@@ -91,6 +91,7 @@ jobs:
           cargo test --locked -p unfr0zen-apply --bin unfr0zen-apply boot_logo::tests
           cargo test --locked -p nestlocal --bin nestlocal system::boot_splash
           cargo test --locked -p nestlocal --bin nestlocal system::privacy::boot_artwork
+          cargo test --locked -p nestlocal --bin nestlocal temperature_display
 
       - name: Build ARM firmware and the authenticated candidate
         env:
