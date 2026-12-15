@@ -12,7 +12,7 @@
 #progress[data-wifi=false]{grid-template-columns:repeat(4,1fr)}#progress li[data-state=current]{color:#176b54;font-weight:700}#progress li[data-state=complete]:before{content:"✓";background:#e9f3e9;color:#176b54;border-color:#e9f3e9}
 #preparation-layout{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;margin:18px 0}#preparation-layout[data-preparing=false]{display:block}#prepare-instructions{margin:0;padding-left:24px;color:#496458;font-size:15px}#prepare-instructions li{padding:0 0 12px 5px}#physical-guide{margin:0}#guide-caption{font-weight:600;color:#34574b}@media(max-width:700px){#preparation-layout{grid-template-columns:1fr;gap:8px}}
 #activity{margin:20px 0;padding:18px 20px;background:#f0f6f2;border-radius:10px;font-size:15px;color:#386759}.activity-line{display:flex;align-items:center;gap:12px;min-height:24px}.spinner{display:inline-block;flex:none;width:22px;height:22px;border:3px solid #bfd4c8;border-top-color:#126a76;border-radius:50%;animation:spin 1s linear infinite}progress{display:block;width:100%;height:9px;margin-top:13px;accent-color:#126a76}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
-dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;color:#1b353c}dialog::backdrop{background:#17352e80}dialog h2{margin-top:0}dialog p{color:#596e64}#connection-image{display:block;width:100%;border-radius:10px}#cancel-connect{background:#e8eeea;color:#31554b}
+
 </style>
 </head>
 <body>
@@ -26,11 +26,11 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <div id="preparation-layout" hidden>
     <ol id="prepare-instructions" aria-label="Prepare your Nest">
       <li><strong>Connect the Nest to this computer.</strong> Use a USB data cable and keep it connected throughout setup.</li>
-      <li><strong>Select Start setup.</strong> Leave the Nest on its normal screen until the wizard asks you to hold the display.</li>
-      <li><strong>When prompted, hold the display centre for about 10 seconds.</strong> Release when it goes dark and <strong>do not press again</strong>. A dark screen is expected; wait for the wizard to detect USB setup.</li>
+      <li><strong>Hold the display centre inward for about 10 seconds.</strong> Release when it goes dark and <strong>do not press again</strong>. A dark screen is expected while the Nest waits for USB setup.</li>
+      <li><strong>Then select Start setup.</strong> Choose the USB download device in your browser’s connection window and select Connect.</li>
     </ol>
     <figure id="physical-guide" hidden>
-      <figcaption id="guide-caption">When prompted: keep USB connected, hold the display centre for about 10 seconds, then release when it goes dark. Do not press again. Do not do this yet.</figcaption>
+      <figcaption id="guide-caption">Do this now: keep USB connected, hold the display centre for about 10 seconds, then release when it goes dark. Do not press again. Then select Start setup.</figcaption>
       <img id="hold-guide" src="./guide.png" width="1774" height="887" alt="With USB connected, hold the centre of the Nest display for about 10 seconds, release when it goes dark and do not press again.">
     </figure>
   </div>
@@ -52,7 +52,6 @@ dialog{border:1px solid #dbe5df;border-radius:18px;padding:26px;max-width:480px;
   <div class="action-row"><button type="button" id="primary" disabled>Getting ready…</button><button type="button" id="start-over" hidden>Start over</button><p id="permission-help">Your browser may ask you to allow a connection to the thermostat.</p></div>
   <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="install">Install</li><li data-stage="wifi">Wi-Fi</li><li data-stage="finish">Finish</li></ol>
 </main>
-<dialog id="connection-prompt" aria-labelledby="connection-title"><h2 id="connection-title">Connect your Nest to continue</h2><p id="connection-message"></p><img id="connection-image" src="./guide.png" alt="Keep USB connected, hold the display until the screen goes dark, release and do not press again." hidden><div class="action-row"><button type="button" id="connect-device">Connect Nest</button><button type="button" id="cancel-connect">Cancel setup</button></div></dialog>
 <p class="note">Keep USB connected during transfers and installation. Existing Nest settings are kept. After installation, the wizard will guide you through Wi-Fi on the thermostat and add it to Plumage automatically.</p>
 <details id="advanced"><summary>Advanced diagnostics</summary><p class="note">Device identity, installation progress and verified release details are recorded below. Private connection settings are not included.</p><h2>Connection and installation log</h2><pre id="log"></pre><h2>Installation receipt</h2><pre id="receipt">No installation attempted.</pre></details>
 <script type="module" src="wizard.mjs"></script>
