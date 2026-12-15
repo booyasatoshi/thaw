@@ -556,7 +556,7 @@ fn run(
             {
                 return Err(failure("early boot artwork runtime did not verify; kernel logo was not changed"));
             }
-            boot_environment_changed = migration.apply(access, dry_run)?;
+            boot_environment_changed = migration.apply_verified_setup(access, dry_run, &changes)?;
         }
     }
     if let Some(access) = boot_access {

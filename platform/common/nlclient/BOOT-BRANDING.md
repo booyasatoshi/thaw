@@ -42,6 +42,14 @@ variable and the kernel digest again before and after the change. Unknown
 layouts or concurrent changes stop migration. A failed or unconfirmed batch is
 never retried automatically. Dry runs do not issue an environment write.
 
+An older ice-palette installation can still need the existing, recognized
+recoloring restored to its saved vendor-signed original FIT. Migration accepts
+that exception only as one kernel-path write verified by the setup transaction,
+with its old digest matching preflight and its explicit new digest matching the
+restored file. The original environment comparison remains intact, and that new
+kernel digest is checked again after the environment change. Duplicate,
+unreported or mismatched kernel changes stop before the environment write.
+
 An initramfs uses only validated native device/process mounts and a bounded
 temporary RAM lock directory; the native root remains read-only during those
 queries. Mounts owned by this operation are released on success and failure;

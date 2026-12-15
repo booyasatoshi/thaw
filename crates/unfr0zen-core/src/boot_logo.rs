@@ -175,11 +175,40 @@ impl Migration {
     /// read catches concurrent changes before writing; no automatic retry is
     /// safe after an unconfirmed native batch operation.
     pub fn apply(&self, access: &mut impl Access, dry_run: bool) -> Result<bool> {
+        self.apply_verified_setup(access, dry_run, &[])
+    }
+
+    /// Setup can restore a recognized legacy recoloring to its saved stock
+    /// kernel. Accept that exact old/new digest pair only from the successful
+    /// setup's flash-readback receipt, without rebasing on an arbitrary current
+    /// kernel. The boot overlay itself cannot write the kernel path.
+    pub fn apply_verified_setup(
+        &self,
+        access: &mut impl Access,
+        dry_run: bool,
+        changes: &[crate::setup::Change],
+    ) -> Result<bool> {
         if dry_run {
             return Ok(false);
         }
+        let mut kernels = changes.iter().filter(|change| change.name == "boot/kernel_fdt.itb");
+        let expected_kernel = if let Some(restore) = kernels.next() {
+            if kernels.next().is_some()
+                || restore.action != "write"
+                || restore.old.as_deref() != Some(self.kernel_sha256.as_str())
+            {
+                return device("kernel restoration receipt does not match boot-logo preparation");
+            }
+            restore
+                .new
+                .as_deref()
+                .filter(|sha| sha.len() == 64 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .ok_or_else(|| crate::Error::Device("kernel restoration receipt has no valid new digest".into()))?
+        } else {
+            &self.kernel_sha256
+        };
         let current = access.snapshot()?;
-        if current.values != self.plan.before || current.kernel_sha256 != self.kernel_sha256 {
+        if current.values != self.plan.before || current.kernel_sha256 != expected_kernel {
             return device("boot environment or kernel changed after preparation; kernel logo was not changed");
         }
         if !self.plan.changes() {
@@ -189,7 +218,7 @@ impl Migration {
             return device("kernel logo environment write was not confirmed; inspect the environment before retrying");
         }
         let current = access.snapshot()?;
-        if current.values != self.plan.after || current.kernel_sha256 != self.kernel_sha256 {
+        if current.values != self.plan.after || current.kernel_sha256 != expected_kernel {
             return device(
                 "kernel logo environment readback or unchanged-kernel verification failed; do not retry automatically",
             );
@@ -355,6 +384,98 @@ mod tests {
             assert!(migration.apply(&mut access, false).is_err());
             assert_eq!(access.writes, 1);
         }
+    }
+
+    fn kernel_restore() -> crate::setup::Change {
+        crate::setup::Change {
+            name: "boot/kernel_fdt.itb".into(),
+            action: "write",
+            old: Some("a".repeat(64)),
+            new: Some("c".repeat(64)),
+        }
+    }
+
+    #[test]
+    fn verified_legacy_kernel_restore_allows_only_its_reported_new_digest() {
+        let mut access = fake();
+        let migration = Migration::prepare(&mut access).unwrap();
+        access.current.kernel_sha256 = "c".repeat(64);
+        // The ordinary API retains its strict unchanged-kernel contract.
+        assert!(migration.apply(&mut access, false).is_err());
+        assert_eq!(access.writes, 0);
+        assert!(!migration.apply_verified_setup(&mut access, true, &[kernel_restore()]).unwrap());
+        assert_eq!(access.writes, 0);
+        assert!(migration.apply_verified_setup(&mut access, false, &[kernel_restore()]).unwrap());
+        assert_eq!(access.writes, 1);
+        assert_eq!(access.current.kernel_sha256, "c".repeat(64));
+        assert_eq!(access.current.values, migration.plan.after);
+    }
+
+    #[test]
+    fn unreported_or_mismatched_kernel_restorations_never_write_the_environment() {
+        let receipt = kernel_restore();
+        let mut wrong_path = receipt.clone();
+        wrong_path.name = "boot/kernel_fdt.itb.original".into();
+        let mut wrong_action = receipt.clone();
+        wrong_action.action = "create";
+        let mut wrong_old = receipt.clone();
+        wrong_old.old = Some("b".repeat(64));
+        let mut missing_old = receipt.clone();
+        missing_old.old = None;
+        let mut wrong_new = receipt.clone();
+        wrong_new.new = Some("b".repeat(64));
+        let mut missing_new = receipt.clone();
+        missing_new.new = None;
+        let mut malformed_new = receipt.clone();
+        malformed_new.new = Some("not-a-digest".into());
+        let mut non_hex_new = receipt.clone();
+        non_hex_new.new = Some("g".repeat(64));
+        for changes in [
+            vec![],
+            vec![wrong_path],
+            vec![wrong_action],
+            vec![wrong_old],
+            vec![missing_old],
+            vec![wrong_new],
+            vec![missing_new],
+            vec![malformed_new],
+            vec![non_hex_new],
+            vec![receipt.clone(), receipt],
+        ] {
+            let mut access = fake();
+            let migration = Migration::prepare(&mut access).unwrap();
+            access.current.kernel_sha256 = "c".repeat(64);
+            assert!(migration.apply_verified_setup(&mut access, false, &changes).is_err());
+            assert_eq!(access.writes, 0);
+        }
+    }
+
+    #[test]
+    fn verified_kernel_restore_preserves_environment_and_kernel_concurrency_guards() {
+        let mut access = fake();
+        let migration = Migration::prepare(&mut access).unwrap();
+        access.current.kernel_sha256 = "c".repeat(64);
+        access.current.values.insert("unrelated".into(), "changed".into());
+        assert!(migration.apply_verified_setup(&mut access, false, &[kernel_restore()]).is_err());
+        assert_eq!(access.writes, 0);
+
+        let mut access = fake();
+        let migration = Migration::prepare(&mut access).unwrap();
+        access.current.kernel_sha256 = "c".repeat(64);
+        access.corrupt_after = true;
+        assert!(migration.apply_verified_setup(&mut access, false, &[kernel_restore()]).is_err());
+        assert_eq!(access.writes, 1);
+    }
+
+    #[test]
+    fn unrelated_verified_setup_writes_do_not_relax_the_kernel_requirement() {
+        let mut unrelated = kernel_restore();
+        unrelated.name = "nestlabs/sbin/nlclient".into();
+        let mut access = fake();
+        let migration = Migration::prepare(&mut access).unwrap();
+        assert!(migration.apply_verified_setup(&mut access, false, &[unrelated]).unwrap());
+        assert_eq!(access.current.kernel_sha256, "a".repeat(64));
+        assert_eq!(access.writes, 1);
     }
 
     #[test]
