@@ -34,7 +34,6 @@ mod frame {
             || visual != 2
             || !(1920..=8192).contains(&stride)
             || memory == 0
-            || memory > 16 * 1024 * 1024
         {
             return Err("unsupported framebuffer mode".into());
         }
@@ -44,10 +43,14 @@ mod frame {
             .checked_add((SIDE - 1).checked_mul(stride).ok_or("framebuffer size overflow")?)
             .and_then(|end| end.checked_add(SIDE * 4))
             .ok_or("framebuffer size overflow")?;
-        if end > memory as usize {
+        // The native driver reserves 32 MiB even for its two much smaller
+        // pages. Map only their reported extent, never the whole reservation.
+        let virtual_bytes = stride.checked_mul(var[3] as usize).ok_or("framebuffer size overflow")?;
+        let mapped = (memory as usize).min(virtual_bytes);
+        if mapped > 16 * 1024 * 1024 || end > mapped {
             return Err("visible framebuffer exceeds mapped memory".into());
         }
-        Ok(Layout { start, stride, memory: memory as usize })
+        Ok(Layout { start, stride, memory: mapped })
     }
 
     /// Expand the approved indexed PNG and composite its alpha over black.
@@ -147,6 +150,17 @@ mod frame {
             assert!(layout(&mode(), 1919, 1920 * 1280, 0, 2).is_err());
             assert!(layout(&mode(), 1920, 1920 * 1280, 1, 2).is_err());
             assert!(layout(&mode(), 1920, 1920 * 1280, 0, 3).is_err());
+        }
+
+        #[test]
+        fn native_32_mib_reservation_maps_only_the_two_reported_pages() {
+            let display = layout(&mode(), 1920, 32 * 1024 * 1024, 0, 2).unwrap();
+            assert_eq!(display.memory, 1920 * 1280);
+            assert_eq!(display.start, 1920 * 640);
+            assert!(display.memory < 32 * 1024 * 1024);
+            let mut memory = vec![91; display.memory];
+            paint(&mut memory, &display, &image().unwrap()).unwrap();
+            assert!(memory[..display.start].iter().all(|&byte| byte == 91));
         }
 
         #[test]
