@@ -15,7 +15,7 @@ SPLASH = "boot-splash.png"
 ANIMATION = "boot-animation.png"
 RECOVERY = "recovery-logo.png"
 PREVIEW = "boot-screen-preview.png"
-SCREEN_SIDE, SCREEN_LOGO_SIDE = 480, 88
+SCREEN_SIDE, SCREEN_LOGO_SIDE = 480, 188
 COLUMNS, ROWS, FRAME_SIDE = 7, 24, 94
 TARGETS = (
     ("nestlabs/share/images/G_splash_88px.png", SPLASH),
@@ -41,7 +41,7 @@ def save_png(image: Image.Image, path: Path) -> None:
 
 def validate(directory: Path) -> dict[str, dict]:
     expected = {
-        SPLASH: (88, 88),
+        SPLASH: (SCREEN_LOGO_SIDE, SCREEN_LOGO_SIDE),
         ANIMATION: (COLUMNS * FRAME_SIDE, ROWS * FRAME_SIDE),
         RECOVERY: (SCREEN_SIDE, SCREEN_SIDE),
         PREVIEW: (SCREEN_SIDE, SCREEN_SIDE),
@@ -77,7 +77,7 @@ def prepare(source_path: Path, directory: Path) -> dict:
         source.load()
         source = ImageOps.exif_transpose(source).convert("RGBA")
     directory.mkdir(parents=True, exist_ok=True)
-    splash = indexed(fitted(source, 88))
+    splash = indexed(fitted(source, SCREEN_LOGO_SIDE))
     frame = indexed(fitted(source, FRAME_SIDE))
     atlas = Image.new("P", (COLUMNS * FRAME_SIDE, ROWS * FRAME_SIDE))
     atlas.putpalette(frame.getpalette())

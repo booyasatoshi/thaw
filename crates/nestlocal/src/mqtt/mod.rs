@@ -348,6 +348,8 @@ impl Bridge {
                 *self.mqtt.state_published.lock().unwrap() = None;
                 *self.mqtt.hardware_published.lock().unwrap() = None;
                 self.publish_state();
+                self.publish_update();
+                self.publish_privacy();
             }
         } else if topic == format!("{}/set/update", self.mqtt.base) {
             let text = String::from_utf8_lossy(payload);

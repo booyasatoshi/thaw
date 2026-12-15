@@ -13,6 +13,7 @@
 #preparation-layout{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;margin:18px 0}#preparation-layout[data-preparing=false]{display:block}#prepare-instructions{margin:0;padding-left:24px;color:#496458;font-size:15px}#prepare-instructions li{padding:0 0 12px 5px}#physical-guide{margin:0}#guide-caption{font-weight:600;color:#34574b}@media(max-width:700px){#preparation-layout{grid-template-columns:1fr;gap:8px}}
 #activity{margin:20px 0;padding:18px 20px;background:#f0f6f2;border-radius:10px;font-size:15px;color:#386759}.activity-line{display:flex;align-items:center;gap:12px;min-height:24px}.spinner{display:inline-block;flex:none;width:22px;height:22px;border:3px solid #bfd4c8;border-top-color:#126a76;border-radius:50%;animation:spin 1s linear infinite}progress{display:block;width:100%;height:9px;margin-top:13px;accent-color:#126a76}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
 
+#wifi-form{margin:20px 0;color:#496458;font-size:15px}#wifi-form fieldset{border:1px solid #dbe5df;border-radius:10px;padding:15px 18px;margin:12px 0}#wifi-form legend{font-weight:650;padding:0 5px}#wifi-form label{display:block;margin:10px 0 5px}#wifi-form input[type=text],#wifi-form input[type=password],#wifi-form select{box-sizing:border-box;width:100%;padding:11px;border:1px solid #b9ccc2;border-radius:7px;font:inherit}#wifi-form input[type=radio],#wifi-form input[type=checkbox]{margin-right:8px}#wifi-error{color:#a83a25}
 </style>
 </head>
 <body>
@@ -40,6 +41,21 @@
     <li>Press and release once to start it. Wait for the normal Nest screen.</li>
     <li>Reconnect the USB cable to this computer. This page will detect the thermostat.</li>
   </ol>
+  <form id="wifi-form" autocomplete="off" hidden>
+    <fieldset class="wifi-choice"><legend>Wi-Fi settings</legend>
+      <label><input type="radio" id="wifi-configure" name="wifi-choice" value="configure" checked> Connect to a Wi-Fi network</label>
+      <label><input type="radio" id="wifi-keep" name="wifi-choice" value="keep"> Keep saved Wi-Fi settings</label>
+    </fieldset>
+    <p id="wifi-saved" class="note"></p>
+    <fieldset id="wifi-fields"><legend>Your Wi-Fi network</legend>
+      <label for="wifi-ssid">Network name (SSID)</label><input id="wifi-ssid" name="ssid" type="text" autocomplete="off" maxlength="32" spellcheck="false">
+      <label for="wifi-security">Security</label><select id="wifi-security" name="security"><option value="psk">WPA / WPA2 password</option><option value="none">Open network (no password)</option></select>
+      <label for="wifi-password">Wi-Fi password</label><input id="wifi-password" name="password" type="password" autocomplete="new-password">
+      <label class="wifi-hidden"><input id="wifi-hidden" name="hidden" type="checkbox"> Hidden network</label>
+    </fieldset>
+    <p id="wifi-error" role="alert" hidden></p>
+    <p class="note">Wi-Fi details go directly from this browser to your Nest over USB. They are not sent to Home Assistant or included in installation logs. Select Install Thaw below to continue.</p>
+  </form>
   <section id="wifi-guide" aria-label="Connect your Nest to Wi-Fi" hidden>
     <ol>
       <li><strong>If your Nest is not connected to Wi-Fi,</strong> use its setup prompt if it appears.</li>
@@ -49,10 +65,10 @@
     <p class="note">Keep this wizard open. Your saved Wi-Fi settings are retained; if the Nest is already connected, you do not need to change them. Plumage will detect the connection and finish automatically.</p>
   </section>
   <div id="activity" hidden><div class="activity-line"><span class="spinner" aria-hidden="true"></span><span id="activity-text" role="status" aria-atomic="true"></span></div><progress id="transfer-progress" aria-label="Current transfer progress"></progress></div>
-  <div class="action-row"><button type="button" id="primary" disabled>Getting ready…</button><button type="button" id="start-over" hidden>Start over</button><p id="permission-help">Your browser may ask you to allow a connection to the thermostat.</p></div>
-  <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="install">Install</li><li data-stage="wifi">Wi-Fi</li><li data-stage="finish">Finish</li></ol>
+  <div class="action-row"><button type="submit" form="wifi-form" id="primary" disabled>Getting ready…</button><button type="button" id="start-over" hidden>Start over</button><p id="permission-help">Your browser may ask you to allow a connection to the thermostat.</p></div>
+  <ol id="progress" aria-label="Installation progress"><li data-stage="prepare">Prepare</li><li data-stage="connect">Connect</li><li data-stage="wifi">Wi-Fi</li><li data-stage="install">Install</li><li data-stage="finish">Finish</li></ol>
 </main>
-<p class="note">Keep USB connected during transfers and installation. Existing Nest settings are kept. After installation, the wizard will guide you through Wi-Fi on the thermostat and add it to Plumage automatically.</p>
+<p class="note">Keep USB connected during transfers and installation. Existing Nest settings are kept. Choose Wi-Fi in this wizard before installation. Plumage will add your Nest automatically after it starts and reports back.</p>
 <details id="advanced"><summary>Advanced diagnostics</summary><p class="note">Device identity, installation progress and verified release details are recorded below. Private connection settings are not included.</p><h2>Connection and installation log</h2><pre id="log"></pre><h2>Installation receipt</h2><pre id="receipt">No installation attempted.</pre></details>
 <script type="module" src="wizard.mjs"></script>
 </body>

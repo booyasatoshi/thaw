@@ -18,6 +18,7 @@ spec.loader.exec_module(prepare)
 WEB_FILES = (
     "index.html",
     "wizard.mjs",
+    "wifi.mjs",
     "host.mjs",
     "portable-identity.mjs",
     "sdp.mjs",
@@ -79,7 +80,7 @@ def package(output, bundle_path, recovery_dir, cache, web_version):
             entry.external_attr = 0o100644 << 16
             package_file.writestr(entry, data)
     archive_bytes = archive.read_bytes()
-    capabilities = {"wifiProvisioning": "native-guided"}
+    capabilities = {"wifiProvisioning": "usb-connman", "wifiProvisioningMethod": "usb-connman"}
     manifest = {
         "format": 1,
         "device": "diamond3",
@@ -124,7 +125,7 @@ def main():
     parser.add_argument("--recovery-dir", required=True, type=Path)
     parser.add_argument("--cache", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--web-version", default="1.4.3")
+    parser.add_argument("--web-version", default="1.5.0")
     args = parser.parse_args()
     prepare.require(
         __import__("re").fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.web_version), "Invalid web release version"

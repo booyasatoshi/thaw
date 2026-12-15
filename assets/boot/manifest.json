@@ -1,9 +1,9 @@
 {
   "source": "thaw-master.png",
-  "source_sha256": "b026dfbd29daea3bc7ffcc2d26acfbd80069d9c251de347849794be9daf53d36",
+  "source_sha256": "c44e60a2f295b297d03f61914aaa31f01b205f24513a9cf2869429e2a1bf7735",
   "screen": {
     "side": 480,
-    "logo_side": 88,
+    "logo_side": 188,
     "placement": "centered"
   },
   "animation": {
@@ -13,28 +13,28 @@
   },
   "images": {
     "boot-splash.png": {
-      "width": 88,
-      "height": 88,
+      "width": 188,
+      "height": 188,
       "mode": "P",
-      "sha256": "8767dc7c9d9b70474ed2bfd1178249e21f4fc9439510c285b9ff7823aaf2c6f2"
+      "sha256": "cc0bd414065495af3eb4dfd09d81c2c3aa6ce04f51d63de467ad56c91480c049"
     },
     "boot-animation.png": {
       "width": 658,
       "height": 2256,
       "mode": "P",
-      "sha256": "1c97e8e4611ad9a50b2d1faaffb12a076c18a46fa0eeb8dc39ba0ad6f8b8cc3b"
+      "sha256": "b5c96305ce03d234979a0f66f435b31f9aef811359ecfb73930c7905cce87beb"
     },
     "recovery-logo.png": {
       "width": 480,
       "height": 480,
       "mode": "RGB",
-      "sha256": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14"
+      "sha256": "ac27a6ecd6a3630a3e60d3487e24070afb34375907145c2c6a5e1d2300060b40"
     },
     "boot-screen-preview.png": {
       "width": 480,
       "height": 480,
       "mode": "RGB",
-      "sha256": "718655757459264140bfeda18241b2619001e2590f89361cc27a6c396d136e14"
+      "sha256": "ac27a6ecd6a3630a3e60d3487e24070afb34375907145c2c6a5e1d2300060b40"
     }
   }
 }

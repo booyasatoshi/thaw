@@ -3,6 +3,7 @@ import { connectRecovery, connectInitramfs, RECOVERY_USB, INITRAMFS_USB } from "
 import { RELEASE, releaseTarget, sha256, verifyRelease, requireCheck } from "./verify.mjs";
 import { hostedDependencies } from "./host.mjs";
 import { prepareFirmwareInitramfs } from "./initramfs.mjs";
+import { inspectWifi, configureWifi, validateWifi } from "./wifi.mjs";
 
 const IDS = Object.freeze({
   download: { vendorId: 0x15a2, productId: 0x0071 },
@@ -73,6 +74,10 @@ export class WizardController {
     this.targetSelected = false;
     this.targetConfirmationPending = null;
     this.pendingRecovery = null;
+    this.pendingWifiSetup = null;
+    this.wifiChoice = "configure";
+    this.wifiInfo = null;
+    this.wifiError = "";
     this.installSession = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
@@ -122,6 +127,11 @@ export class WizardController {
   emit() {
     this.deps.render?.(this.view());
   }
+  usbWifi() {
+    const capabilities = this.manifest?.capabilities || {};
+    const method = capabilities.wifiProvisioningMethod || capabilities.wifiProvisioning;
+    return this.deps.portable === true && method === "usb-connman";
+  }
   view() {
     const mode = this.mode();
     const reportedToHomeAssistant = ["freshBoot", "freshVersion", "freshState"].some(
@@ -160,8 +170,17 @@ export class WizardController {
       enrollmentPending: this.enrollmentPending,
       reportedToHomeAssistant,
       showWifiStep: this.deps.portable === true,
+      wifiBeforeInstall: this.usbWifi(),
+      showWifiForm: Boolean(this.pendingWifiSetup) && !this.stopped,
+      wifiChoice: this.wifiChoice,
+      wifiSavedSsid: this.wifiInfo?.savedSsid || null,
+      wifiError: this.wifiError,
       showWifiGuide:
-        this.enrollmentPending && this.enrollmentVerification !== null && !reportedToHomeAssistant && !this.stopped,
+        !this.usbWifi() &&
+        this.enrollmentPending &&
+        this.enrollmentVerification !== null &&
+        !reportedToHomeAssistant &&
+        !this.stopped,
       transferProgress: this.transferProgress,
       elapsedSeconds: this.operationStartedAt
         ? Math.max(0, Math.floor((Date.now() - this.operationStartedAt) / 1000))
@@ -171,17 +190,19 @@ export class WizardController {
       version: this.manifest?.version,
       primaryText: this.targetConfirmationPending
         ? "Use this Nest"
-        : this.pendingPermission && (this.authorized || this.newRunReset)
-          ? permissionLabel(this.pendingPermission)
-          : this.complete
-            ? "Installed"
-            : this.authorized && mode === "application" && !this.steps.loadStarted
-              ? "Waiting for thermostat"
-              : this.authorized
-                ? "Installing…"
-                : this.deps.portable
-                  ? "Start setup"
-                  : "Install Thaw",
+        : this.pendingWifiSetup
+          ? "Install Thaw"
+          : this.pendingPermission && (this.authorized || this.newRunReset)
+            ? permissionLabel(this.pendingPermission)
+            : this.complete
+              ? "Installed"
+              : this.authorized && mode === "application" && !this.steps.loadStarted
+                ? "Waiting for thermostat"
+                : this.authorized
+                  ? "Installing…"
+                  : this.deps.portable
+                    ? "Start setup"
+                    : "Install Thaw",
       primaryDisabled:
         this.busy ||
         this.stopped ||
@@ -189,7 +210,7 @@ export class WizardController {
         !this.prepared ||
         (awaitingApplication && !resetPermission) ||
         (this.newRunReset && !resetPermission) ||
-        (this.authorized && !this.pendingPermission && !this.targetConfirmationPending),
+        (this.authorized && !this.pendingPermission && !this.targetConfirmationPending && !this.pendingWifiSetup),
       canStartOver: this.stopped && !this.busy && this.receipt.deviceWritesStarted === false,
       showPreparation,
       retryPreparation: showPreparation && this.portableRetry,
@@ -208,13 +229,17 @@ export class WizardController {
         !this.stopped,
       progress: this.complete
         ? "finish"
-        : this.enrollmentPending
+        : this.pendingWifiSetup
           ? "wifi"
-          : this.steps.applyStarted
-            ? "install"
-            : this.authorized || this.newRunReset
-              ? "connect"
-              : "prepare",
+          : this.enrollmentPending
+            ? this.usbWifi()
+              ? "finish"
+              : "wifi"
+            : this.steps.applyStarted
+              ? "install"
+              : this.authorized || this.newRunReset
+                ? "connect"
+                : "prepare",
       stopped: this.stopped,
       complete: this.complete,
       receipt: this.receipt,
@@ -277,6 +302,20 @@ export class WizardController {
           this.emit();
           return;
         }
+        if (
+          enrollment.verification?.installedFiles === true &&
+          /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(previous.bootId || "")
+        ) {
+          this.receipt = previous;
+          this.prepared = true;
+          this.authorized = true;
+          this.enrollmentPending = true;
+          this.steps.applyStarted = true;
+          this.steps.applyComplete = true;
+          await this.checkEnrollment(enrollment);
+          this.emit();
+          return;
+        }
       } else if (
         verifiedFiles &&
         previous.applicationReturn?.current?.serial === this.receipt.expectedSerial &&
@@ -324,9 +363,10 @@ export class WizardController {
   }
   // Called directly by the one primary button. Do not add an await before a
   // browser request: Chromium requires the original user activation.
-  primary() {
+  primary(wifiSelection = null) {
     if (this.busy || this.stopped || this.complete || !this.prepared) return Promise.resolve();
     if (this.targetConfirmationPending) return this.confirmTarget();
+    if (this.pendingWifiSetup) return this.submitWifi(wifiSelection || { mode: this.wifiChoice });
     if (this.newRunReset) return this.pendingPermission ? this.requestPendingPermission() : Promise.resolve();
     const starting = !this.authorized;
     if (starting && this.manifest.requiresApplicationStart === true) {
@@ -601,6 +641,11 @@ export class WizardController {
   async stop(error, stage) {
     this.stopped = true;
     this.pendingPermission = null;
+    if (this.pendingWifiSetup) {
+      const setup = this.pendingWifiSetup;
+      this.pendingWifiSetup = null;
+      await setup.close().catch(() => {});
+    }
     this.showFailure(error);
     this.receipt.error = { at: this.now(), stage: error.stage || stage, reason: error.message || String(error) };
     if (error.code !== undefined) this.receipt.error.code = error.code;
@@ -736,12 +781,16 @@ export class WizardController {
     }
     this.polling = true;
     try {
+      if (this.enrollmentPending) {
+        if (!this.busy) await this.checkEnrollment();
+        return;
+      }
       this.evidence = await this.deps.getGuard();
       if (!this.authorized && !this.newRunReset && this.mode() === "application") this.applicationStartVerified = true;
       this.emit();
       if (!this.busy && this.prepared) {
         if (this.newRunReset) await this.advanceNewRunReset();
-        else if (this.enrollmentPending) await this.checkEnrollment();
+        else if (this.pendingWifiSetup) this.emit();
         else if (this.authorized) {
           if (this.deps.portable && this.mode() === "waiting") await this.portablePermission();
           else await this.advance();
@@ -768,9 +817,10 @@ export class WizardController {
       // A read-only polling failure never triggers USB writes or retries.
       this.evidence = null;
       if (!this.busy) {
-        this.instruction = "Waiting for the connection";
-        this.detail =
-          "Keep the thermostat and USB cable connected. We’ll continue when the installer connection returns.";
+        this.instruction = this.enrollmentPending ? "Waiting for Home Assistant" : "Waiting for the connection";
+        this.detail = this.enrollmentPending
+          ? "The installed release was verified. Keep this page open; we’ll finish when Home Assistant reconnects. Installation will not be repeated."
+          : "Keep the thermostat and USB cable connected. We’ll continue when the installer connection returns.";
       }
       this.log(`Connection check unavailable: ${error.message}`);
     } finally {
@@ -789,8 +839,8 @@ export class WizardController {
     } else if (this.steps.bootComplete && !this.steps.applyStarted)
       await this.handle("setup-serial", "serial", IDS.setup, "setup");
   }
-  async checkEnrollment() {
-    const status = await this.deps.enrollment();
+  async checkEnrollment(knownStatus = null) {
+    const status = knownStatus || (await this.deps.enrollment());
     this.enrollmentVerification = status.verification || {};
     if (status.status === "error") {
       await this.stop(new Error(status.error || "Plumage could not finish adding this Nest."), "Connect to Plumage");
@@ -809,11 +859,13 @@ export class WizardController {
       const reported = ["freshBoot", "freshVersion", "freshState"].some(
         (field) => this.enrollmentVerification[field] === true,
       );
-      this.phase = "Step 4 · Wi-Fi";
+      this.phase = this.usbWifi() ? "Step 5 · Finish" : "Step 4 · Wi-Fi";
       this.instruction = reported ? "Finishing your Plumage connection" : "Connect your Nest to Plumage";
       this.detail = reported
         ? "Your Nest has reported back to Home Assistant. We’re finishing verification before adding it to Plumage. Keep this page open; installation will not be repeated."
-        : "Thaw is installed and its files were verified. If your Nest needs Wi-Fi, follow the steps below on the thermostat. If it is already connected, leave it connected. We’re waiting for its fresh Home Assistant reports and will add it to Plumage automatically.";
+        : this.usbWifi()
+          ? "Thaw is installed and its files were verified. Your Nest is starting with the selected Wi-Fi settings. We’re waiting for its fresh Home Assistant reports and will add it to Plumage automatically."
+          : "Thaw is installed and its files were verified. If your Nest needs Wi-Fi, follow the steps below on the thermostat. If it is already connected, leave it connected. We’re waiting for its fresh Home Assistant reports and will add it to Plumage automatically.";
       this.emit();
     }
   }
@@ -965,47 +1017,119 @@ export class WizardController {
       }
       const port = await this.handle("setup-serial", "serial", IDS.setup, "setup");
       if (!port) return;
-      await this.operation("Install Thaw", async () => {
-        this.phase = "Installing Thaw";
-        this.instruction = "Installing Thaw";
-        this.detail = "Keep the USB cable connected while we install and check Thaw.";
-        this.emit();
+      await this.operation(this.usbWifi() ? "Prepare Wi-Fi setup" : "Install Thaw", async () => {
         await this.checkedGuard("setup");
         const setup = await this.deps.connectSetup(port, {
           log: (message) => this.log(message),
           progress: (event) => this.progress(event),
         });
+        let retained = false;
         try {
-          await this.install(setup.shell);
-          if (this.deps.portable) {
-            await this.deps.installed({
-              serial: this.receipt.expectedSerial,
-              version: this.release.version,
-              daemonSha256: this.daemonSha256,
-              bootId: this.receipt.bootId,
-            });
-          }
-          this.steps.handoverStarted = true;
-          await this.checkedGuard("setup");
-          this.phase = "Starting thermostat";
-          this.instruction = "Starting your thermostat";
-          this.detail =
-            "Installation was checked. Keep the USB cable connected while your thermostat starts; this can take a few minutes.";
-          this.emit();
-          await setup.shell.handOver();
-          this.steps.handoverComplete = true;
-          if (this.deps.portable) {
-            this.enrollmentPending = true;
-            this.instruction = "Connecting your Nest to Plumage";
+          if (this.usbWifi()) {
+            await this.verifySetupIdentity(setup.shell);
+            const metadata = await (this.deps.inspectWifi || inspectWifi)(setup.shell);
+            this.wifiInfo = {
+              supported: metadata.supported === true,
+              savedSsid: typeof metadata.savedSsid === "string" ? metadata.savedSsid : null,
+              reason:
+                metadata.supported === true
+                  ? null
+                  : "Wi-Fi configuration is unavailable for this Nest. You can keep its saved network settings.",
+            };
+            this.pendingWifiSetup = setup;
+            retained = true;
+            this.phase = "Step 3 · Wi-Fi";
+            this.instruction = "Choose your Nest’s Wi-Fi";
             this.detail =
-              "Thaw’s installed files were verified. Waiting for this Nest to report back to Home Assistant before adding it to Plumage.";
-          }
+              "Enter the Wi-Fi network for this Nest, or keep its saved settings. The password is sent directly over USB to the thermostat. Keep USB connected.";
+            this.emit();
+          } else await this.installAndStart(setup);
         } finally {
-          await setup.close().catch(() => {});
+          if (!retained) await setup.close().catch(() => {});
         }
       });
     }
   }
+  setWifiChoice(mode) {
+    if (!this.pendingWifiSetup || this.busy || this.stopped || !["keep", "configure"].includes(mode)) return;
+    this.wifiChoice = mode;
+    this.wifiError = "";
+    this.emit();
+  }
+  async submitWifi(selection) {
+    if (!this.pendingWifiSetup || this.busy || this.stopped) return;
+    const setup = this.pendingWifiSetup;
+    if (!["keep", "configure"].includes(selection.mode)) return;
+    if (selection.mode === "configure") {
+      try {
+        (this.deps.validateWifi || validateWifi)(selection);
+      } catch {
+        this.wifiError =
+          "Enter a Wi-Fi network name and a valid password. The password must contain 8–63 characters for WPA/WPA2.";
+        this.emit();
+        return;
+      }
+      if (!this.wifiInfo?.supported) {
+        this.wifiError = this.wifiInfo?.reason || "Wi-Fi configuration is unavailable for this Nest.";
+        this.emit();
+        return;
+      }
+    }
+    this.wifiError = "";
+    await this.operation("Configure Wi-Fi and install Thaw", async () => {
+      try {
+        await this.checkedGuard("setup");
+        await this.verifySetupIdentity(setup.shell);
+        if (selection.mode === "configure") {
+          this.phase = "Saving Wi-Fi settings";
+          this.instruction = "Saving Wi-Fi on your Nest";
+          this.detail =
+            "Keep USB connected while the network settings are sent and verified. Connection will be checked after the Nest starts.";
+          this.receipt.deviceWritesStarted = true;
+          this.receipt.installationStatus = "saving Wi-Fi settings";
+          await this.save();
+          const result = await (this.deps.configureWifi || configureWifi)(setup.shell, selection);
+          requireCheck(result.written === true && result.readbackVerified === true, "Wi-Fi settings did not verify.");
+        }
+        this.pendingWifiSetup = null;
+        await this.installAndStart(setup);
+      } finally {
+        this.pendingWifiSetup = null;
+        await setup.close().catch(() => {});
+      }
+    });
+  }
+  async installAndStart(setup) {
+    this.phase = "Installing Thaw";
+    this.instruction = "Installing Thaw";
+    this.detail = "Keep the USB cable connected while we install and check Thaw.";
+    this.emit();
+    await this.install(setup.shell);
+    if (this.deps.portable) {
+      await this.deps.installed({
+        serial: this.receipt.expectedSerial,
+        version: this.release.version,
+        daemonSha256: this.daemonSha256,
+        bootId: this.receipt.bootId,
+      });
+    }
+    this.steps.handoverStarted = true;
+    await this.checkedGuard("setup");
+    this.phase = "Starting thermostat";
+    this.instruction = "Starting your thermostat";
+    this.detail =
+      "Installation was checked. Keep the USB cable connected while your thermostat starts; this can take a few minutes.";
+    this.emit();
+    await setup.shell.handOver();
+    this.steps.handoverComplete = true;
+    if (this.deps.portable) {
+      this.enrollmentPending = true;
+      this.instruction = "Connecting your Nest to Plumage";
+      this.detail =
+        "Thaw’s installed files were verified. Waiting for this Nest to report back to Home Assistant before adding it to Plumage.";
+    }
+  }
+
   async confirmTarget() {
     if (!this.targetConfirmationPending || !this.pendingRecovery || this.busy || this.stopped) return;
     const serial = this.targetConfirmationPending;
@@ -1040,29 +1164,32 @@ export class WizardController {
       }
     });
   }
+  async verifySetupIdentity(shell) {
+    const cmdline = await shell.run("cat /proc/cmdline");
+    const field = (key) =>
+      cmdline
+        .trim()
+        .split(/\s+/)
+        .find((value) => value.startsWith(`${key}=`))
+        ?.slice(key.length + 1);
+    requireCheck(
+      field("unfr0zen.expected_serial") === this.receipt.expectedSerial &&
+        field("unfr0zen.install_session") === this.installSession,
+      "The setup connection does not belong to this Nest and installation session. No installation was started.",
+    );
+    this.receipt.setupIdentity = { serial: this.receipt.expectedSerial, ramSessionMatched: true };
+    const bootId = (await shell.run("cat /proc/sys/kernel/random/boot_id")).trim();
+    requireCheck(
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(bootId),
+      "The setup kernel did not report a valid boot identity.",
+    );
+    this.receipt.bootId = bootId;
+  }
   async install(shell) {
     this.receipt.preApplyGuard = await this.checkedGuard("setup");
     let options;
     if (this.deps.portable) {
-      const cmdline = await shell.run("cat /proc/cmdline");
-      const field = (key) =>
-        cmdline
-          .trim()
-          .split(/\s+/)
-          .find((value) => value.startsWith(`${key}=`))
-          ?.slice(key.length + 1);
-      requireCheck(
-        field("unfr0zen.expected_serial") === this.receipt.expectedSerial &&
-          field("unfr0zen.install_session") === this.installSession,
-        "The setup connection does not belong to this Nest and installation session. No installation was started.",
-      );
-      this.receipt.setupIdentity = { serial: this.receipt.expectedSerial, ramSessionMatched: true };
-      const bootId = (await shell.run("cat /proc/sys/kernel/random/boot_id")).trim();
-      requireCheck(
-        /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(bootId),
-        "The setup kernel did not report a valid boot identity.",
-      );
-      this.receipt.bootId = bootId;
+      await this.verifySetupIdentity(shell);
       const configuration = await this.deps.getConfiguration({});
       requireCheck(
         configuration.options &&
@@ -1254,9 +1381,29 @@ export function renderWizardView(view, page = document) {
   const restartGuide = el("initial-restart");
   if (restartGuide) restartGuide.hidden = !view.showInitialRestartGuide;
   el("wifi-guide").hidden = !view.showWifiGuide;
+  el("wifi-form").hidden = !view.showWifiForm;
+  el("wifi-keep").checked = view.wifiChoice === "keep";
+  el("wifi-configure").checked = view.wifiChoice === "configure";
+  el("wifi-keep").disabled = view.busy;
+  el("wifi-configure").disabled = view.busy;
+  el("wifi-fields").hidden = view.wifiChoice === "keep";
+  el("wifi-fields").disabled = view.busy || view.wifiChoice === "keep";
+  el("wifi-password").disabled = view.busy || view.wifiChoice === "keep" || el("wifi-security").value === "none";
+  el("wifi-error").textContent = view.wifiError;
+  el("wifi-error").hidden = !view.wifiError;
+  el("wifi-saved").textContent = view.wifiSavedSsid
+    ? `Saved network: ${view.wifiSavedSsid}. Its connection will be checked after the Nest starts.`
+    : "Keep saved settings only if this Nest already has the Wi-Fi network you want. Its connection will be checked after it starts.";
   el("progress").dataset.wifi = String(view.showWifiStep);
-  const order = ["prepare", "connect", "install", ...(view.showWifiStep ? ["wifi"] : []), "finish"];
-  for (const item of el("progress").querySelectorAll("li[data-stage]")) {
+  const order = view.wifiBeforeInstall
+    ? ["prepare", "connect", "wifi", "install", "finish"]
+    : ["prepare", "connect", "install", ...(view.showWifiStep ? ["wifi"] : []), "finish"];
+  const progressItems = [...el("progress").querySelectorAll("li[data-stage]")];
+  const sortedItems = [...progressItems].sort(
+    (left, right) => order.indexOf(left.dataset.stage) - order.indexOf(right.dataset.stage),
+  );
+  if (progressItems.some((item, index) => item !== sortedItems[index])) el("progress").replaceChildren(...sortedItems);
+  for (const item of progressItems) {
     const index = order.indexOf(item.dataset.stage);
     item.hidden = index < 0;
     item.dataset.state =
@@ -1286,7 +1433,32 @@ if (typeof document !== "undefined") {
         }
       : browserDependencies(render);
   const wizard = new WizardController(dependencies);
-  el("primary").onclick = () => wizard.primary();
+  const primary = () => {
+    if (!wizard.pendingWifiSetup) return wizard.primary();
+    const selection = { mode: wizard.wifiChoice };
+    if (selection.mode === "configure") {
+      selection.ssid = el("wifi-ssid").value;
+      selection.password = el("wifi-password").value;
+      selection.security = el("wifi-security").value;
+      selection.hidden = el("wifi-hidden").checked;
+      el("wifi-password").value = "";
+    }
+    return wizard.primary(selection);
+  };
+  el("primary").onclick = (event) => {
+    event.preventDefault();
+    primary();
+  };
+  el("wifi-form").onsubmit = (event) => {
+    event.preventDefault();
+    primary();
+  };
+  el("wifi-keep").onchange = () => wizard.setWifiChoice("keep");
+  el("wifi-configure").onchange = () => wizard.setWifiChoice("configure");
+  el("wifi-security").onchange = () => {
+    if (el("wifi-security").value === "none") el("wifi-password").value = "";
+    wizard.emit();
+  };
   el("start-over").onclick = () => wizard.startOver();
   window.addEventListener("beforeunload", (event) => {
     if (wizard.receipt.deviceWritesStarted && !wizard.complete) {
