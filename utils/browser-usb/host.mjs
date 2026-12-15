@@ -43,6 +43,7 @@ export function hostedDependencies(render, { browser = navigator, host = new Plu
     previousReceipt = null;
   return {
     portable: true,
+    resetDirectorySupported: typeof window.showDirectoryPicker === "function",
     browser: browser.userAgent,
     render,
     getManifest: async () => {
@@ -81,6 +82,14 @@ export function hostedDependencies(render, { browser = navigator, host = new Plu
       return manifest;
     },
     getConfiguration: (selection) => host.request("configuration", selection),
+    resetStarted: (evidence) => host.request("reset_started", evidence),
+    requestResetDirectory: () => {
+      if (!window.isSecureContext || typeof window.showDirectoryPicker !== "function")
+        throw new Error(
+          "USB reset needs directory access. Open Plumage over HTTPS in desktop Chrome or Edge with File System Access enabled.",
+        );
+      return window.showDirectoryPicker({ id: "thaw-nest-reset", mode: "readwrite" });
+    },
     installed: (evidence) => host.request("installed", evidence),
     enrollment: () => host.request("enrollment"),
     granted: async (kind) => {

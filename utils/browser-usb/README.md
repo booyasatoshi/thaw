@@ -19,11 +19,21 @@ The wizard automatically follows USB mode changes and reuses granted connections
 A contextual **Connect Nest** action opens a browser-owned chooser when a new
 permission needs user interaction. Raw transport steps stay in diagnostics.
 
-Factory reset is optional. `factory-reset.mjs` guides the Nest's native **Reset →
-All settings** confirmation and Wi-Fi setup. The user confirms those physical
-steps; the wizard does not claim independent proof of erasure or cloud-account
-removal. No device partitions, identity or calibration are erased by an invented
-reset routine.
+Factory reset is optional and happens before Thaw installation. The wizard uses
+[Google's supported Gen 3 USB reset file](https://support.google.com/googlehome/answer/9247319?hl=en).
+After the user grants access to the mounted Nest drive, `google-reset.mjs` checks
+its reported display model and serial, writes the exact pinned manufacturer file
+and reads it back. No thermostat Reset menu is needed. The browser cannot safely
+eject a USB volume: when prompted, the user must eject it through the computer's
+operating system, wait for the Nest's initial setup screen and complete its native
+Wi-Fi setup. The wizard records those confirmations separately from the verified
+file transfer. It does not claim independent proof of data erasure or cloud-account
+removal. No custom partition-erasure routine is used.
+
+USB reset additionally needs the browser's File System Access directory picker.
+The wizard checks for it before requesting drive access; support for USB, HID and
+Serial alone does not establish support for this reset step. Desktop Chrome and
+Edge are the supported targets for that additional browser capability.
 
 Recovery reports the selected unit's actual serial before persistent installation.
 A per-run token and that serial are passed into the RAM setup environment and
@@ -41,7 +51,9 @@ network contact waits for enrollment rather than replaying the installation.
 ## Release package
 
 `package.py` creates a deterministic public ZIP and catalog from the pinned
-manufacturer loader, recorded recovery build and published signed firmware.
+manufacturer loader, recorded recovery build, published signed firmware and
+Google's USB reset file. Its original download and instructions are recorded in
+`NOTICE.txt`; the reset file's size and SHA-256 are checked before packaging.
 The generic initramfs contains no private `/options.json` or credentials. Sign
 the exact catalog bytes separately with Thaw's release key; private keys never
 belong in this source tree.
@@ -50,10 +62,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.0.0
+  --output dist/browser --web-version 1.1.0
 ```
 
-The web package has its own `web-v1.0.0` release. It carries the unchanged signed
+The web package has its own `web-v1.1.0` release. It carries the unchanged signed
 Thaw 1.13.0 thermostat bundle; publishing this wizard does not rebuild or update
 the running fleet's firmware. The manufacturer loader, each RAM upload and the
 firmware signature/file inventory remain checked.
