@@ -30,28 +30,18 @@ export class BrowserIdentity {
     this.disconnected = new WeakSet();
     this.ids = new WeakMap();
     this.nextId = 0;
-    this.applicationEvents = [];
-    this.eventSequence = 0;
     for (const kind of ["usb", "hid", "serial"]) {
       browser[kind]?.addEventListener("connect", (event) => {
         const handle = event.device || event.port || event.target;
         this.disconnected.delete(handle);
         if (kind === "serial") this.connectedSerial.add(handle);
-        this.applicationEvent(kind, "connect", handle);
       });
       browser[kind]?.addEventListener("disconnect", (event) => {
         const handle = event.device || event.port || event.target;
         this.disconnected.add(handle);
         this.connectedSerial.delete(handle);
-        this.applicationEvent(kind, "disconnect", handle);
       });
     }
-  }
-  applicationEvent(kind, type, handle) {
-    if (kind !== "usb" || modeOf(handle?.vendorId, handle?.productId) !== "application") return;
-    if (!serialPattern.test(handle.serialNumber || "")) return;
-    this.applicationEvents.push({ sequence: ++this.eventSequence, type, serial: handle.serialNumber });
-    this.applicationEvents = this.applicationEvents.slice(-32);
   }
   bindApplication(device, expectedSerial = null) {
     const serial = applicationSerial(device);
@@ -105,7 +95,6 @@ export class BrowserIdentity {
     const candidate = [...candidates.values()][0];
     return {
       identityKind: "browser-protocol",
-      applicationConnectionEvents: this.applicationEvents.slice(),
       expectedSerial: this.expectedSerial,
       initialAppSerialVerified: Boolean(this.expectedSerial),
       ready: true,
@@ -123,7 +112,6 @@ export class BrowserIdentity {
   waiting(reason) {
     return {
       identityKind: "browser-protocol",
-      applicationConnectionEvents: this.applicationEvents.slice(),
       expectedSerial: this.expectedSerial,
       initialAppSerialVerified: Boolean(this.expectedSerial),
       ready: false,

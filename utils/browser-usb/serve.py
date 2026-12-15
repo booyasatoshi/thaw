@@ -17,7 +17,6 @@ STATIC = {
     "/wizard.mjs": "wizard.mjs",
     "/host.mjs": "host.mjs",
     "/portable-identity.mjs": "portable-identity.mjs",
-    "/factory-reset.mjs": "factory-reset.mjs",
     "/verify.mjs": "verify.mjs",
     "/sdp.mjs": "sdp.mjs",
     "/recovery.mjs": "recovery.mjs",

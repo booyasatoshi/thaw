@@ -246,21 +246,17 @@ These are not Windows/macOS/Linux application archives. The desktop/CLI source i
 For a third-generation Nest, Plumage can launch the existing Thaw browser wizard
 from **Set up a Nest over USB**. Open Home Assistant over HTTPS in a desktop
 browser with WebHID, WebUSB and Web Serial support, and connect the USB data cable
-to that computer. Plumage serves the authenticated `web-v1.1.0` installer package;
-the thermostat payload remains the signed Thaw 1.13.0 release. No platform-specific
-desktop executable is required for this path.
+to that computer. Plumage serves the authenticated `web-v1.4.0` installer package
+and checks for the latest stable signed Gen 3 firmware at the start of each new
+setup session. No platform-specific desktop executable is required for this path.
 
-The optional factory-reset choice transfers and verifies
-[Google's supported USB reset file](https://support.google.com/googlehome/answer/9247319?hl=en)
-before installation. Grant the browser access to the Nest drive, safely eject it
-through the computer when prompted, then complete the Nest's initial Wi-Fi setup.
-This step additionally requires a File System Access directory picker, available
-in supported desktop Chrome and Edge versions. The wizard checks the display
-model and serial before requesting reset, and checks device identity through the
-installation USB stages. Plumage supplies the existing MQTT connection and
-automatically enrolls only after verified installed files and fresh matching
-boot/version reports. Its completion screen then opens the Nest's Plumage editor.
-File-transfer readback is not independent proof of erasure or cloud-account removal.
+The wizard installs or reflashes Thaw, preserving saved Nest settings. Connect
+the Nest to Wi-Fi that can reach Home Assistant, then follow the illustrated USB
+setup instructions. The wizard checks the device identity through the USB stages;
+Plumage supplies the existing MQTT connection and automatically enrolls only after
+verified installed files and fresh matching boot/version reports. Reinstalling
+Thaw reuses an existing serial-based Plumage entry and retains its settings.
+The completion screen opens that Nest's Plumage editor.
 
 The source-built tools remain available for other supported models and recovery:
 
