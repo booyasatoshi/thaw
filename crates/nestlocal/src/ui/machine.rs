@@ -94,6 +94,11 @@ pub const CLIMATE_STEP: i32 = 90;
 /// The thermostat's target mark moves this often: twice a step, following
 /// the hand between, as the Nest's ring does. It clicks once a step.
 pub const CLIMATE_CLICK: i32 = CLIMATE_STEP / 2;
+/// Gen 3's ADC reports several hundred counts in an ordinary small turn.
+/// Keep the local target precise even when drawing has queued input events.
+const THERMOSTAT_STEP: i32 = 500;
+const THERMOSTAT_WINDOW: Duration = Duration::from_millis(150);
+const THERMOSTAT_BURST: i32 = THERMOSTAT_STEP * 2;
 
 /// Whether `card` shows the device `id`: a light (or group member), a
 /// player, a climate, a blind or a fan.
@@ -874,6 +879,8 @@ pub struct Machine {
     pub set_at: Option<Instant>,
     /// When the ring last stepped a ring of actions on (MENU_EVERY).
     menu_stepped: Option<Instant>,
+    /// Counts already applied in the local thermostat's short input window.
+    thermostat_window: Option<(Instant, i32)>,
     /// How far the thermostat's ring has gone towards its next step (-1..1),
     /// its mark following, and staying there at rest, as the Nest's does.
     pub dial_offset: f64,
@@ -983,6 +990,7 @@ impl Machine {
             nest_dial: false,
             set_at: None,
             menu_stepped: None,
+            thermostat_window: None,
             dial_offset: 0.0,
             volume_at: None,
             time_format: None,
@@ -1758,6 +1766,7 @@ impl Machine {
         self.floor = None;
         self.push = None;
         self.dial_offset = 0.0;
+        self.thermostat_window = None;
     }
 
     /// A modal overlay interrupts editing before it can conceal a pending write.
@@ -1798,6 +1807,7 @@ impl Machine {
         self.floor = None;
         self.push = None;
         self.dial_offset = 0.0;
+        self.thermostat_window = None;
         self.dirty = true;
     }
 
@@ -2258,10 +2268,30 @@ impl Machine {
                 // between cards, which follow the hand, it runs on both ways.
                 let cards = matches!(self.mode, Mode::Home | Mode::Chooser(_));
                 let reversed = self.turn != 0 && value.signum() != self.turn.signum();
+                let precise =
+                    matches!(self.mode, Mode::Dial { of: Dial::Nest, .. }) && crate::device::current().generation == 3;
+                if precise {
+                    let direction = if self.turn != 0 {
+                        self.turn.signum()
+                    } else if self.dial_offset != 0.0 {
+                        self.dial_offset.signum() as i32
+                    } else {
+                        self.thermostat_window.map_or(0, |(_, counts)| counts.signum())
+                    };
+                    if pause > GESTURE || direction != 0 && direction != value.signum() {
+                        self.turn = 0;
+                        self.dial_offset = 0.0;
+                        self.thermostat_window = None;
+                    }
+                }
                 if pause > TURN_KEPT || (reversed && !cards) {
                     self.turn = 0;
                 }
-                self.turn += value;
+                self.turn = if precise {
+                    self.turn.saturating_add(value).clamp(-THERMOSTAT_BURST, THERMOSTAT_BURST)
+                } else {
+                    self.turn + value
+                };
                 self.movement += value;
                 if matches!(self.mode, Mode::Volume { .. }) {
                     self.volume_at = Some(now);
@@ -3678,8 +3708,23 @@ impl Machine {
                 whole = [min, max];
             }
         }
-        let clicks = self.turn / CLIMATE_CLICK;
+        let precise = of == Dial::Nest && crate::device::current().generation == 3;
+        let counts_per_step = if precise { THERMOSTAT_STEP } else { CLIMATE_STEP };
+        let counts_per_click = if precise { THERMOSTAT_STEP / 2 } else { CLIMATE_CLICK };
+        let (window, used) = self
+            .thermostat_window
+            .filter(|(at, _)| self.last_input.duration_since(*at) < THERMOSTAT_WINDOW)
+            .unwrap_or((self.last_input, 0));
+        let clicks = if precise {
+            let available = (THERMOSTAT_BURST - used.abs()) / counts_per_click;
+            (self.turn / counts_per_click).clamp(-available, available)
+        } else {
+            self.turn / counts_per_click
+        };
         if clicks == 0 {
+            if precise {
+                self.turn = self.turn.clamp(-THERMOSTAT_STEP, THERMOSTAT_STEP);
+            }
             return;
         }
         let side = clicks.signum() as i8;
@@ -3693,7 +3738,13 @@ impl Machine {
             self.turn = 0;
             return;
         }
-        self.turn %= CLIMATE_CLICK;
+        self.turn -= clicks * counts_per_click;
+        if precise {
+            self.thermostat_window = Some((window, used + clicks * counts_per_click));
+            // Remaining motion only contributes to a later physical turn.
+            // Never replay a large backlog or change a target after stopping.
+            self.turn = self.turn.clamp(-THERMOSTAT_STEP, THERMOSTAT_STEP);
+        }
         if over == 0 && ring.pushes(side) && ((side > 0 && target >= max) || (side < 0 && target <= min)) {
             // At a limit that gives way: each click pushes on it.
             out.push(Effect::Click);
@@ -3705,7 +3756,7 @@ impl Machine {
             }
             return;
         }
-        let mut offset = self.dial_offset + clicks as f64 * CLIMATE_CLICK as f64 / CLIMATE_STEP as f64;
+        let mut offset = self.dial_offset + clicks as f64 * counts_per_click as f64 / counts_per_step as f64;
         let mut next = target;
         while offset >= 1.0 - 1e-9 {
             next += step;
@@ -5081,6 +5132,16 @@ mod tests {
 
         fn turn(&mut self, counts: i32) -> Vec<Effect> {
             self.input(Input::Turn(counts))
+        }
+
+        /// Deliberate local target steps, with time to see each change.
+        fn thermostat_turn(&mut self, steps: i32) -> Vec<Effect> {
+            let mut effects = Vec::new();
+            for _ in 0..steps.abs() {
+                self.now += THERMOSTAT_WINDOW;
+                effects.extend(self.turn(steps.signum() * THERMOSTAT_STEP));
+            }
+            effects
         }
 
         fn press(&mut self) -> Vec<Effect> {
@@ -7211,10 +7272,10 @@ mod tests {
         rig.press();
         assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
         rig.action(Action::HeatingTarget);
-        rig.turn(CLIMATE_STEP);
+        rig.thermostat_turn(1);
         assert_eq!(sent(&rig.wait(SETTLE)), vec![("target_low".into(), "18.5".into())]);
         rig.action(Action::CoolingTarget);
-        rig.turn(-CLIMATE_STEP);
+        rig.thermostat_turn(-1);
         assert_eq!(sent(&rig.wait(SETTLE)), vec![("target_high".into(), "24.5".into())]);
         assert_ne!(rig.machine.mode, Mode::Native);
     }
@@ -7224,7 +7285,7 @@ mod tests {
         let mut rig = nest_rig();
         rig.press();
         rig.edit_value();
-        rig.turn(CLIMATE_STEP * 3);
+        rig.thermostat_turn(3);
         assert!(rig.machine.pending.is_some());
         rig.machine.set_nest(nest(serde_json::json!({"mode":"heat_cool", "can_cool":true})));
         assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
@@ -7248,12 +7309,12 @@ mod tests {
         assert!(rig.press().is_empty(), "our own dial: the display and ring kept");
         rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 });
-        rig.turn(CLIMATE_STEP * 3);
+        rig.thermostat_turn(3);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 21.5 });
         assert!(sent(&rig.wait(SETTLE / 2)).is_empty(), "not while it turns");
         assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21.5".into())]);
         assert_eq!(rig.machine.nest.as_ref().unwrap().card.target, Some(21.5), "its card shows it at once");
-        rig.turn(-CLIMATE_STEP * 40);
+        rig.thermostat_turn(-40);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 9.0 }, "no lower than the Nest goes");
         assert_eq!(sent(&rig.press()), vec![("target".into(), "9".into())], "a press sends it, then its menu");
         rig.press();
@@ -7271,7 +7332,7 @@ mod tests {
         rig.wait(FOLLOW_AFTER);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 23.0 });
         // The hand's own setting isn't taken back by the state before it.
-        rig.turn(-CLIMATE_STEP * 2);
+        rig.thermostat_turn(-2);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 22.0 });
         rig.wait(SETTLE);
         rig.machine.set_nest(nest(serde_json::json!({"target": 23.0})));
@@ -7409,9 +7470,9 @@ mod tests {
         rig.press();
         rig.edit_value();
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 });
-        rig.turn(CLIMATE_STEP * 40);
+        rig.thermostat_turn(40);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 22.0 }, "no higher than its limit");
-        rig.turn(-CLIMATE_STEP * 40);
+        rig.thermostat_turn(-40);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 16.0 }, "no lower than its limit");
         // The Nest's state coming again keeps them; the cards without them take them off.
         rig.machine.set_nest(nest(serde_json::json!({"current_temperature": 18.0})));
@@ -7421,21 +7482,54 @@ mod tests {
     }
 
     #[test]
+    fn gen3_local_temperature_turns_keep_units_and_bound_queued_motion() {
+        for (scale, start, step) in [("F", 68.0, 1.0), ("C", 20.0, 0.5)] {
+            let mut rig = nest_rig();
+            rig.machine.set_nest(nest(serde_json::json!({"temperature_scale":scale})));
+            rig.press();
+            rig.edit_value();
+            let at = rig.now;
+            let mut effects = Vec::new();
+            rig.machine.input(Input::Turn(585), at, true, &mut effects);
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: start + step });
+            for _ in 0..20 {
+                rig.machine.input(Input::Turn(640), at, true, &mut effects);
+            }
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: start + 2.0 * step });
+            assert!(rig.machine.turn.abs() <= THERMOSTAT_STEP);
+            rig.wait(THERMOSTAT_WINDOW);
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: start + 2.0 * step });
+            rig.turn(-640);
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: start + step });
+            rig.wait(GESTURE + Duration::from_millis(1));
+            rig.turn(THERMOSTAT_STEP / 2);
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: start + step });
+            assert_eq!(rig.machine.dial_offset, 0.5, "a paused or reversed turn has no old motion debt");
+            rig.turn(THERMOSTAT_STEP / 2);
+            assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: start + 2.0 * step });
+        }
+    }
+
+    #[test]
     fn the_thermostat_s_ring_clicks_once_a_step_and_its_mark_follows_the_hand() {
         let mut rig = nest_rig();
         rig.press();
         rig.edit_value();
-        let effects = rig.input_with_clicks(Input::Turn(CLIMATE_CLICK));
+        let effects = rig.input_with_clicks(Input::Turn(THERMOSTAT_STEP / 2));
         assert!(effects.is_empty(), "between steps: no click, nothing sent: {effects:?}");
         assert_eq!(
             (&rig.machine.mode, rig.machine.dial_offset),
             (&Mode::Dial { of: Dial::Nest, target: 20.0 }, 0.5),
             "still 20, the mark half way to the next step"
         );
-        assert!(sent(&rig.wait(SETTLE * 2)).is_empty(), "nothing sent");
+        assert!(sent(&rig.wait(THERMOSTAT_WINDOW)).is_empty(), "nothing sent");
         assert_eq!(rig.machine.dial_offset, 0.5, "at rest, the mark stays where the hand left it");
-        assert_eq!(rig.input_with_clicks(Input::Turn(CLIMATE_CLICK)), vec![Effect::Click], "a whole step: a click");
-        assert!(rig.input_with_clicks(Input::Turn(CLIMATE_CLICK)).is_empty(), "half way again: none");
+        assert_eq!(
+            rig.input_with_clicks(Input::Turn(THERMOSTAT_STEP / 2)),
+            vec![Effect::Click],
+            "a whole step: a click"
+        );
+        assert!(rig.input_with_clicks(Input::Turn(THERMOSTAT_STEP / 2)).is_empty(), "half way again: none");
         assert_eq!(sent(&rig.wait(SETTLE * 2)), vec![("target".into(), "20.5".into())], "a whole step: sent");
     }
 
@@ -7540,7 +7634,7 @@ mod tests {
         );
         assert_eq!(sent(&rig.press()), vec![("mode".into(), "heat".into())], "Heat: on");
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.0 }, "on its dial to set");
-        rig.turn(CLIMATE_STEP * 2);
+        rig.thermostat_turn(2);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 21.0 }, "on, the ring sets it");
     }
 
@@ -7557,7 +7651,7 @@ mod tests {
         );
         rig.action(Action::Temperature);
         let target = rig.machine.mode.clone();
-        assert!(sent(&rig.turn(CLIMATE_STEP * 4)).is_empty());
+        assert!(sent(&rig.thermostat_turn(4)).is_empty());
         assert_eq!(rig.machine.mode, target, "Home Assistant retains temperature control");
         rig.action(Action::Choose(ClimateChoice::HotWater));
         rig.rows(1);
@@ -7571,7 +7665,7 @@ mod tests {
         rig.machine.set_nest(nest(serde_json::json!({"preset": "eco"})));
         rig.press();
         rig.edit_value();
-        assert_eq!(sent(&rig.turn(CLIMATE_STEP)), vec![("preset".into(), "none".into())]);
+        assert_eq!(sent(&rig.thermostat_turn(1)), vec![("preset".into(), "none".into())]);
         assert!(!rig.machine.nest.as_ref().unwrap().eco);
         let effects = rig.press();
         assert_eq!(sent(&effects), vec![("target".into(), "20.5".into())], "the press sends the target first");
@@ -7779,7 +7873,7 @@ mod tests {
         rig.machine.set_nest(nest(serde_json::json!({"temperature_scale": "F", "target": 20.0})));
         rig.press();
         rig.edit_value();
-        rig.turn(CLIMATE_STEP * 2);
+        rig.thermostat_turn(2);
         assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 70.0 });
         assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21".into())]);
     }
@@ -8354,7 +8448,7 @@ mod tests {
         let mut rig = nest_rig();
         rig.machine.set_nest(nest(serde_json::json!({"can_cool":true})));
         rig.press();
-        assert!(Rig::sends(&rig.turn(CLIMATE_STEP)).is_empty());
+        assert!(Rig::sends(&rig.thermostat_turn(1)).is_empty());
         rig.machine.mode = rig.machine.dial_at(Dial::Nest);
         rig.press();
         let Mode::Menu { actions, .. } = &rig.machine.mode else { panic!("thermostat menu") };
@@ -8371,7 +8465,7 @@ mod tests {
         rig.rows(1);
         assert!(sent(&rig.press()).is_empty());
         assert!(rig.machine.editing(), "Temperature explicitly enters its editor");
-        rig.turn(CLIMATE_STEP * 3);
+        rig.thermostat_turn(3);
         assert_eq!(sent(&rig.wait(SETTLE)), vec![("target".into(), "21.5".into())]);
         rig.press();
         assert!(matches!(rig.machine.mode, Mode::Menu { .. }));
@@ -8538,7 +8632,7 @@ mod tests {
         let mut direct = nest_rig();
         direct.press();
         direct.long();
-        direct.turn(CLIMATE_STEP);
+        direct.thermostat_turn(1);
         let expected = sent(&direct.wait(SETTLE));
         assert_eq!(expected, vec![("target".into(), "20.5".into())]);
 
@@ -8564,12 +8658,12 @@ mod tests {
             );
 
             if timer_delivered {
-                rig.turn(CLIMATE_STEP);
+                rig.thermostat_turn(1);
             }
             assert_eq!(button.advance(rig.now + MS), None, "a recognized hold is never repeated");
             assert_eq!(button.release(rig.now + MS * 2), None, "release cannot emit the press that opens a menu");
             if !timer_delivered {
-                rig.turn(CLIMATE_STEP);
+                rig.thermostat_turn(1);
             }
             assert_eq!(rig.machine.mode, Mode::Dial { of: Dial::Nest, target: 20.5 });
             assert!(rig.machine.pending.is_some(), "release cannot flush the authorized pending target");
@@ -8709,7 +8803,7 @@ mod tests {
         rig.machine.mode = Mode::Chooser(0);
         rig.press();
         assert!(matches!(rig.machine.mode, Mode::Dial { of: Dial::Nest, .. }));
-        assert!(Rig::sends(&rig.turn(CLIMATE_STEP * 2)).is_empty());
+        assert!(Rig::sends(&rig.thermostat_turn(2)).is_empty());
         rig.press();
         rig.long();
         let Mode::Menu { ref actions, .. } = rig.machine.mode else { panic!("thermostat edit menu") };
@@ -8717,7 +8811,7 @@ mod tests {
         assert!(actions.contains(&Action::HeatingTarget) && actions.contains(&Action::CoolingTarget));
         let view = rig.machine.edit_origin.clone().unwrap();
         rig.machine.act(view, Action::HeatingTarget, &mut vec![]);
-        rig.turn(CLIMATE_STEP * 2);
+        rig.thermostat_turn(2);
         let sent = Rig::sends(&rig.wait(SETTLE + SEND_EVERY));
         assert!(sent.iter().any(|c| matches!(c, Command::Nest(name, _) if name == "target_low")));
         assert!(!sent.iter().any(|c| matches!(c, Command::Nest(name, _) if name == "target")));
