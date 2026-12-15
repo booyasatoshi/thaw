@@ -45,14 +45,23 @@ physical-port supervision without pretending a browser exposes a USB socket path
 Existing root credentials and setup/security choices are retained except for the
 explicitly provisioned MQTT, panel and installed release fields.
 
-The installed release/version and daemon digest are read back before handover.
-Wi-Fi setup is part of the wizard after installation: a **Wi-Fi** step explains
-how to connect on the thermostat and shows connection progress. Existing working
-connections are reused automatically. The wizard advances when Home Assistant
+The **Wi-Fi** step accepts a network name and password while the temporary USB
+setup connection is still open. It writes a native ConnMan saved-service profile
+on the verified persistent user-config volume before installation and handover.
+The Wi-Fi MAC is read using the native startup script's `fw_printenv -n ethaddr`
+identity source; no boot environment values are changed. Native Network settings
+remain available. **Keep saved Wi-Fi settings** skips network changes without
+claiming that the saved network is connected. WPA/WPA2 Personal and open networks
+are supported; enterprise authentication is outside this setup flow.
+
+Wi-Fi credentials travel only from the browser to the temporary USB connection.
+They are excluded from Home Assistant messages, saved receipts and logs. The
+installed release/version and daemon digest are read back before handover.
+The wizard advances when Home Assistant
 receives the required new, nonretained serial-scoped MQTT reports matching the
 captured kernel boot identity and installed version. It then creates or reuses
 the corresponding Plumage entry, retaining IDs and settings. A missing report
-keeps the guided connection screen open without replaying installation; it does
+keeps connection progress visible without replaying installation; it does
 not prove that Wi-Fi itself is disconnected.
 
 ## Release package
@@ -67,10 +76,10 @@ belong in this source tree.
 python3 utils/browser-usb/package.py \
   --bundle /path/to/unfr0zen-ota-diamond3-v1.13.0.tgz \
   --recovery-dir build --cache .work/browser-assets \
-  --output dist/browser --web-version 1.4.3
+  --output dist/browser --web-version 1.5.0
 ```
 
-The web package has its own `web-v1.4.3` release. Its authenticated RAM template
+The web package has its own `web-v1.5.0` release. Its authenticated RAM template
 and local development fallback retain Thaw 1.13.0. Hosted installation selects
 the latest stable signed Gen 3 firmware from GitHub for each new session. The
 browser verifies that bundle and replaces only the template archive’s embedded
@@ -90,3 +99,9 @@ lifecycle and authenticated host messages. A complete browser
 installation has been observed on a stock Gen 3 running 6.2-27. That establishes
 one hardware path, not Windows/macOS certification or validation of every native
 firmware version. No additional device test is implied by a host-only check.
+
+The saved-profile format follows the manufacturer's
+[ConnMan service implementation](https://nest-open-source.googlesource.com/nest-learning-thermostat/6.3/connman/+/refs/heads/master/src/service.c).
+The runtime storage mapping and Wi-Fi identity must verify before any network
+write. A saved profile or successful write alone is not connectivity evidence;
+the fresh Home Assistant report checks remain required.

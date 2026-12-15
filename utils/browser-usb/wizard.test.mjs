@@ -1034,3 +1034,137 @@ test("rendered preparation and permission guidance contains one action and disti
   renderWizardView(f.wizard.view(), page);
   assert.match(elements.get("activity-text").textContent, /Finishing verification automatically/);
 });
+
+function usbWifiFixture({ wrongRamSession = false } = {}) {
+  const f = portableFixture({ wrongRamSession });
+  f.manifest.capabilities = { wifiProvisioning: true, wifiProvisioningMethod: "usb-connman" };
+  f.setupCloses = 0;
+  f.deps.connectSetup = async () => ({
+    shell: f.shell,
+    close: async () => {
+      f.setupCloses++;
+    },
+  });
+  f.deps.inspectWifi = async () => {
+    f.calls.push("inspect Wi-Fi settings");
+    return { supported: true, source: "native-factory-mac", savedSsid: "Existing network" };
+  };
+  f.deps.configureWifi = async (_shell, selection) => {
+    assert.equal(selection.ssid, "PRIVATE-WIFI-NAME");
+    assert.equal(selection.password, "PRIVATE-WIFI-PASSWORD");
+    assert.equal(f.receipts.at(-1).deviceWritesStarted, true, "The persistent-write marker precedes Wi-Fi writes");
+    f.calls.push("write Wi-Fi settings");
+    return { written: true, readbackVerified: true, settingsChanged: true, method: "connman-saved-service" };
+  };
+  return f;
+}
+
+async function reachWifiForm(f) {
+  await f.wizard.initialize();
+  await f.wizard.primary();
+  await f.wizard.tick();
+  await f.wizard.primary();
+  await f.wizard.tick();
+}
+
+test("USB Wi-Fi choice holds the bound setup shell before apply and keeps credentials out of receipts and HA", async () => {
+  const f = usbWifiFixture();
+  const configuration = f.deps.getConfiguration;
+  f.deps.getConfiguration = (selection) => {
+    assert.deepEqual(selection, {});
+    return configuration(selection);
+  };
+  await reachWifiForm(f);
+  assert.equal(f.wizard.view().showWifiForm, true);
+  assert.equal(f.wizard.view().progress, "wifi");
+  assert.equal(f.wizard.busy, false);
+  assert.equal(f.setupCloses, 0);
+  assert.equal(f.calls.includes("apply once"), false);
+  assert.equal(f.calls.includes("start thermostat"), false);
+  await f.wizard.tick();
+  await f.wizard.tick();
+  assert.equal(f.calls.filter((call) => call === "inspect Wi-Fi settings").length, 1);
+  await f.wizard.primary({
+    mode: "configure",
+    ssid: "PRIVATE-WIFI-NAME",
+    password: "PRIVATE-WIFI-PASSWORD",
+    security: "psk",
+    hidden: false,
+  });
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+  assert.ok(f.calls.indexOf("write Wi-Fi settings") < f.calls.indexOf("apply once"));
+  assert.equal(f.setupCloses, 1);
+  assert.equal(f.wizard.view().showWifiForm, false);
+  assert.equal(f.wizard.view().progress, "finish");
+  assert.equal(f.wizard.complete, false);
+  assert.doesNotMatch(
+    JSON.stringify([f.receipts, f.wizard.logs, f.wizard.view()]),
+    /PRIVATE-WIFI-NAME|PRIVATE-WIFI-PASSWORD/,
+  );
+  f.enrollmentStatus = {
+    status: "complete",
+    entryId: "wifi-entry",
+    verification: { freshBoot: true, freshVersion: true, freshState: true },
+  };
+  f.deps.getGuard = () => assert.fail("Enrollment must not require USB after handover");
+  await f.wizard.tick();
+  assert.equal(f.wizard.complete, true);
+});
+
+test("keeping saved Wi-Fi performs no network write and invalid input leaves the retained form available", async () => {
+  const f = usbWifiFixture();
+  f.deps.configureWifi = () => assert.fail("Keep saved settings must not write Wi-Fi");
+  await reachWifiForm(f);
+  await f.wizard.primary({ mode: "configure", ssid: "PRIVATE-WIFI-NAME", password: "bad", security: "psk" });
+  assert.equal(f.wizard.view().showWifiForm, true);
+  assert.equal(f.wizard.receipt.deviceWritesStarted, false);
+  assert.equal(f.calls.includes("apply once"), false);
+  assert.equal(f.setupCloses, 0);
+  assert.ok(f.wizard.view().wifiError);
+  f.wizard.setWifiChoice("keep");
+  await f.wizard.primary({ mode: "keep" });
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.calls.filter((call) => call === "apply once").length, 1);
+  assert.equal(f.setupCloses, 1);
+});
+
+test("a wrong RAM identity cannot inspect or write Wi-Fi settings", async () => {
+  const f = usbWifiFixture({ wrongRamSession: true });
+  f.deps.inspectWifi = () => assert.fail("A different setup session cannot read Wi-Fi metadata");
+  await reachWifiForm(f);
+  assert.equal(f.wizard.stopped, true);
+  assert.equal(f.wizard.view().showWifiForm, false);
+  assert.equal(f.calls.includes("apply once"), false);
+  assert.equal(f.setupCloses, 1);
+});
+
+test("reopening a verified installed checkpoint resumes HA enrollment without assets or USB replay", async () => {
+  const f = usbWifiFixture();
+  f.manifest.expectedSerial = SERIAL;
+  f.previous = {
+    expectedSerial: SERIAL,
+    attemptId: f.manifest.attemptId,
+    deviceWritesStarted: true,
+    bootId: "00112233-4455-6677-8899-aabbccddeeff",
+    flashReadback: { version: RELEASE.version, daemonSha256: DAEMON },
+    stages: [],
+  };
+  f.enrollmentStatus = {
+    status: "waiting",
+    verification: { installedFiles: true, freshBoot: false, freshVersion: false, freshState: false },
+  };
+  f.deps.getGuard = () => assert.fail("A verified installed checkpoint must not enumerate USB");
+  f.deps.getAsset = () => assert.fail("A verified installed checkpoint must not reload firmware");
+  await f.wizard.initialize();
+  assert.equal(f.wizard.stopped, false);
+  assert.equal(f.wizard.enrollmentPending, true);
+  assert.equal(f.wizard.view().progress, "finish");
+  assert.equal(f.calls.length, 0);
+  await f.wizard.tick();
+  f.enrollmentStatus = { status: "complete", entryId: "restored-entry" };
+  await f.wizard.tick();
+  assert.equal(f.wizard.complete, true);
+  assert.equal(f.wizard.receipt.enrollment.entryId, "restored-entry");
+  assert.equal(f.calls.length, 0);
+});
